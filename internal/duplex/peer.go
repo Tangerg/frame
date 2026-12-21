@@ -48,6 +48,8 @@ type pendingRequest struct {
 	reply  chan answer
 }
 
+const MaxRequestSequence = ^uint64(0)
+
 type Peer struct {
 	transport         io.ReadWriteCloser
 	handle            dispatch
@@ -66,13 +68,16 @@ type Peer struct {
 	closeErr          error
 }
 
+func WriteCapacity() int {
+	return 2 * spec.MaxInFlight
+}
+
 func NewPeer(maxFrame int, handle dispatch) *Peer {
 	ctx, stop := context.WithCancelCause(context.Background())
-	callQueueCapacity, replyQueueCapacity := spec.MaxInFlight, spec.MaxInFlight
 	// Both call directions share this budget; writeLoop holds its active frame outside the queue.
 	return &Peer{
 		handle: handle, ctx: ctx, stop: stop,
-		out: make(chan []byte, callQueueCapacity+replyQueueCapacity), maxFrame: maxFrame,
+		out: make(chan []byte, WriteCapacity()), maxFrame: maxFrame,
 		pending: make(map[uint64]pendingRequest), running: make(map[string]context.CancelFunc),
 	}
 }
@@ -164,7 +169,7 @@ func (p *Peer) sendLocked(message any) error {
 		return context.Cause(p.ctx)
 	}
 	select {
-	case p.out <- append(data, '\n'):
+	case p.out <- append(data, boundedio.LineDelimiter):
 		return nil
 	default:
 		return &wire.Problem{Code: spec.Errors.Capacity, Message: "output queue full"}
@@ -442,7 +447,7 @@ func (p *Peer) Request(ctx context.Context, method string, params, result any) e
 		p.mu.Unlock()
 		return frame.ContextError(ctx)
 	}
-	if len(p.pending) >= spec.MaxInFlight || p.next == ^uint64(0) {
+	if len(p.pending) >= spec.MaxInFlight || p.next == MaxRequestSequence {
 		p.mu.Unlock()
 		return &wire.Problem{Code: spec.Errors.Capacity, Message: "request limit reached"}
 	}

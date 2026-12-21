@@ -54,10 +54,6 @@ func WriteTypeScriptTypes(out io.Writer, roots ...reflect.Type) error {
 
 type typeScriptEmitter struct {
 	*tsmodel.Emitter
-	needsNumberChecks  bool
-	needsIntegerChecks bool
-	needsObjectChecks  bool
-	needsArrayChecks   bool
 }
 
 func newTypeScriptEmitter(roots []reflect.Type) (*typeScriptEmitter, error) {

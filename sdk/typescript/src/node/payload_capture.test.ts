@@ -4,9 +4,7 @@ import { Refusal } from "../errors.js";
 import { Capability, type Client } from "./index.js";
 import { connectUnit, serviceBinding } from "./session.test.fixture.js";
 import { PROTOCOL } from "./contract.js";
-import profile from "./wire-profile.generated.json" with { type: "json" };
-
-const { wire } = profile;
+import { wire } from "./profile.generated.js";
 
 const bounded = {
   type: "object",

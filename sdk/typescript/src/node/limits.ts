@@ -1,6 +1,6 @@
 import { jsonNumberLiteral, isJSONNumber, type FrozenJSONValue, type JSONValue } from "../json.js";
 import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, jsonNumber } from "../json-input.js";
-import profile from "./profile.generated.json" with { type: "json" };
+import { profile } from "./profile.generated.js";
 
 // This is a generated Go profile, not a second configurable SDK policy.
 export const PORTABLE_LIMITS = Object.freeze({ ...profile.limits });

@@ -1,18 +1,24 @@
 import type { Readable, Writable } from "node:stream";
 import { Refusal } from "../errors.js";
 import { isJSONObject, parseJSON, stringifyJSON } from "../json.js";
-import { admitShape } from "./contract.js";
-import profile from "./wire-profile.generated.json" with { type: "json" };
+import {
+  decodeMessage,
+  FRAME_DELIMITER,
+  MAX_REQUEST_SEQUENCE,
+  WRITE_CAPACITY,
+  wire,
+  type Messages,
+} from "./profile.generated.js";
 
-const { shapes, wire } = profile;
-
+const codes = Object.values(wire.errors);
+export type ProcessErrorCode = (typeof codes)[number];
 type FailureOptions = ErrorOptions & { outcome?: "unknown" };
 
 export class ProcessError extends Error {
   readonly outcomeUnknown: boolean;
 
   constructor(
-    readonly code: string,
+    readonly code: ProcessErrorCode,
     message: string,
     options?: FailureOptions,
   ) {
@@ -39,30 +45,26 @@ export class ProcessError extends Error {
     );
   }
 
-  static fromReply(code: string, message: string): ProcessError {
-    if (!Object.values(wire.errors).includes(code)) throw new TypeError("invalid process error code");
+  static fromReply(received: string, message: string): ProcessError {
+    const code = codes.find((code) => code === received);
+    if (!code) throw new TypeError("invalid process error code");
     return new ProcessError(code, message, { outcome: code === wire.errors.cancelled ? "unknown" : undefined });
   }
 }
 
+type Reply = Messages["result"] | Messages["failure"] | Messages["refused"];
 type Dispatch = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 type Pending = { method: string; resolve(value: unknown): void; reject(reason: unknown): void; dispose(): void };
 
-const maxCallWrites = wire.maxInFlight;
-const maxReplyWrites = wire.maxInFlight;
-// Node retains both the active write and buffered writes until their callbacks settle.
-const maxUnsettledWrites = maxCallWrites + maxReplyWrites;
-const maxRequestSequence = 0xffffffffffffffffn;
-const maxRequestSequenceDigits = maxRequestSequence.toString().length;
-const frameDelimiter = "\n";
-const frameDelimiterBytes = Buffer.byteLength(frameDelimiter);
+const maxRequestSequenceDigits = MAX_REQUEST_SEQUENCE.toString().length;
+const frameDelimiterBytes = Buffer.byteLength(FRAME_DELIMITER);
 const disconnected = new ProcessError(wire.errors.closed, "process channel closed");
 
-function sequence(id: unknown): bigint {
-  if (typeof id !== "string" || id.length > maxRequestSequenceDigits || !/^[1-9][0-9]*$/.test(id))
+function sequence(id: string): bigint {
+  if (id.length > maxRequestSequenceDigits || !/^[1-9][0-9]*$/.test(id))
     throw new ProcessError(wire.errors.invalid, "invalid request sequence");
   const result = BigInt(id);
-  if (result > maxRequestSequence) throw new RangeError("request sequence exhausted");
+  if (result > MAX_REQUEST_SEQUENCE) throw new RangeError("request sequence exhausted");
   return result;
 }
 
@@ -74,7 +76,7 @@ export class Peer {
   #next = 0n;
   #received = 0n;
   readonly #writing = new Set<(cause: unknown) => void>();
-  #limit = wire.maxFrameBytes;
+  #limit: number = wire.maxFrameBytes;
 
   constructor(
     readonly input: Readable,
@@ -112,16 +114,15 @@ export class Peer {
     this.output.destroy();
   }
 
-  #encode(message: unknown): Buffer {
+  #encode(message: Messages["request"] | Messages["cancel"] | Reply): Buffer {
     this.signal.throwIfAborted();
-    const data = Buffer.from(stringifyJSON(message) + frameDelimiter);
+    const data = Buffer.from(stringifyJSON(message) + FRAME_DELIMITER);
     if (data.length > this.#limit) throw new ProcessError(wire.errors.capacity, "frame exceeds negotiated limit");
-    if (this.#writing.size >= maxUnsettledWrites)
-      throw new ProcessError(wire.errors.capacity, "output capacity exceeded");
+    if (this.#writing.size >= WRITE_CAPACITY) throw new ProcessError(wire.errors.capacity, "output capacity exceeded");
     return data;
   }
 
-  async #send(message: unknown): Promise<void> {
+  async #send(message: Messages["cancel"] | Reply): Promise<void> {
     await this.#write(this.#encode(message));
   }
 
@@ -144,9 +145,9 @@ export class Peer {
       throw new ProcessError(wire.errors.cancelled, "request cancelled before dispatch", { cause: signal.reason });
     if (this.signal.aborted)
       throw new ProcessError(wire.errors.closed, "channel closed before dispatch", { cause: this.signal.reason });
-    if (this.#pending.size >= wire.maxInFlight) throw new ProcessError(wire.errors.capacity, "call capacity exceeded");
+    if (this.#pending.size >= wire.maxInFlight || this.#next === MAX_REQUEST_SEQUENCE)
+      throw new ProcessError(wire.errors.capacity, "call capacity exceeded");
     const next = this.#next + 1n;
-    if (next > maxRequestSequence) throw new RangeError("request sequence exhausted");
     const id = next.toString();
     const data = this.#encode({ id, method, params });
     this.#next = next;
@@ -168,40 +169,37 @@ export class Peer {
     if (data.length + frameDelimiterBytes > this.#limit) throw new RangeError("frame too large");
     const value = parseJSON(new TextDecoder("utf-8", { fatal: true }).decode(data));
     if (!isJSONObject(value)) throw new TypeError("expected wire object");
-    if (!Object.hasOwn(value, "method")) this.#receiveResponse(value);
-    else if (value.method === wire.methods.cancel) this.#receiveCancellation(value);
-    else this.#receiveRequest(value, dispatch);
+    if (!Object.hasOwn(value, "method")) {
+      const kind = Object.hasOwn(value, "error") ? "failure" : Object.hasOwn(value, "refusal") ? "refused" : "result";
+      this.#receiveResponse(decodeMessage(kind, value));
+    } else if (value.method === wire.methods.cancel) {
+      const { params } = decodeMessage("cancel", value);
+      sequence(params.id);
+      this.#incoming.get(params.id)?.abort(new ProcessError(wire.errors.cancelled, "request cancelled"));
+    } else this.#receiveRequest(decodeMessage("request", value), dispatch);
   }
 
-  #receiveResponse(value: Record<string, unknown>): void {
-    const failed = Object.hasOwn(value, "error");
-    const refused = Object.hasOwn(value, "refusal");
-    admitShape(value, failed ? shapes.failure : refused ? shapes.refused : shapes.result);
-    sequence(value.id);
-    const id = value.id as string;
-    const call = this.#pending.get(id);
+  #receiveResponse(reply: Reply): void {
+    sequence(reply.id);
+    const call = this.#pending.get(reply.id);
     if (!call) throw new TypeError("unknown response");
-    if (refused && call.method !== wire.methods.call) throw new TypeError("unexpected business refusal");
-    const failure = failed ? replyFailure(value.error) : refused ? replyRefusal(value.refusal) : undefined;
-    this.#pending.delete(id);
+    // Decode before releasing the slot. An invalid reply leaves the original outcome unknown.
+    let failure: ProcessError | Refusal | undefined;
+    if ("error" in reply) failure = ProcessError.fromReply(reply.error.code, reply.error.message);
+    else if ("refusal" in reply) {
+      if (call.method !== wire.methods.call) throw new TypeError("unexpected business refusal");
+      failure = new Refusal(reply.refusal.code, reply.refusal.message);
+    }
+    this.#pending.delete(reply.id);
     call.dispose();
-    if (failure) call.reject(failure);
-    else call.resolve(value.result);
+    if ("result" in reply) call.resolve(reply.result);
+    else call.reject(failure);
   }
 
-  #receiveCancellation(value: Record<string, unknown>): void {
-    admitShape(value, shapes.cancel);
-    admitShape(value.params, shapes.cancelled);
-    sequence(value.params.id);
-    this.#incoming.get(value.params.id as string)?.abort(new ProcessError(wire.errors.cancelled, "request cancelled"));
-  }
-
-  #receiveRequest(value: Record<string, unknown>, dispatch: Dispatch): void {
-    admitShape(value, shapes.request);
+  #receiveRequest(value: Messages["request"], dispatch: Dispatch): void {
     const num = sequence(value.id);
     if (num <= this.#received) throw new TypeError("invalid request order");
-    if (typeof value.method !== "string" || !value.method || !isJSONObject(value.params))
-      throw new TypeError("expected a method and an object payload");
+    if (!value.method || !isJSONObject(value.params)) throw new TypeError("expected a method and an object payload");
     this.#received = num;
     if (this.#incoming.size >= wire.maxInFlight) {
       void this.#send({ id: value.id, error: { code: wire.errors.capacity, message: "call capacity exceeded" } }).catch(
@@ -209,7 +207,7 @@ export class Peer {
       );
       return;
     }
-    const id = value.id as string;
+    const id = value.id;
     const controller = new AbortController();
     this.#incoming.set(id, controller);
     const task = this.#answer(id, value.method, value.params, controller.signal, dispatch)
@@ -221,7 +219,7 @@ export class Peer {
   }
 
   async #answer(id: string, method: string, params: unknown, signal: AbortSignal, dispatch: Dispatch): Promise<void> {
-    let reply: unknown;
+    let reply: Reply;
     try {
       const result = await dispatch(method, params, signal);
       reply = { id, result };
@@ -251,7 +249,7 @@ export class Peer {
         const chunk = Buffer.isBuffer(incoming) ? incoming : Buffer.from(incoming);
         let start = 0;
         while (start < chunk.length && !this.signal.aborted) {
-          const end = chunk.indexOf(frameDelimiter, start);
+          const end = chunk.indexOf(FRAME_DELIMITER, start);
           const part = chunk.subarray(start, end < 0 ? chunk.length : end);
           size += part.length;
           if (size + frameDelimiterBytes > this.#limit) throw new RangeError("frame too large");
@@ -275,16 +273,4 @@ export class Peer {
     // the peer. All observers still receive the original terminal reason.
     if (this.signal.reason !== disconnected) throw this.signal.reason;
   }
-}
-
-function replyFailure(error: unknown): ProcessError {
-  admitShape(error, shapes.problem);
-  if (typeof error.code !== "string" || typeof error.message !== "string") throw new TypeError("invalid failure");
-  return ProcessError.fromReply(error.code, error.message);
-}
-
-function replyRefusal(refusal: unknown): Refusal {
-  admitShape(refusal, shapes.refusal);
-  if (typeof refusal.code !== "string" || typeof refusal.message !== "string") throw new TypeError("invalid refusal");
-  return new Refusal(refusal.code, refusal.message);
 }

@@ -8,13 +8,20 @@ export {
   identifyJSON,
   exactFields,
   validCommandID,
-  type CapabilityDescriptor,
-  type MethodDescriptor,
 } from "./contract.js";
-export type { Client, RequestOptions, CallContext, Handlers, Invocation } from "./contract.js";
+export type { Client, RequestOptions, CallContext, Handlers } from "./contract.js";
+export {
+  MethodKindValues,
+  type MethodKind,
+  type MethodDescriptor,
+  type CapabilityDescriptor,
+  type Invocation,
+  type Target,
+  type ExportRef,
+} from "./profile.generated.js";
 export { captureDescriptor } from "./limits.js";
 export { compileSchema, SchemaMismatch } from "./schema.js";
-export { ProcessError } from "./peer.js";
+export { ProcessError, type ProcessErrorCode } from "./peer.js";
 export {
   optional,
   collection,
@@ -22,6 +29,5 @@ export {
   type Activation,
   type ProcessUnit,
   type Provider,
-  type ProviderSource,
 } from "./unit.js";
 export { serve } from "./serve.js";

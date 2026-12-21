@@ -14,6 +14,38 @@ import (
 	"github.com/samber/lo"
 )
 
+type Phase uint8
+
+type Stage struct {
+	Before   Phase `json:"before"`
+	Running  Phase `json:"running"`
+	Complete Phase `json:"complete"`
+}
+
+// Startup names the legal transitions of a process unit. Each endpoint owns
+// its live phase, including the interval while an author callback is running.
+type Startup struct {
+	Initial  Phase `json:"initial"`
+	Prepare  Stage `json:"prepare"`
+	Activate Stage `json:"activate"`
+}
+
+func UnitStartup() Startup {
+	const (
+		initial Phase = iota
+		described
+		preparing
+		prepared
+		activating
+		active
+	)
+	return Startup{
+		Initial:  initial,
+		Prepare:  Stage{described, preparing, prepared},
+		Activate: Stage{prepared, activating, active},
+	}
+}
+
 type hello struct {
 	Protocol      framevalue.Digest `json:"protocol"`
 	MaxFrameBytes int64             `json:"maxFrameBytes"`

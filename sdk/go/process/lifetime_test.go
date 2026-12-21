@@ -85,7 +85,7 @@ func TestPreparationRequiresTheDeclaredServiceBinding(t *testing.T) {
 	for _, service := range []frame.Service{{}, wrong} {
 		life := frame.NewLifetime(t.Context())
 		t.Cleanup(func() { _, _ = life.Close(context.Background()) })
-		s := &server{state: described, life: life, unit: Unit{
+		s := &server{state: startup.Prepare.Before, life: life, unit: Unit{
 			Exports: map[string]frame.Capability{"run": contract},
 			Prepare: func(context.Context, Setup) (Prepared, error) {
 				return Prepared{Exports: map[string]frame.Service{"run": service}}, nil
@@ -107,7 +107,7 @@ func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
 	contract, err := frame.NewCapability("test.original-import", method)
 	testcheck.NoError(t, err)
 	var calls int
-	s := &server{state: described, life: life, unit: Unit{
+	s := &server{state: startup.Prepare.Before, life: life, unit: Unit{
 		Imports: map[string]frame.Capability{"original": contract},
 		Prepare: func(_ context.Context, setup Setup) (Prepared, error) {
 			calls++
@@ -132,7 +132,7 @@ func TestDispatchedLifecycleFailureCannotClaimAdmissionRejection(t *testing.T) {
 			t.Cleanup(func() { _, _ = life.Close(context.Background()) })
 			failure := &wire.Problem{Code: spec.Errors.Closed, Message: "original callback failed after entry"}
 			calls := 0
-			s := &server{life: life, state: described, unit: Unit{Prepare: func(context.Context, Setup) (Prepared, error) {
+			s := &server{life: life, state: startup.Prepare.Before, unit: Unit{Prepare: func(context.Context, Setup) (Prepared, error) {
 				calls++
 				return Prepared{}, failure
 			}}, activate: func(context.Context) error {
@@ -141,7 +141,7 @@ func TestDispatchedLifecycleFailureCannotClaimAdmissionRejection(t *testing.T) {
 			}}
 			payload := []byte(`{"imports":{}}`)
 			if method == spec.Methods.Activate {
-				s.state = prepared
+				s.state = startup.Activate.Before
 				payload = []byte(`{}`)
 			}
 			if _, err := s.handle(t.Context(), method, payload); !errors.Is(err, failure) || !errors.Is(err, frame.ErrOutcomeUnknown) || duplex.ResponseProblem(err).Code != spec.Errors.Unknown || calls != 1 {
@@ -159,7 +159,7 @@ func TestLifecycleCannotAcknowledgeCancelledWork(t *testing.T) {
 			cause := errors.New("original lifecycle request cancelled")
 			lifetime := frame.NewLifetime(t.Context())
 			defer lifetime.Close(t.Context())
-			s := &server{state: described, life: lifetime, unit: Unit{
+			s := &server{state: startup.Prepare.Before, life: lifetime, unit: Unit{
 				Prepare: func(context.Context, Setup) (Prepared, error) {
 					cancel(cause)
 					return Prepared{}, nil
@@ -170,7 +170,7 @@ func TestLifecycleCannotAcknowledgeCancelledWork(t *testing.T) {
 			}}
 			payload := []byte(`{"imports":{}}`)
 			if method == spec.Methods.Activate {
-				s.state = prepared
+				s.state = startup.Activate.Before
 				payload = []byte(`{}`)
 			}
 			if _, err := s.handle(ctx, method, payload); !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
@@ -197,7 +197,7 @@ func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler f
 		receiver = duplex.NewPeer(spec.MaxFrameBytes, session.Dispatch)
 		session.Peer = receiver
 	} else {
-		server := &server{state: active, life: life, bound: bound}
+		server := &server{state: startup.Activate.Complete, life: life, bound: bound}
 		receiver = duplex.NewPeer(spec.MaxFrameBytes, server.handle)
 		server.peer = receiver
 	}
@@ -278,9 +278,9 @@ func TestDispatchedHandlerErrorsCannotClaimAdmissionRejection(t *testing.T) {
 func TestLifecycleAdmissionClassifiesOnlyEntryFailures(t *testing.T) {
 	for _, operation := range []struct {
 		method string
-		state  phase
+		state  duplex.Phase
 		raw    jsontext.Value
-	}{{spec.Methods.Prepare, described, jsontext.Value(`{"imports":{}}`)}, {spec.Methods.Activate, prepared, jsontext.Value(`{}`)}} {
+	}{{spec.Methods.Prepare, startup.Prepare.Before, jsontext.Value(`{"imports":{}}`)}, {spec.Methods.Activate, startup.Activate.Before, jsontext.Value(`{}`)}} {
 		for _, cause := range []error{frame.ErrCapacity, frame.ErrClosed} {
 			t.Run(operation.method+"/"+cause.Error(), func(t *testing.T) {
 				life, err := frame.NewLifetimeWithLimits(t.Context(), frame.LifetimeLimits{MaxWork: 1})
@@ -310,7 +310,7 @@ func TestLifetimeAdmissionPreservesCancellationCause(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cause := errors.New("request withdrawn")
 	cancel(cause)
-	server := &server{life: life, state: active}
+	server := &server{life: life, state: startup.Activate.Complete}
 	_, err := server.call(ctx, nil)
 	if !errors.Is(err, cause) || !errors.Is(err, context.Canceled) || duplex.ResponseProblem(err).Code != spec.Errors.Cancelled {
 		t.Fatalf("cancellation cause changed: %v", err)
@@ -320,7 +320,7 @@ func TestLifetimeAdmissionPreservesCancellationCause(t *testing.T) {
 func TestCloseCannotAcknowledgeAnActiveActivationHook(t *testing.T) {
 	started := make(chan struct{})
 	unblock := make(chan struct{})
-	s := &server{state: prepared, life: frame.NewLifetime(t.Context()), activate: func(context.Context) error {
+	s := &server{state: startup.Activate.Before, life: frame.NewLifetime(t.Context()), activate: func(context.Context) error {
 		close(started)
 		<-unblock
 		return errors.New("injected activation failure")

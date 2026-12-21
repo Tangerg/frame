@@ -2,7 +2,21 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseJSON, stringifyJSON } from "@frame/sdk/json";
 import { LifetimeProvider, useLifetime } from "@frame/sdk/react";
-import { Capability, admitCallerInvocation, compareTokens, digestJSON, exactFields, serve } from "@frame/sdk/node";
+import {
+  Capability,
+  MethodKindValues,
+  admitCallerInvocation,
+  compareTokens,
+  digestJSON,
+  exactFields,
+  serve,
+  type CapabilityDescriptor,
+  type ExportRef,
+  type Invocation,
+  type MethodKind,
+  type ProcessErrorCode,
+  type Provider,
+} from "@frame/sdk/node";
 
 // An external author takes the protocol from its own descriptor, not from
 // files inside the installed package.
@@ -20,6 +34,21 @@ const enumContract = new Capability({
   reference: "package.repeated-enum",
   methods: [{ name: "read", kind: "query", description: "", input: parseJSON(enumSchema), output: true }],
 });
+const descriptor: CapabilityDescriptor = enumContract.descriptor;
+const kind: MethodKind = descriptor.methods[0]!.kind;
+assert.ok(MethodKindValues.includes(kind));
+// @ts-expect-error Only published method kinds can be called.
+const invalidKind: MethodKind = "foreign";
+// @ts-expect-error Process errors carry protocol codes. A business refusal has its own vocabulary.
+const invalidCode: ProcessErrorCode = "quota_exhausted";
+function selected(provider: Provider<typeof enumContract>): ExportRef {
+  const contract = provider.source.contract;
+  assert.ok(contract.digest);
+  // @ts-expect-error The granted reference belongs to the Host.
+  provider.source.contract.name = "rewritten";
+  return provider.source;
+}
+void [invalidKind, invalidCode, selected];
 const enumMethod = enumContract.method("read");
 if (stringifyJSON(enumMethod.descriptor.input) !== enumSchema) throw new Error("rewritten enum descriptor");
 if (stringifyJSON(enumMethod.admitInput(parseJSON("1.00"))) !== "1.00") throw new Error("lost admitted numeric lexeme");
@@ -49,7 +78,7 @@ read.admitInput(9007199254740993n);
 assert.throws(() => read.admitInput(9007199254740992n));
 assert.throws(() => new Capability(exactDescriptor.replace('"input":', '"input":true,"input":')));
 const evidence = { id: "request", origin: "caller", target: { scope: "account", reference: "a" } };
-const caller = admitCallerInvocation(parseJSON(stringifyJSON(evidence)));
+const caller: Invocation = admitCallerInvocation(parseJSON(stringifyJSON(evidence)));
 assert.deepEqual(caller, evidence);
 assert.throws(() => admitCallerInvocation({ ...caller, parent: caller.id }));
 assert.throws(() => admitCallerInvocation({ ...caller, target: { scope: "account" } }));

@@ -1,10 +1,12 @@
 # Local process protocol
 
-[wire.json](../wire/wire.json) owns the limits, methods and stable error codes; the Go message types
-own field names, required members and nested types. Both SDKs ship the generated
-`wire-profile.generated.json`, whose `messageSchema` digests the message
-catalog's canonical JSON Schema and whose `protocol` digests the canonical
-profile without that field. Peers compare `protocol` at hello.
+[wire.json](../wire/wire.json) owns the limits, methods and stable error codes.
+The Go message catalog owns field names, required members and nested types.
+Node gets its TypeScript declarations and decoders from this catalog. The Go
+wire profile's `messageSchema` digests the catalog's canonical JSON Schema.
+Its `protocol` digests the canonical profile without that field. Peers compare
+this identifier at hello and negotiate the smaller of the positive signed
+64-bit offer and the local frame limit.
 
 A frame is one UTF-8 JSON object followed by LF, within the negotiated bound
 including LF. Each endpoint issues increasing canonical positive decimal string
@@ -35,6 +37,11 @@ Handles are scoped to the execution and contract. The Host verifies the complete
 import and export sets and digests.
 
 ## Lifecycle
+
+Both SDKs follow the startup stages in `duplex.UnitStartup`. Repeating a
+completed stage or skipping a stage returns `invalid_request`. A closing
+unit refuses new work with `closed`. A capacity refusal leaves the current
+stage available for a later request.
 
 Preparation validates imports before the author callback. Activation may use the
 imports; calls to exports are accepted only after activation completes. Neither

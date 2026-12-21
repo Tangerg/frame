@@ -2,9 +2,8 @@ import { admittedMethod } from "./method.test.fixture.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonicalJSON, freezeJSON, parseJSON, projectNumbers } from "../json.js";
-import { digestJSON, type MethodDescriptor } from "./contract.js";
-import { compileSchema, identifyJSON, SchemaMismatch } from "./index.js";
-import profile from "./profile.generated.json" with { type: "json" };
+import { digestJSON, PROTOCOL } from "./contract.js";
+import { Capability, compileSchema, identifyJSON, MethodKindValues, SchemaMismatch } from "./index.js";
 
 interface ProfileCase {
   name: string;
@@ -20,9 +19,19 @@ const cases = parseJSON(
 ) as unknown as ProfileCase[];
 
 describe("shared Go and Node schema profile", () => {
-  it("models exactly the method kinds Go publishes", () => {
-    const modeled: MethodDescriptor["kind"][] = ["query", "command"];
-    expect(profile.descriptors.methodKinds).toEqual(modeled);
+  it("admits the generated method vocabulary and checks nested members before compiling schemas", () => {
+    const method = { name: "read", description: "", input: { type: "integer" }, output: true };
+    const publish = (member: unknown) =>
+      new Capability({ protocol: PROTOCOL, reference: "projection", methods: [member] });
+    for (const kind of MethodKindValues) expect(publish({ ...method, kind }).method("read").descriptor.kind).toBe(kind);
+    expect(Object.isFrozen(MethodKindValues)).toBe(true);
+    for (const member of [
+      { ...method, kind: "other" },
+      { ...method, kind: MethodKindValues[0], target: 1 },
+      { ...method, kind: MethodKindValues[0], extra: true },
+      { ...method, kind: MethodKindValues[0], output: undefined },
+    ])
+      expect(() => publish(member)).toThrow();
   });
 
   it("projects captured values only when all numbers can be represented", () => {

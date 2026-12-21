@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { Refusal } from "../errors.js";
+import { FrameError, Refusal } from "../errors.js";
 import { closeFailure, Lifetime, type Awaitable } from "../lifetime.js";
-import type { ContractRef } from "../author.generated.js";
 import { validContractRef } from "../contracts.js";
 import { validDigest, validName } from "../identity.js";
-import { projectNumber } from "../json.js";
+import { compareJSONNumbers, projectNumber } from "../json.js";
 import {
   admitCallerInvocation,
-  admitShape,
+  freezeInvocation,
   exactFields,
   type CallContext,
   type Method,
@@ -17,12 +16,11 @@ import {
 import { Peer, ProcessError } from "./peer.js";
 import { StreamCall } from "./stream.js";
 import { type Activation, type Exports, type Imported, type Imports, type CapturedUnit } from "./unit.js";
-import profile from "./wire-profile.generated.json" with { type: "json" };
+import { ACKNOWLEDGED, decodeMessage, PROCESS_PROTOCOL, startup, wire, type Messages } from "./profile.generated.js";
 
-type Phase = "new" | "described" | "preparing" | "prepared" | "activating" | "active";
+type Stage = typeof startup.prepare | typeof startup.activate;
+type Phase = typeof startup.initial | Stage[keyof Stage];
 type Handler = (input: unknown, context: CallContext<unknown>) => Awaitable<unknown>;
-
-const { shapes, wire } = profile;
 
 function mismatchedReceiver(): TypeError {
   return new TypeError("stream receiver differs from the declared method");
@@ -34,7 +32,6 @@ function decodeRequest<T>(read: () => T): T {
   try {
     return read();
   } catch (cause) {
-    if (cause instanceof ProcessError) throw cause;
     throw new ProcessError(wire.errors.invalid, "invalid payload", { cause });
   }
 }
@@ -49,17 +46,10 @@ function admitReply(method: Method, result: unknown): unknown {
   }
 }
 
-function portableRef(value: unknown): ContractRef {
-  admitShape(value, shapes.contract);
-  if (!validContractRef(value) || value.mode !== "portable" || (value.kind !== "service" && value.kind !== "point"))
-    throw new ProcessError(wire.errors.contract, "invalid portable contract identity");
-  return value;
-}
-
 export class Instance<I extends Imports, E extends Exports> {
   readonly lifetime = new Lifetime("process unit");
   readonly #streams = new Map<string, (chunk: unknown, wait: AbortSignal) => Promise<void>>();
-  #phase: Phase = "new";
+  #phase: Phase = startup.initial;
   #activate?: (work: Activation) => Awaitable<void>;
   #exports: Readonly<Record<string, Record<string, Handler>>> = Object.freeze({});
   constructor(
@@ -70,6 +60,12 @@ export class Instance<I extends Imports, E extends Exports> {
   #expect(...expected: readonly Phase[]): void {
     if (this.lifetime.closing || !expected.includes(this.#phase))
       throw new ProcessError(wire.errors.closed, "operation outside its admitted phase");
+  }
+
+  #transition(before: Phase, after: Phase): void {
+    if (this.lifetime.closing) throw new ProcessError(wire.errors.closed, "unit is closing");
+    if (this.#phase !== before) throw new ProcessError(wire.errors.invalid, "invalid lifecycle transition");
+    this.#phase = after;
   }
 
   #client(handle: string, service: ServiceContract) {
@@ -87,7 +83,7 @@ export class Instance<I extends Imports, E extends Exports> {
   }
 
   async #request(handle: string, method: Method, input: unknown, options: RequestOptions): Promise<unknown> {
-    this.#expect("activating", "active");
+    this.#expect(startup.activate.running, startup.activate.complete);
     const { commandID, signal: wait, onChunk, invocation: evidence } = options;
     const invocation = evidence === undefined ? undefined : admitCallerInvocation(evidence);
     const captured = method.admitInvocation(input, commandID);
@@ -95,7 +91,14 @@ export class Instance<I extends Imports, E extends Exports> {
     const invoke = async (active: AbortSignal, stream?: string) => {
       const result = await this.peer.request(
         wire.methods.call,
-        { handle, member: method.descriptor.name, input: captured, stream, commandID, invocation },
+        {
+          handle,
+          member: method.descriptor.name,
+          input: captured,
+          stream,
+          commandID,
+          invocation,
+        } satisfies Messages["call"],
         active,
       );
       return admitReply(method, result);
@@ -103,7 +106,7 @@ export class Instance<I extends Imports, E extends Exports> {
     const admitChunk = method.admitChunk;
     if (!admitChunk) {
       if (onChunk !== undefined) throw mismatchedReceiver();
-      return this.lifetime.withWork(() => invoke(signal));
+      return this.#withWork(() => invoke(signal));
     }
     if (typeof onChunk !== "function") throw mismatchedReceiver();
     return this.#stream(signal, (chunk) => Reflect.apply(onChunk, options, [admitChunk(chunk)]), invoke);
@@ -122,46 +125,46 @@ export class Instance<I extends Imports, E extends Exports> {
       }),
     );
     try {
-      return await this.lifetime.withWork(() => call.run((active) => invoke(active, stream)));
+      return await this.#withWork(() => call.run((active) => invoke(active, stream)));
     } finally {
       this.#streams.delete(stream);
     }
   }
 
-  #imports(raw: unknown): Imported<I> {
-    exactFields(raw, Object.keys(this.unit.imports));
+  #imports(raw: Messages["preparation"]["imports"]): Imported<I> {
+    if (Object.keys(raw).length !== Object.keys(this.unit.imports).length)
+      throw new ProcessError(wire.errors.contract, "unexpected import slots");
     const values: Record<string, unknown> = Object.create(null);
     for (const [slot, { contract: service, cardinality: mode }] of Object.entries(this.unit.imports)) {
-      const bindings = raw[slot];
-      if (!Array.isArray(bindings)) throw new TypeError("expected approved bindings");
+      const bindings = Object.hasOwn(raw, slot) && raw[slot];
+      if (!bindings) throw new ProcessError(wire.errors.contract, "missing import slot");
       if ((mode === "one" && bindings.length !== 1) || (mode === "optional" && bindings.length > 1))
         throw new ProcessError(wire.errors.contract, "import cardinality mismatch");
-      const clients = bindings.map((binding: unknown) => {
-        admitShape(binding, shapes.grant);
-        admitShape(binding.source, shapes.source);
+      const clients = bindings.map(({ handle, source, valueContract }) => {
+        const ref = source.contract;
         if (
-          !validName(binding.handle) ||
-          !validName(binding.source.installationId) ||
-          !validName(binding.source.unitId) ||
-          !validName(binding.source.export) ||
-          !validDigest(binding.source.release)
+          !validName(handle) ||
+          !validName(source.installationId) ||
+          !validDigest(source.release) ||
+          !validName(source.unitId) ||
+          !validName(source.export) ||
+          !validContractRef(ref) ||
+          ref.mode !== "portable" ||
+          (ref.kind === "point") !== (valueContract !== undefined)
         )
           throw new ProcessError(wire.errors.contract, "invalid approved provider identity");
-        const ref = portableRef(binding.source.contract);
-        const point = ref.kind === "point";
-        if (point !== Object.hasOwn(binding, "valueContract"))
-          throw new ProcessError(wire.errors.contract, "invalid provider value contract");
-        const value = point ? portableRef(binding.valueContract) : ref;
+        const value = valueContract ?? ref;
         if (
+          (valueContract && (!validContractRef(valueContract) || valueContract.mode !== "portable")) ||
           value.kind !== "service" ||
           value.digest !== service.identity ||
           value.name !== service.descriptor.reference
         )
           throw new ProcessError(wire.errors.contract, "approved provider differs from required service");
-        const client = this.#client(binding.handle, service);
+        const client = this.#client(handle, service);
         if (mode !== "many") return client;
-        const { installationId, release, unitId, export: name } = binding.source;
-        return Object.freeze({ source: Object.freeze({ installationId, release, unitId, export: name }), client });
+        Object.freeze(ref);
+        return Object.freeze({ source: Object.freeze(source), client });
       });
       values[slot] = mode === "many" ? Object.freeze(clients) : clients[0];
     }
@@ -187,19 +190,17 @@ export class Instance<I extends Imports, E extends Exports> {
     }
   }
 
-  #hello(params: unknown) {
-    this.#expect("new");
-    const { protocol, limit } = decodeRequest(() => {
-      admitShape(params, shapes.hello);
-      return { protocol: params.protocol, limit: projectNumber(params.maxFrameBytes) };
-    });
-    if (protocol !== profile.protocol || !Number.isSafeInteger(limit) || limit < 1)
+  #hello(params: unknown): Messages["description"] {
+    const { protocol, maxFrameBytes: offered } = decodeRequest(() => decodeMessage("hello", params));
+    if (protocol !== PROCESS_PROTOCOL || compareJSONNumbers(offered, 0) <= 0)
       throw new ProcessError(wire.errors.contract, "incompatible process profile");
-    const maxFrameBytes = Math.min(wire.maxFrameBytes, limit);
+    // The Go offer is an int64. Negotiate before projecting into a JavaScript number.
+    const maxFrameBytes =
+      compareJSONNumbers(offered, wire.maxFrameBytes) > 0 ? wire.maxFrameBytes : projectNumber(offered);
+    this.#transition(startup.initial, startup.prepare.before);
     this.peer.limit(maxFrameBytes);
-    this.#phase = "described";
     return {
-      protocol: profile.protocol,
+      protocol: PROCESS_PROTOCOL,
       unit: this.unit.id,
       maxFrameBytes,
       imports: Object.fromEntries(Object.entries(this.unit.imports).map(([k, t]) => [k, t.contract.identity])),
@@ -207,42 +208,41 @@ export class Instance<I extends Imports, E extends Exports> {
     };
   }
 
-  async #advance(
-    before: Phase,
-    running: Phase,
-    complete: Phase,
-    signal: AbortSignal,
-    perform: () => Awaitable<void>,
-  ): Promise<true> {
-    this.#expect(before);
-    signal.throwIfAborted();
-    const admitted = this.lifetime.withWork(async () => {
-      this.#phase = running;
-      await perform();
-      signal.throwIfAborted();
-      this.#expect(running);
-      this.#phase = complete;
-    });
+  #withWork<T>(work: (signal: AbortSignal) => Awaitable<T>): Promise<T> {
+    // Lifetime refuses entry synchronously. Callback failures belong to the returned promise.
     try {
-      await admitted;
-      return true;
+      return this.lifetime.withWork(work);
     } catch (cause) {
-      this.lifetime.beginClose();
-      throw ProcessError.afterDispatch(cause);
+      if (cause instanceof FrameError && (cause.code === "closed" || cause.code === "capacity"))
+        throw new ProcessError(wire.errors[cause.code], "unit cannot admit work", { cause });
+      throw cause;
     }
   }
 
-  #prepare(params: unknown, signal: AbortSignal) {
-    const imports = decodeRequest(() => {
-      admitShape(params, shapes.preparation);
-      return this.#imports(params.imports);
+  #advance(stage: Stage, signal: AbortSignal, perform: () => Awaitable<void>) {
+    return this.#withWork(async () => {
+      signal.throwIfAborted();
+      this.#transition(stage.before, stage.running);
+      try {
+        await perform();
+        signal.throwIfAborted();
+        this.#transition(stage.running, stage.complete);
+        return ACKNOWLEDGED;
+      } catch (cause) {
+        this.lifetime.beginClose();
+        throw ProcessError.afterDispatch(cause);
+      }
     });
-    return this.#advance("described", "preparing", "prepared", signal, async () => {
+  }
+
+  #prepare(params: unknown, signal: AbortSignal) {
+    const imports = this.#imports(decodeRequest(() => decodeMessage("preparation", params)).imports);
+    return this.#advance(startup.prepare, signal, async () => {
       const handlers = await this.unit.setup({
         imports,
         lifetime: this.lifetime,
         onActivate: (start) => {
-          this.#expect("preparing");
+          this.#expect(startup.prepare.running);
           if (this.#activate) throw new TypeError("activation already registered");
           this.#activate = start;
         },
@@ -261,12 +261,12 @@ export class Instance<I extends Imports, E extends Exports> {
 
   #activateUnit(params: unknown, signal: AbortSignal) {
     decodeRequest(() => exactFields(params, []));
-    return this.#advance("prepared", "activating", "active", signal, () => {
+    return this.#advance(startup.activate, signal, () => {
       const activate = this.#activate;
       this.#activate = undefined;
       return activate?.({
         start: (job) => {
-          this.#expect("activating", "active");
+          this.#expect(startup.activate.running, startup.activate.complete);
           void this.lifetime.run(job).catch(() => {
             if (!this.lifetime.signal.aborted) this.peer.stop();
           });
@@ -279,43 +279,22 @@ export class Instance<I extends Imports, E extends Exports> {
     decodeRequest(() => exactFields(params, []));
     const failure = closeFailure(await this.lifetime.close(signal));
     if (failure) throw ProcessError.afterDispatch(failure);
-    return true;
+    return ACKNOWLEDGED;
   }
 
   async #chunk(params: unknown, signal: AbortSignal) {
-    this.#expect("activating", "active");
-    const { stream, value } = decodeRequest(() => {
-      admitShape(params, shapes.chunk);
-      if (typeof params.stream !== "string") throw new TypeError("expected a stream token");
-      return { stream: params.stream, value: params.value };
-    });
+    const { stream, value } = decodeRequest(() => decodeMessage("chunk", params));
     const receive = this.#streams.get(stream);
     if (!receive) throw new ProcessError(wire.errors.contract, "unknown stream handle");
     await receive(value, signal);
-    return true;
+    return ACKNOWLEDGED;
   }
 
   #boundCall(raw: unknown) {
-    this.#expect("active");
-    const params = decodeRequest(() => {
-      admitShape(raw, shapes.call);
-      const { handle, member, stream, commandID, input, invocation } = raw;
-      if (
-        typeof handle !== "string" ||
-        typeof member !== "string" ||
-        (stream !== undefined && typeof stream !== "string") ||
-        (commandID !== undefined && typeof commandID !== "string")
-      )
-        throw new TypeError("expected string call identifiers");
-      return {
-        handle,
-        member,
-        stream,
-        commandID,
-        input,
-        invocation: invocation === undefined ? undefined : admitCallerInvocation(invocation),
-      };
-    });
+    this.#expect(startup.activate.complete);
+    const params = decodeRequest(() => decodeMessage("call", raw));
+    const evidence = params.invocation;
+    const invocation = evidence && decodeRequest(() => freezeInvocation(evidence));
     try {
       if (!Object.hasOwn(this.#exports, params.handle)) throw new TypeError("unknown bound member");
       const service = this.unit.exports[params.handle]!;
@@ -325,15 +304,7 @@ export class Instance<I extends Imports, E extends Exports> {
       const input = operation.admitInvocation(params.input, params.commandID);
       if (operation.admitChunk ? !validName(params.stream) : params.stream !== undefined)
         throw new TypeError("stream mode mismatch");
-      return {
-        operation,
-        handler,
-        receiver,
-        input,
-        stream: params.stream,
-        commandID: params.commandID,
-        invocation: params.invocation,
-      };
+      return { operation, handler, receiver, input, stream: params.stream, commandID: params.commandID, invocation };
     } catch (cause) {
       throw new ProcessError(wire.errors.contract, "service contract mismatch", { cause });
     }
@@ -341,7 +312,7 @@ export class Instance<I extends Imports, E extends Exports> {
 
   async #call(params: unknown, signal: AbortSignal): Promise<unknown> {
     const { operation, handler, receiver, input, stream, commandID, invocation } = this.#boundCall(params);
-    return this.lifetime.withWork(async (lifetimeSignal) => {
+    return this.#withWork(async (lifetimeSignal) => {
       const active = AbortSignal.any([lifetimeSignal, signal]);
       const call = operation.admitChunk ? new StreamCall(active) : undefined;
       const invoke = async (running: AbortSignal) => {
@@ -351,11 +322,17 @@ export class Instance<I extends Imports, E extends Exports> {
           commandID,
           invocation,
           emit: (chunk) => {
-            if (!call || !operation.admitChunk)
+            if (!call || !operation.admitChunk || !stream)
               return Promise.reject(new TypeError("method does not support chunk delivery"));
             return call.deliver(running, async (delivery) => {
               const captured = operation.admitChunk!(chunk);
-              if ((await this.peer.request(wire.methods.chunk, { stream, value: captured }, delivery)) !== true)
+              if (
+                (await this.peer.request(
+                  wire.methods.chunk,
+                  { stream, value: captured } satisfies Messages["chunk"],
+                  delivery,
+                )) !== ACKNOWLEDGED
+              )
                 throw new Error("chunk not acknowledged");
             });
           },

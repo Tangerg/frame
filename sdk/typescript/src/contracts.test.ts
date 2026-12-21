@@ -47,3 +47,16 @@ it.each(["a".repeat(MAX_NAME_BYTES), "界".repeat(Math.floor(MAX_NAME_BYTES / 3)
     expect(defineUnit({ id: name, imports: {}, exports: {}, setup: () => ({}) }).id).toBe(name);
   },
 );
+
+it("retains only the published reference fields in the captured contract", () => {
+  const source = {
+    ...reference,
+    get internal() {
+      throw new Error("private field");
+    },
+  };
+  const service = new Service(source);
+  source.version = "changed";
+  expect(service.ref).toStrictEqual(reference);
+  expect(Object.isFrozen(service.ref)).toBe(true);
+});

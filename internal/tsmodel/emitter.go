@@ -24,8 +24,15 @@ const (
 // TypeScript name must denote exactly one Go type.
 type Emitter struct {
 	strings.Builder
-	Types      map[string]Declaration
-	valueNames map[string]string
+	Types                 map[string]Declaration
+	valueNames            map[string]string
+	sdkModule, jsonModule string
+	needsNumberChecks     bool
+	needsIntegerChecks    bool
+	needsObjectChecks     bool
+	needsArrayChecks      bool
+	needsMapChecks        bool
+	acceptZeroDigest      bool
 }
 
 type Declaration struct {
@@ -35,7 +42,10 @@ type Declaration struct {
 }
 
 func New(roots ...reflect.Type) (*Emitter, error) {
-	emitter := &Emitter{Types: make(map[string]Declaration), valueNames: make(map[string]string)}
+	emitter := &Emitter{
+		Types: make(map[string]Declaration), valueNames: make(map[string]string),
+		sdkModule: "@frame/sdk", jsonModule: "@frame/sdk/json",
+	}
 	for _, root := range roots {
 		if err := framevalue.ValidateType(root); err != nil {
 			return nil, fmt.Errorf("typescript projection: invalid wire type: %w", err)
@@ -91,7 +101,7 @@ func (e *Emitter) collect(t reflect.Type) error {
 		e.Types[name] = Declaration{Source: t, Encoding: encoding}
 	}
 	switch model.Kind() {
-	case reflect.Slice, reflect.Array:
+	case reflect.Slice, reflect.Array, reflect.Map:
 		return e.collect(model.Elem())
 	case reflect.Struct:
 		for _, field := range framevalue.Fields(model) {
@@ -133,7 +143,7 @@ func (e *Emitter) Render(t reflect.Type) (string, error) {
 		return e.Render(t.Elem())
 	}
 	if t == reflect.TypeFor[jsonv1.Number]() {
-		return `import("@frame/sdk/json").JSONNumber`, nil
+		return "import(" + tsliteral.String(e.jsonModule) + ").JSONNumber", nil
 	}
 	if t.Name() != "" && t.PkgPath() != "" {
 		return e.TypeRef(TypeName(t)), nil
@@ -156,6 +166,9 @@ func (e *Emitter) renderModel(t reflect.Type) (string, error) {
 		return "number", nil
 	case reflect.Int, reflect.Uint, reflect.Int64, reflect.Uint64:
 		return e.Render(reflect.TypeFor[jsonv1.Number]())
+	case reflect.Map:
+		element, err := e.Render(t.Elem())
+		return "Readonly<Record<string, " + element + ">>", err
 	case reflect.Slice, reflect.Array:
 		element, err := e.Render(t.Elem())
 		if strings.HasPrefix(element, "readonly ") || strings.Contains(element, " | ") {

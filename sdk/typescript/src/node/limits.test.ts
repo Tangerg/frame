@@ -1,10 +1,11 @@
+import type { MethodDescriptor } from "./profile.generated.js";
 import { compileSchema, captureDescriptor } from "./index.js";
 import { admittedMethod } from "./method.test.fixture.js";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { Decimal } from "decimal.js";
 import { ExactNumber, stringifyJSON } from "../json.js";
-import { Capability, PROTOCOL, type MethodDescriptor } from "./contract.ts";
+import { Capability, PROTOCOL } from "./contract.ts";
 import { PORTABLE_LIMITS } from "./limits.ts";
 
 const method = (name = "limits/read"): MethodDescriptor => ({

@@ -108,11 +108,14 @@ a dynamic client after validation. If your protocol wraps a service descriptor,
 `captureDescriptor(value)` returns a deeply frozen copy under the descriptor
 limits. A capability compiles identical schemas once from that snapshot.
 An empty method target has the same identity as an omitted target.
+`CapabilityDescriptor`, `MethodDescriptor` and `MethodKind` follow the Go SDK.
+Use `MethodKindValues` to enumerate the published kinds.
 
 Setup preserves mixed import cardinalities even when names are dynamic.
 `isProviderCollection(binding)` narrows a bound slot to its readonly provider
-list. A single service supplies a client, and an absent optional service
-supplies `undefined`.
+list. Each provider's frozen `source` is an `ExportRef` including the
+approved export's contract. A single service supplies a client, and an
+absent optional service supplies `undefined`.
 
 ## Standalone schema admission
 
@@ -146,5 +149,5 @@ ignore object member order and preserve array order. `formatJSONText`
 changes only whitespace and is not validation. Protocol identities, epochs and
 revisions are opaque strings.
 
-Run `npm run check` from the repository root. Regenerate control types with
-`go generate ./...`; never edit the generated TypeScript file.
+Run `npm run check` from the repository root. Regenerate SDK types and
+decoders from their Go declarations with `go generate ./...`.

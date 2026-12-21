@@ -37,29 +37,18 @@ type Prepared struct {
 	Activate func(context.Context) error
 }
 
-type phase uint8
-
-const (
-	newSession phase = iota
-	described
-	preparing
-	prepared
-	activating
-	active
-)
-
 type server struct {
 	unit       Unit
 	peer       *duplex.Peer
 	life       frame.Lifetime
 	deliveries duplex.Deliveries
 	mu         sync.Mutex
-	state      phase
+	state      duplex.Phase
 	bound      map[string]frame.Service
 	activate   func(context.Context) error
 }
 
-func (s *server) transition(ctx context.Context, before, after phase) error {
+func (s *server) transition(ctx context.Context, before, after duplex.Phase) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := frame.ContextError(ctx); err != nil {
@@ -75,7 +64,7 @@ func (s *server) transition(ctx context.Context, before, after phase) error {
 	return nil
 }
 
-func (s *server) retireIncomplete(expected phase) {
+func (s *server) retireIncomplete(expected duplex.Phase) {
 	s.mu.Lock()
 	incomplete := s.state == expected
 	s.mu.Unlock()
@@ -84,7 +73,10 @@ func (s *server) retireIncomplete(expected phase) {
 	}
 }
 
-var spec = wire.Current()
+var (
+	spec    = wire.Current()
+	startup = duplex.UnitStartup()
+)
 
 func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) (jsontext.Value, error) {
 	switch method {
@@ -110,7 +102,7 @@ func (s *server) hello(ctx context.Context, raw jsontext.Value) (jsontext.Value,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.transition(ctx, newSession, described); err != nil {
+	if err := s.transition(ctx, startup.Initial, startup.Prepare.Before); err != nil {
 		return nil, err
 	}
 	if err := s.peer.ReduceFrame(limit); err != nil {
@@ -119,20 +111,20 @@ func (s *server) hello(ctx context.Context, raw jsontext.Value) (jsontext.Value,
 	return duplex.Describe(limit, s.unit.ID, s.unit.Exports, s.unit.Imports)
 }
 
-func (s *server) advance(ctx context.Context, before, running, complete phase, perform func(context.Context) error) (jsontext.Value, error) {
+func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(context.Context) error) (jsontext.Value, error) {
 	work, err := s.life.Enter(ctx)
 	if err != nil {
 		return nil, duplex.AdmissionError(err)
 	}
 	defer work.Finish()
 	ctx = work.Context()
-	if err := s.transition(ctx, before, running); err != nil {
+	if err := s.transition(ctx, stage.Before, stage.Running); err != nil {
 		return nil, err
 	}
-	defer s.retireIncomplete(running)
+	defer s.retireIncomplete(stage.Running)
 	err = perform(ctx)
 	if err == nil {
-		err = s.transition(ctx, running, complete)
+		err = s.transition(ctx, stage.Running, stage.Complete)
 	}
 	if err != nil {
 		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
@@ -144,7 +136,7 @@ func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (jsontext
 	if err := duplex.DecodeRequest(raw, &struct{}{}); err != nil {
 		return nil, err
 	}
-	return s.advance(ctx, prepared, activating, active, func(ctx context.Context) error {
+	return s.advance(ctx, startup.Activate, func(ctx context.Context) error {
 		activate := s.activate
 		s.activate = nil
 		if activate != nil {
@@ -156,7 +148,7 @@ func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (jsontext
 
 func (s *server) call(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
 	s.mu.Lock()
-	ready := s.state == active
+	ready := s.state == startup.Activate.Complete
 	s.mu.Unlock()
 	if !ready {
 		return nil, &wire.Problem{Code: spec.Errors.Closed, Message: "instance is not active"}
@@ -196,7 +188,7 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 		}
 		setup.Imports[name] = imports
 	}
-	return s.advance(ctx, described, preparing, prepared, func(ctx context.Context) error {
+	return s.advance(ctx, startup.Prepare, func(ctx context.Context) error {
 		p, err := s.unit.Prepare(ctx, setup)
 		if err != nil {
 			return err

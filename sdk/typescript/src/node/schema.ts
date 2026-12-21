@@ -1,7 +1,7 @@
 import { Decimal } from "decimal.js";
 import { compilePattern } from "./pattern.js";
 import { compileFormat } from "./format.js";
-import profile from "./profile.generated.json" with { type: "json" };
+import { profile } from "./profile.generated.js";
 import {
   isJSONNumber as numeric,
   canonicalJSON,
@@ -37,41 +37,8 @@ function multipleOf(value: JSONNumber, divisor: JSONNumber): boolean {
   return new ProfileDecimal(jsonNumberLiteral(value)).mod(jsonNumberLiteral(divisor)).isZero();
 }
 
-const schemaChildren = ["map", "schema", "array"] as const;
-const schemaEdges = ["same", "descend"] as const;
-
-interface SchemaKeyword {
-  children?: (typeof schemaChildren)[number];
-  edge?: (typeof schemaEdges)[number];
-  value?: string;
-  annotation?: boolean;
-}
-
-function member<T extends string>(vocabulary: readonly T[], value: unknown): value is T | undefined {
-  return value === undefined || vocabulary.some((known) => known === value);
-}
-
-// The Go profile owns keyword topology. A traversal kind this interpreter does
-// not know must stop the SDK from loading, never become an ignored keyword.
-function admitKeywords(
-  declared: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
-): Readonly<Record<string, SchemaKeyword>> {
-  const admitted: Record<string, SchemaKeyword> = Object.create(null);
-  for (const [name, keyword] of Object.entries(declared)) {
-    const { children, edge, value, annotation } = keyword;
-    if (
-      !member(schemaChildren, children) ||
-      !member(schemaEdges, edge) ||
-      (value !== undefined && typeof value !== "string") ||
-      (annotation !== undefined && typeof annotation !== "boolean")
-    )
-      throw new Error(`portable: unsupported profile keyword ${name}`);
-    admitted[name] = Object.freeze({ children, edge, value, annotation });
-  }
-  return Object.freeze(admitted);
-}
-
-const keywords = admitKeywords(profile.schema.keywords);
+type Keyword = (typeof profile.schema.keywords)[number][1];
+const keywords = new Map<string, Keyword>(profile.schema.keywords);
 
 function pointerToken(key: string): string {
   return key.replaceAll("~", "~0").replaceAll("/", "~1");
@@ -96,25 +63,20 @@ type Predicate = (value: JSONValue) => boolean;
 type Verdicts = ReadonlyMap<number, boolean>;
 type Condition = (results: Verdicts) => boolean;
 
-function typePredicate(type: string): Predicate {
-  switch (type) {
-    case "null":
-      return (value) => value === null;
-    case "boolean":
-      return (value) => typeof value === "boolean";
-    case "string":
-      return (value) => typeof value === "string";
-    case "number":
-      return numeric;
-    case "integer":
-      return isJSONInteger;
-    case "array":
-      return Array.isArray;
-    case "object":
-      return isJSONObject;
-    default:
-      throw new Error("portable: unsupported schema type " + type);
-  }
+const predicatesByType = {
+  null: (value) => value === null,
+  boolean: (value) => typeof value === "boolean",
+  string: (value) => typeof value === "string",
+  number: numeric,
+  integer: isJSONInteger,
+  array: Array.isArray,
+  object: isJSONObject,
+} satisfies Record<(typeof profile.schema.types)[number], Predicate>;
+
+function typePredicate(type: unknown): Predicate {
+  const name = profile.schema.types.find((known) => known === type);
+  if (!name) throw new Error("plugin: schema type is invalid");
+  return predicatesByType[name];
 }
 
 function distinct(items: JSONValue[]): boolean {
@@ -127,7 +89,7 @@ function distinct(items: JSONValue[]): boolean {
   return true;
 }
 
-function runeCount(text: string): number {
+export function runeCount(text: string): number {
   let count = 0;
   for (const _ of text) count++;
   return count;
@@ -171,29 +133,32 @@ function compileGraph(document: unknown) {
     let additional: Predicate | undefined;
     const conditional = new Map<string, number>();
     for (const [key, field] of Object.entries(schema)) {
-      const keyword = keywords[key];
+      const keyword = keywords.get(key);
       if (!keyword) throw new Error(`plugin: unsupported schema keyword ${key}`);
-      const edge = keyword.edge;
+      const edge = "edge" in keyword ? keyword.edge : undefined;
+      const children = "children" in keyword ? keyword.children : undefined;
+      const annotation = "annotation" in keyword && keyword.annotation;
+      const shape = "value" in keyword ? keyword.value : undefined;
       const childPath = path + "/" + pointerToken(key);
       function child(value: unknown, suffix = "") {
         const target = visit(value, childPath + suffix);
         if (edge) node[edge].push(target);
         return target;
       }
-      if (keyword.children === "map") {
+      if (children === "map") {
         if (!isJSONObject(field)) throw new Error("portable: schema map must be an object");
         for (const [name, value] of Object.entries(field)) {
           const target = child(value, "/" + pointerToken(name));
           if (key === "properties") fields.set(name, (item) => predicates[target]!(item));
           else if (key === "patternProperties") patterned.set(pattern(name), (item) => predicates[target]!(item));
-          else if (!keyword.annotation) throw new Error("portable: unsupported schema map " + key);
+          else if (!annotation) throw new Error("portable: unsupported schema map " + key);
         }
-      } else if (keyword.children === "array") {
+      } else if (children === "array") {
         if (!Array.isArray(field) || field.length === 0)
           throw new Error("portable: schema composition requires a nonempty array");
         const branches = field.map((value, i) => child(value, "/" + i));
         node.conditions.push(composition(key, branches));
-      } else if (keyword.children === "schema") {
+      } else if (children === "schema") {
         const target = child(field);
         switch (key) {
           case "additionalProperties":
@@ -219,20 +184,21 @@ function compileGraph(document: unknown) {
           default:
             throw new Error("portable: unsupported child schema " + key);
         }
+      } else if (children !== undefined) {
+        throw new Error("portable: unsupported schema traversal " + (children satisfies never));
       } else if (key === "$ref") {
         references.push({ source: node, path: decodeURIComponent(localReference(field).slice(1)) });
         if (references.length > PORTABLE_LIMITS.maxReferences)
           exceeded("schema references", PORTABLE_LIMITS.maxReferences);
-      } else if (keyword.annotation) {
-        if (keyword.value === "string" && typeof field !== "string")
+      } else if (annotation) {
+        if (shape === "string" && typeof field !== "string")
           throw new Error("plugin: schema string constraint is invalid");
-        if (keyword.value === "boolean" && typeof field !== "boolean")
+        if (shape === "boolean" && typeof field !== "boolean")
           throw new Error("plugin: schema boolean constraint is invalid");
-        if (keyword.value === "array" && !Array.isArray(field))
-          throw new Error("plugin: schema annotation must be an array");
+        if (shape === "array" && !Array.isArray(field)) throw new Error("plugin: schema annotation must be an array");
         if (key === "$schema" && field !== profile.schema.dialect)
           throw new Error("plugin: unsupported schema dialect");
-      } else node.checks.push(constraint(node, key, field, pattern));
+      } else node.checks.push(constraint(node, key, field, pattern, shape));
     }
     const test = conditional.get("if");
     if (test !== undefined) {
@@ -343,8 +309,13 @@ function composition(key: string, branches: number[]): Condition {
   }
 }
 
-function constraint(node: SchemaNode, key: string, field: unknown, pattern: (source: string) => RegExp): Predicate {
-  const shape = keywords[key]!.value;
+function constraint(
+  node: SchemaNode,
+  key: string,
+  field: unknown,
+  pattern: (source: string) => RegExp,
+  shape: string | undefined,
+): Predicate {
   if (shape === "number" || shape === "positive-number") {
     if (!numeric(field) || (shape === "positive-number" && compareJSONNumbers(field, 0) <= 0))
       throw new Error("plugin: numeric schema constraint is invalid");
@@ -381,12 +352,7 @@ function constraint(node: SchemaNode, key: string, field: unknown, pattern: (sou
   switch (key) {
     case "type": {
       const types = Array.isArray(field) ? field : [field];
-      if (
-        !types.length ||
-        types.some((type) => typeof type !== "string" || !profile.schema.types.includes(type)) ||
-        new Set(types).size !== types.length
-      )
-        throw new Error("plugin: schema type is invalid");
+      if (!types.length || new Set(types).size !== types.length) throw new Error("plugin: schema type is invalid");
       const checks = types.map(typePredicate);
       return checks.length === 1 ? checks[0]! : (value) => checks.some((accepts) => accepts(value));
     }

@@ -26,10 +26,14 @@ runs the vulnerability gate.
 
 Run `go generate ./...` and `npm run build` after changing a wire declaration or
 contract owner. CI checks drift. The generator projects Go author declarations
-into `sdk/typescript/src/author.generated.ts` and the browser bridge into
-`runtime/typescript/src/protocol.generated.ts`. It writes portable and wire
-profiles into the Node sources, projects the SDK version into the runtime
-manifest and CLI and reads the module path and language version from `go.mod`. Each example owns
+into `sdk/typescript/src/author.generated.ts`. The Node entry receives its
+portable profile, message types, decoders and startup stages in
+`sdk/typescript/src/node/profile.generated.ts`. The browser bridge receives
+`runtime/typescript/src/protocol.generated.ts`. Both use the codec models in
+`internal/tsmodel`. Change the Go declaration to change a field or its encoding.
+
+The generator also projects the SDK version into the runtime manifest and CLI
+and reads the module path and language version from `go.mod`. Each example owns
 its projection at its command entry point, such as
 `go run ./examples/cmd/document -command generate -out <path>`.
 

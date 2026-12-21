@@ -65,6 +65,8 @@ func requireEnd(reader io.Reader) error {
 	return nil
 }
 
+const LineDelimiter byte = '\n'
+
 // ReadLine returns one whole line, including its newline, within limit bytes.
 // Bytes after the newline belong to the next operation on the same reader.
 // Input that ends inside a line is io.ErrUnexpectedEOF, not a clean end.
@@ -86,7 +88,7 @@ func ReadLineChecked(reader *bufio.Reader, admit func(size int, complete bool) b
 		// Inspect what this read supplied before asking a peer for more data.
 		// A full budget without a newline already rules out a complete frame.
 		buffered, _ := reader.Peek(reader.Buffered())
-		body, _, terminated := bytes.Cut(buffered, []byte{'\n'})
+		body, _, terminated := bytes.Cut(buffered, []byte{LineDelimiter})
 		if !admit(len(line)+len(body)+1, terminated) {
 			return nil, ErrTooLarge
 		}

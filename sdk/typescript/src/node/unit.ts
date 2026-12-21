@@ -1,4 +1,5 @@
 import { type Awaitable, type Lifetime } from "../index.js";
+import type { ExportRef } from "./profile.generated.js";
 import { validName } from "../identity.js";
 import { Capability, type Client, type Handlers, type ServiceContract } from "./contract.js";
 
@@ -9,16 +10,9 @@ export const collection = <C extends ServiceContract>(contract: C) =>
 export type Import =
   ServiceContract | { readonly contract: ServiceContract; readonly cardinality: "optional" | "many" };
 export type Imports = Readonly<Record<string, Import>>;
-/** The export the host approved for one member of a collection. */
-export interface ProviderSource {
-  readonly installationId: string;
-  readonly release: string;
-  readonly unitId: string;
-  readonly export: string;
-}
 // Members of a collection are told apart only by their source.
 export interface Provider<C extends ServiceContract> {
-  readonly source: ProviderSource;
+  readonly source: ExportRef;
   readonly client: Client<C>;
 }
 export type Exports = Readonly<Record<string, ServiceContract>>;

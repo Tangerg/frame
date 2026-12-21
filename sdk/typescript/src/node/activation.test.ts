@@ -2,10 +2,9 @@ import { expect, it, onTestFinished } from "vitest";
 import { Capability } from "./index.js";
 import { prepareUnit } from "./session.test.fixture.js";
 import { PROTOCOL, type Handlers } from "./contract.js";
+import { DEFAULT_LIFETIME_WORK } from "../author.generated.js";
 import type { Lifetime } from "../lifetime.js";
-import profile from "./wire-profile.generated.json" with { type: "json" };
-
-const { wire } = profile;
+import { wire } from "./profile.generated.js";
 
 const readings = new Capability({
   protocol: PROTOCOL,
@@ -154,4 +153,35 @@ it("returns a failed invocation to its caller without failing clean shutdown", a
   await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(true);
   input.end();
   await expect(serving).resolves.toBeUndefined();
+});
+
+it("leaves the prepared unit available when its lifetime cannot admit activation", async () => {
+  let life!: Lifetime;
+  let activations = 0;
+  const { host, signal } = await prepareUnit({
+    id: "activation-capacity",
+    imports: {},
+    exports: {},
+    setup({ lifetime, onActivate }) {
+      life = lifetime;
+      onActivate(() => {
+        activations++;
+      });
+      return {};
+    },
+  });
+  const drain = Promise.withResolvers<void>();
+  const busy = Array.from({ length: DEFAULT_LIFETIME_WORK }, () => life.withWork(() => drain.promise));
+  try {
+    await expect(host.request(wire.methods.activate, {}, signal)).rejects.toMatchObject({
+      code: wire.errors.capacity,
+      outcomeUnknown: false,
+    });
+    expect(activations).toBe(0);
+  } finally {
+    drain.resolve();
+    await Promise.all(busy);
+  }
+  await expect(host.request(wire.methods.activate, {}, signal)).resolves.toBe(true);
+  expect(activations).toBe(1);
 });

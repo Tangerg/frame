@@ -6,6 +6,16 @@ export const DEFAULT_LIFETIME_WORK = 4096;
 export const DEFAULT_LIFETIME_RESOURCES = 4096;
 export const MAX_CLOSE_FAILURES = 32;
 
+export function captureContractRef(source: ContractRef): ContractRef {
+  return Object.freeze({
+    ["name"]: source["name"],
+    ["version"]: source["version"],
+    ["digest"]: source["digest"],
+    ["kind"]: source["kind"],
+    ["mode"]: source["mode"],
+  });
+}
+
 export function sameContract(left: ContractRef, right: ContractRef): boolean {
   return left["name"] === right["name"] &&
     left["version"] === right["version"] &&

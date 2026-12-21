@@ -1,4 +1,4 @@
-import profile from "./profile.generated.json" with { type: "json" };
+import { profile } from "./profile.generated.js";
 import { exceeded, PORTABLE_LIMITS } from "./limits.js";
 
 const syntax = profile.pattern;

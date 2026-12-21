@@ -33,7 +33,7 @@ func (e *Emitter) UseSDK() error {
 
 func (e *Emitter) TypeRef(name string) string {
 	if e.Types[name].FromSDK {
-		return `import("@frame/sdk").` + name
+		return "import(" + tsliteral.String(e.sdkModule) + ")." + name
 	}
 	return name
 }
@@ -52,11 +52,13 @@ func WriteSDK(out io.Writer) error {
 
 	// Exact identity follows Go's comparable ContractRef, including fields
 	// added to the reference after a TypeScript consumer was written.
-	var comparisons []string
+	var captures, comparisons []string
 	for _, field := range framevalue.Fields(reflect.TypeFor[frame.ContractRef]()) {
 		key := tsliteral.String(field.Name)
+		captures = append(captures, "["+key+"]: source["+key+"],")
 		comparisons = append(comparisons, "left["+key+"] === right["+key+"]")
 	}
+	fmt.Fprintf(sdk, "export function captureContractRef(source: ContractRef): ContractRef {\n  return Object.freeze({\n    %s\n  });\n}\n\n", strings.Join(captures, "\n    "))
 	fmt.Fprintf(sdk, "export function sameContract(left: ContractRef, right: ContractRef): boolean {\n  return %s;\n}\n\n", strings.Join(comparisons, " &&\n    "))
 	return sdk.Finish(out)
 }

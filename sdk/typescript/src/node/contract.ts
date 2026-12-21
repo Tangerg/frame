@@ -3,9 +3,16 @@ import type { JSONNumber, JSONValue } from "../json.js";
 import { createHash } from "node:crypto";
 import { canonicalJSON, parseJSON } from "../json.js";
 import { validName } from "../identity.js";
-import { type compileSchema, MethodSchemas } from "./schema.js";
-import profile from "./profile.generated.json" with { type: "json" };
-import wireProfile from "./wire-profile.generated.json" with { type: "json" };
+import { type compileSchema, MethodSchemas, runeCount } from "./schema.js";
+import {
+  profile,
+  COMMAND_KIND,
+  decodeMessage,
+  type CapabilityDescriptor,
+  type Invocation,
+  type MethodDescriptor,
+  type MethodKind,
+} from "./profile.generated.js";
 import { captureDescriptor, exceeded, PORTABLE_LIMITS } from "./limits.js";
 
 export const PROTOCOL = profile.protocol;
@@ -19,23 +26,8 @@ export function validCommandID(value: unknown): value is string {
     value.length > 0 &&
     value.length <= maximumUTF16CodeUnitsPerCodePoint * PORTABLE_LIMITS.maxCommandIDCharacters &&
     value.isWellFormed() &&
-    [...value].length <= PORTABLE_LIMITS.maxCommandIDCharacters
+    runeCount(value) <= PORTABLE_LIMITS.maxCommandIDCharacters
   );
-}
-
-export interface MethodDescriptor {
-  readonly name: string;
-  readonly kind: "query" | "command";
-  readonly target?: string;
-  readonly description: string;
-  readonly input: unknown;
-  readonly output: unknown;
-  readonly stream?: unknown;
-}
-export interface CapabilityDescriptor {
-  readonly protocol: string;
-  readonly reference: string;
-  readonly methods: readonly MethodDescriptor[];
 }
 
 /** Capture the canonical text and the digest of those exact UTF-8 bytes together. */
@@ -51,15 +43,6 @@ export function digestJSON(value: unknown): string {
 export function compareTokens(left: string, right: string): number {
   // Go orders protocol tokens by UTF-8 bytes, independently of JSON key order.
   return Buffer.compare(Buffer.from(left), Buffer.from(right));
-}
-/** The member set of a Go-owned wire type, projected by its owner. */
-export interface Shape {
-  readonly required: readonly string[];
-  readonly optional: readonly string[];
-}
-
-export function admitShape(value: unknown, shape: Shape): asserts value is Record<string, unknown> {
-  exactFields(value, shape.required, shape.optional);
 }
 
 export function exactFields(
@@ -77,18 +60,6 @@ export function exactFields(
     throw new Error("plugin: invalid protocol members");
 }
 
-function admitMethodDescriptor(value: unknown): asserts value is MethodDescriptor {
-  admitShape(value, profile.descriptors.method);
-  if (
-    !validName(value.name) ||
-    (value.target !== undefined && value.target !== "" && !validName(value.target)) ||
-    typeof value.kind !== "string" ||
-    !profile.descriptors.methodKinds.includes(value.kind) ||
-    typeof value.description !== "string"
-  )
-    throw new Error("plugin: invalid method contract");
-}
-
 export type { Method };
 
 class Method {
@@ -100,8 +71,9 @@ class Method {
   readonly admitChunk?: ReturnType<typeof compileSchema>;
 
   // Capability owns the bounded, frozen descriptor shared with this member.
-  constructor(descriptor: unknown, schemas: MethodSchemas) {
-    admitMethodDescriptor(descriptor);
+  constructor(descriptor: MethodDescriptor, schemas: MethodSchemas) {
+    if (!validName(descriptor.name) || (descriptor.target && !validName(descriptor.target)))
+      throw new Error("plugin: invalid method contract");
     // Go omits the zero target from both the descriptor and callable identity.
     if (descriptor.target === "") {
       const { target: _, ...untargeted } = descriptor;
@@ -119,7 +91,7 @@ class Method {
   }
 
   admitInvocation(input: unknown, commandID: unknown): JSONValue {
-    if (this.descriptor.kind === "command") {
+    if (this.descriptor.kind === COMMAND_KIND) {
       if (!validCommandID(commandID)) throw new TypeError("plugin: bounded command identity required");
     } else if (commandID !== undefined) {
       throw new TypeError("plugin: query must not carry a command identity");
@@ -189,45 +161,39 @@ export interface ServiceContract {
 }
 type Described<C extends ServiceContract> =
   C extends Capability<infer D> ? D["methods"][number] : C["descriptor"]["methods"][number];
-/** Calling-owner evidence. It grants no authority; the receiving business owner decides what it permits. */
-export interface Invocation {
-  readonly id: string;
-  readonly origin: string;
-  readonly parent?: string;
-  readonly target: { readonly scope: string; readonly reference: string };
+
+function snapshot(value: unknown): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError("invalid calling-owner evidence");
+  return { ...value };
 }
 
-// A getter can remove a later field after the initial shape check.
-function ownField(record: Record<string, unknown>, key: string): unknown {
-  return Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
+/** Capture own fields before validation so getters cannot replace admitted evidence. */
 export function admitCallerInvocation(value: unknown): Invocation {
-  admitShape(value, wireProfile.shapes.invocation);
-  const id = ownField(value, "id");
-  const origin = ownField(value, "origin");
-  const target = ownField(value, "target");
-  const parent = ownField(value, "parent");
-  admitShape(target, wireProfile.shapes.target);
-  const scope = ownField(target, "scope");
-  const reference = ownField(target, "reference");
+  const captured = snapshot(value);
+  captured.target = snapshot(captured.target);
+  if (captured.parent === undefined) delete captured.parent;
+  return freezeInvocation(decodeMessage("invocation", captured));
+}
+
+export function freezeInvocation(invocation: Invocation): Invocation {
+  const { id, origin, parent, target } = invocation;
   if (
     !validName(id) ||
     !validName(origin) ||
-    (parent !== undefined && (!validName(parent) || parent === id)) ||
-    !validName(scope) ||
-    typeof reference !== "string" ||
-    reference.length === 0 ||
-    !reference.isWellFormed() ||
-    /\p{Cc}/u.test(reference)
+    (parent && (!validName(parent) || parent === id)) ||
+    !validName(target.scope) ||
+    !target.reference ||
+    !target.reference.isWellFormed() ||
+    /\p{Cc}/u.test(target.reference)
   )
     throw new TypeError("invalid calling-owner evidence");
-  return Object.freeze({
-    id,
-    origin,
-    ...(parent === undefined ? {} : { parent }),
-    target: Object.freeze({ scope, reference }),
-  });
+  Object.freeze(target);
+  if (parent === "") {
+    const { parent: _, ...root } = invocation;
+    return Object.freeze(root);
+  }
+  return Object.freeze(invocation);
 }
 export interface RequestOptions<C = unknown> {
   signal?: AbortSignal;
@@ -236,9 +202,9 @@ export interface RequestOptions<C = unknown> {
   /** Relays the evidence of the call this request serves. */
   invocation?: Invocation;
 }
-export interface CallContext<C, K extends MethodDescriptor["kind"] = MethodDescriptor["kind"]> {
+export interface CallContext<C, K extends MethodKind = MethodKind> {
   readonly signal: AbortSignal;
-  readonly commandID: K extends "command" ? string : undefined;
+  readonly commandID: K extends typeof COMMAND_KIND ? string : undefined;
   /** The caller's evidence, when it sent any. */
   readonly invocation: Invocation | undefined;
   emit(value: C): Promise<void>;
@@ -246,10 +212,10 @@ export interface CallContext<C, K extends MethodDescriptor["kind"] = MethodDescr
 type Chunk<M extends MethodDescriptor> = "stream" extends keyof M ? SchemaValue<M["stream"]> : never;
 type MethodOptions<M extends MethodDescriptor> = Pick<RequestOptions, "signal" | "invocation"> &
   (M extends { stream: unknown } ? { onChunk: (value: Chunk<M>) => Awaitable<void> } : { onChunk?: never }) &
-  (M["kind"] extends "command" ? { commandID: string } : { commandID?: never });
+  (M["kind"] extends typeof COMMAND_KIND ? { commandID: string } : { commandID?: never });
 type RequestArguments<M extends MethodDescriptor> = MethodDescriptor extends M
   ? [options?: RequestOptions<Chunk<M>>]
-  : M extends { kind: "command" } | { stream: unknown }
+  : M extends { kind: typeof COMMAND_KIND } | { stream: unknown }
     ? [options: MethodOptions<M>]
     : [options?: MethodOptions<M>];
 export type Client<C extends ServiceContract> = {
@@ -278,14 +244,11 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
   constructor(source: unknown) {
     if (typeof source === "string" && Buffer.byteLength(source) > PORTABLE_LIMITS.maxDescriptorBytes)
       exceeded("descriptor bytes", PORTABLE_LIMITS.maxDescriptorBytes);
-    const descriptor: unknown = captureDescriptor(typeof source === "string" ? parseJSON(source) : source);
-    admitShape(descriptor, profile.descriptors.capability);
-    if (
-      descriptor.protocol !== PROTOCOL ||
-      !validName(descriptor.reference) ||
-      !Array.isArray(descriptor.methods) ||
-      descriptor.methods.length === 0
-    )
+    const descriptor = decodeMessage(
+      "capability",
+      captureDescriptor(typeof source === "string" ? parseJSON(source) : source),
+    );
+    if (descriptor.protocol !== PROTOCOL || !validName(descriptor.reference) || descriptor.methods.length === 0)
       throw new Error("plugin: invalid capability contract");
     if (descriptor.methods.length > PORTABLE_LIMITS.maxMethods)
       exceeded("capability methods", PORTABLE_LIMITS.maxMethods);
@@ -296,8 +259,7 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
     this.#methods = new Map(methods.map((method) => [method.descriptor.name, method]));
     if (this.#methods.size !== methods.length) throw new Error("plugin: duplicate capability method");
     this.descriptor = Object.freeze({
-      protocol: descriptor.protocol,
-      reference: descriptor.reference,
+      ...descriptor,
       methods: Object.freeze(methods.map((method) => method.descriptor)),
     });
     this.identityModel = Object.freeze({

@@ -4,9 +4,7 @@ import { serve, type ProcessUnit } from "./index.js";
 import type { ServiceContract } from "./contract.js";
 import type { Imports, Exports } from "./unit.js";
 import { Peer } from "./peer.js";
-import profile from "./wire-profile.generated.json" with { type: "json" };
-
-const { wire } = profile;
+import { PROCESS_PROTOCOL, wire } from "./profile.generated.js";
 
 export type HostDispatch = (peer: Peer, method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 
@@ -26,7 +24,7 @@ export async function prepareUnit<I extends Imports, E extends Exports>(
     await settled;
   });
   const signal = new AbortController().signal;
-  await host.request(wire.methods.hello, { protocol: profile.protocol, maxFrameBytes: wire.maxFrameBytes }, signal);
+  await host.request(wire.methods.hello, { protocol: PROCESS_PROTOCOL, maxFrameBytes: wire.maxFrameBytes }, signal);
   await host.request(wire.methods.prepare, { imports }, signal);
   return { host, signal, input, output, serving, settled };
 }

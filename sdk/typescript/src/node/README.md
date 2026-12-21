@@ -12,9 +12,10 @@ identity and validates calls in both directions. Pass a literal descriptor for
 inferred method types or the published JSON text for a dynamic capability.
 Text uses the portable byte limit and exact JSON numbers. A dynamic descriptor
 cannot declare a narrower static contract.
-Each import is a frozen binding
-to the host-selected export; each member of a `collection` import also carries
-the `source` export it was approved from, so the unit can choose among them.
+Each import is a frozen binding to the host-selected export. Every member of
+a `collection` also carries its exact `source: ExportRef`. For a point member,
+`source.contract` identifies the point. The client uses the registered
+service contract. The grant handle stays private to the session.
 Preparation may acquire resources and register
 activation; activation may call imports and start owned work; incoming calls
 require completed activation. The owning Lifetime joins started work on closure,
@@ -48,7 +49,7 @@ members satisfy object constraints and the caller's values stay unchanged.
 - `enum` tests membership; repeated equivalent entries are admissible and keep
   their order and numeric spellings in the identity. Size constraints accept
   integers in the profile's exact range, keeping their original text.
-- [The generated profile](profile.generated.json) lists the formats published by
+- The generated profile lists the formats published by
   `value.ProfileStringFormats`. Compilation binds each format to its predicate
   and rejects unknown names. RFC 3339 time components need two digits.
   Leap seconds are checked at the end of the UTC day. Patterns follow the Go
@@ -67,8 +68,8 @@ Runtime admission still checks every value.
 ## Cancellation and result evidence
 
 `ProcessError.outcomeUnknown` reports whether a dispatched request lacks a
-validated result; `code` names the protocol category and `cause` keeps the local
-failure.
+validated result. Its `code` belongs to the generated `ProcessErrorCode`
+vocabulary and `cause` keeps the local failure.
 
 | Observation | `code` | `outcomeUnknown` |
 | --- | --- | --- |

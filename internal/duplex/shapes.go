@@ -60,6 +60,11 @@ type wireMessages struct {
 	Cancelled   cancelParams         `json:"cancelled"`
 }
 
+// MessageFields binds each process decoder to the Go type hashed in the handshake.
+func MessageFields() []framevalue.Field {
+	return framevalue.Fields(reflect.TypeFor[wireMessages]())
+}
+
 // WireProfile identifies the complete message schemas and the compact member
 // sets used by portable decoders. Protocol hashes every other published member.
 type WireProfile struct {

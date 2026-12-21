@@ -5,6 +5,8 @@ import { ExactNumber, stringifyJSON } from "../json.js";
 import { Refusal } from "../errors.js";
 import {
   Capability,
+  collection,
+  type ExportRef,
   serve,
   ProcessError,
   validCommandID,
@@ -15,11 +17,9 @@ import {
 import { PROTOCOL, exactFields } from "./contract.js";
 import { Peer } from "./peer.js";
 import { PORTABLE_LIMITS } from "./limits.js";
-import profile from "./wire-profile.generated.json" with { type: "json" };
+import { decodeMessage, PROCESS_PROTOCOL, wire } from "./profile.generated.js";
 
 import { connectUnit, serviceBinding, type HostDispatch } from "./session.test.fixture.js";
-
-const { wire } = profile;
 
 const numbers = new Capability({
   protocol: PROTOCOL,
@@ -74,6 +74,65 @@ describe("local process author", () => {
     expect(prepared).toBe(false);
   });
 
+  it("keeps the exact service and point export references on collection members", async () => {
+    const direct = serviceBinding("numbers", numbers).numbers![0]!;
+    const point = {
+      handle: "point-member",
+      source: {
+        ...direct.source,
+        export: "contributors",
+        contract: { ...direct.source.contract, name: "contributions", digest: "b".repeat(64), kind: "point" },
+      },
+      valueContract: direct.source.contract,
+    };
+    let sources: readonly ExportRef[] = [];
+    await connectUnit(
+      {
+        id: "collection-reader",
+        imports: { numbers: collection(numbers) },
+        exports: {},
+        setup({ imports }) {
+          sources = imports.numbers.map(({ source }) => source);
+          return {};
+        },
+      },
+      { numbers: [direct, point] },
+    );
+    expect(sources).toEqual([direct.source, point.source]);
+    for (const source of sources) {
+      expect(Object.isFrozen(source)).toBe(true);
+      expect(Object.isFrozen(source.contract)).toBe(true);
+    }
+  });
+
+  it("rejects a point without its service and a service carrying a second contract before setup", async () => {
+    const direct = serviceBinding("numbers", numbers).numbers![0]!;
+    const point = { ...direct.source, contract: { ...direct.source.contract, kind: "point" } };
+    let prepared = false;
+    for (const grant of [
+      { ...direct, source: point },
+      { ...direct, valueContract: direct.source.contract },
+      { ...direct, source: point, valueContract: { ...direct.source.contract, digest: "f".repeat(64) } },
+      { ...direct, source: { ...direct.source, release: "" } },
+    ]) {
+      await expect(
+        connectUnit(
+          {
+            id: "mismatched-grant",
+            imports: { numbers: collection(numbers) },
+            exports: {},
+            setup() {
+              prepared = true;
+              return {};
+            },
+          },
+          { numbers: [grant] },
+        ),
+      ).rejects.toMatchObject({ code: wire.errors.contract, outcomeUnknown: false });
+    }
+    expect(prepared).toBe(false);
+  });
+
   it("keeps a captured setup method on its original class instance", async () => {
     class Unit implements ProcessUnit<{}, {}> {
       id = "class-unit";
@@ -125,13 +184,13 @@ describe("local process author", () => {
     const send = (value: unknown) => input.write(stringifyJSON(value) + "\n");
     const request = (method: string, params: unknown) => send({ id: String(++id), method, params });
     const next = async () => JSON.parse((await responses.next()).value!);
-    request("hello", { protocol: profile.protocol, maxFrameBytes: new ExactNumber("8.192e3") });
+    request("hello", { protocol: PROCESS_PROTOCOL, maxFrameBytes: new ExactNumber("8.192e3") });
     expect(await next()).toMatchObject({
       id: "1",
       result: { exports: { numbers: numbers.identity }, unit: "counter", maxFrameBytes: 8192 },
     });
     request("activate", {});
-    expect(await next()).toMatchObject({ error: { code: wire.errors.closed } });
+    expect(await next()).toMatchObject({ error: { code: wire.errors.invalid } });
     request("prepare", { imports: {} });
     expect(await next()).toMatchObject({ result: true });
     request("activate", {});
@@ -479,9 +538,9 @@ describe("calling-owner evidence", () => {
       },
       serviceBinding("operations", operations),
       async (_peer, _method, params) => {
-        exactFields(params, ["handle", "member", "input"], ["stream", "commandID", "invocation"]);
-        relayed.push(params.invocation);
-        return params.input;
+        const call = decodeMessage("call", params);
+        relayed.push(call.invocation);
+        return call.input;
       },
     );
     expect(await client.read(1, { invocation: owner })).toBe(1);
@@ -492,7 +551,8 @@ describe("calling-owner evidence", () => {
     const { id, origin, target } = owner;
     const inherited = { __proto__: { parent: id }, id, origin, target };
     await client.read(1, { invocation: inherited });
-    expect(relayed).toEqual([owner, undefined, { id, origin, target }]);
+    await client.read(1, { invocation: { ...owner, parent: "" } });
+    expect(relayed).toStrictEqual([owner, undefined, { id, origin, target }, { id, origin, target }]);
   });
 
   it("hands received evidence to the handler and refuses malformed evidence before it", async () => {
@@ -525,6 +585,9 @@ describe("calling-owner evidence", () => {
     for (const forged of [
       { ...owner, parent: owner.id },
       { ...owner, target: { scope: "session", reference: "" } },
+      { ...owner, target: { ...owner.target, grant: "extra" } },
+      { ...owner, parent: null },
+      { ...owner, origin: 7 },
     ]) {
       await expect(invoke(forged)).rejects.toMatchObject({ code: wire.errors.invalid, outcomeUnknown: false });
     }

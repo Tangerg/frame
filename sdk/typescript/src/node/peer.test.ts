@@ -1,13 +1,11 @@
 import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { Peer } from "./peer.js";
-import profile from "./wire-profile.generated.json" with { type: "json" };
-
-const { wire } = profile;
+import { MAX_REQUEST_SEQUENCE, wire, type Messages } from "./profile.generated.js";
 
 function connectedPeer() {
   const input = new PassThrough();
-  const frames: Array<{ id: string; method: string; params: unknown }> = [];
+  const frames: Messages["request"][] = [];
   const output = new Writable({
     write(chunk, _encoding, done) {
       frames.push(JSON.parse(chunk.toString()));
@@ -34,6 +32,35 @@ describe("process request admission", () => {
     input.end(JSON.stringify({ id: "1", ...request }) + "\n");
     expect(await running).toBeInstanceOf(TypeError);
     expect(frames).toEqual([]);
+  });
+
+  it("admits the full request sequence and refuses its successor before dispatch", async () => {
+    const input = new PassThrough();
+    const peer = new Peer(input, new PassThrough());
+    const calls: string[] = [];
+    const running = peer.run(async (method) => {
+      calls.push(method);
+      return true;
+    });
+    for (const sequence of [MAX_REQUEST_SEQUENCE, MAX_REQUEST_SEQUENCE + 1n]) {
+      input.write(JSON.stringify({ id: String(sequence), method: wire.methods.activate, params: {} }) + "\n");
+    }
+    input.end();
+    await expect(running).rejects.toThrow(RangeError);
+    expect(calls).toEqual([wire.methods.activate]);
+  });
+
+  it.each([
+    { error: { code: "foreign", message: "unpublished failure" } },
+    { error: { code: wire.errors.closed, message: 12 } },
+    { error: { code: wire.errors.closed, message: "closed" }, result: true },
+    { refusal: { code: "refused", message: "no", extra: true } },
+  ])("retains an unknown outcome after a malformed reply %j", async (body) => {
+    const { peer, input, frames, running } = connectedPeer();
+    const pending = peer.request(wire.methods.call, {}, new AbortController().signal);
+    input.write(JSON.stringify({ id: frames[0]!.id, ...body }) + "\n");
+    await expect(pending).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    expect(await running).toBeInstanceOf(TypeError);
   });
 
   it("closes the session after a write failure instead of reusing uncertain slots", async () => {

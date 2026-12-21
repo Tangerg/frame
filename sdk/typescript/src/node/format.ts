@@ -1,5 +1,5 @@
 import { isIPv6 } from "node:net";
-import profile from "./profile.generated.json" with { type: "json" };
+import { profile } from "./profile.generated.js";
 
 // MIME tokens follow RFC 2045. The web MIME parser accepts broken
 // parameters and discards duplicates that the retained declaration keeps.

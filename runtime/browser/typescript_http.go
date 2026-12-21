@@ -142,7 +142,7 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 		}
 		fmt.Fprintf(e, "import { %s } from \"@frame/sdk/json\";\n\n", names)
 	}
-	if err := e.writeWireMatchers(); err != nil {
+	if err := e.WriteWireMatchers(); err != nil {
 		return err
 	}
 	fmt.Fprintf(e, "const httpOperations = {\n%s} as const;\n\n", bindings.String())
@@ -182,7 +182,7 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
 }
 
 `, capture, body)
-	e.writeValueDecoders("WireValues", "decodeWireValue", "invalid application value")
+	e.WriteValueDecoders("WireValues", "decodeWireValue", "invalid application value")
 	return nil
 }
 
@@ -198,7 +198,7 @@ func (e *typeScriptEmitter) httpMessageMatcher(model reflect.Type) (string, erro
 	if err != nil {
 		return "", err
 	}
-	check, err := e.validateWireType(model, "value")
+	check, err := e.ValidateWireType(model, "value")
 	if err != nil {
 		return "", err
 	}

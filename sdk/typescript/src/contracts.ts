@@ -1,4 +1,4 @@
-import { ContractKindValues, ContractModeValues, type ContractRef } from "./author.generated.js";
+import { captureContractRef, ContractKindValues, ContractModeValues, type ContractRef } from "./author.generated.js";
 import { FrameError } from "./errors.js";
 import { validName, validDigest } from "./identity.js";
 
@@ -13,17 +13,11 @@ export function validContractRef(ref: Partial<Record<keyof ContractRef, unknown>
 }
 
 function checked(ref: ContractRef, kind: ContractRef["kind"]): ContractRef {
-  const captured: ContractRef = {
-    name: ref.name,
-    version: ref.version,
-    digest: ref.digest,
-    kind: ref.kind,
-    mode: ref.mode,
-  };
+  const captured = captureContractRef(ref);
   if (!validContractRef(captured) || captured.kind !== kind) {
     throw new FrameError("contract_mismatch", "invalid published contract reference");
   }
-  return Object.freeze(captured);
+  return captured;
 }
 
 // Declaration emit strips private field types. A protected, module-local

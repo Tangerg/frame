@@ -105,8 +105,11 @@ func (w Work) Finish() {
 	delete(l.work, interval)
 	if interval.kind == consumerHold {
 		l.holds--
+		if l.holds == 0 {
+			l.signalLocked()
+		}
 	}
-	l.signalLocked()
+	l.startReleaseLocked()
 	l.mu.Unlock()
 	interval.cancel(ErrClosed)
 }
@@ -129,12 +132,13 @@ func (w Work) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHa
 		l.mu.Unlock()
 		return handle, err
 	}
-	closing.lateCancellations++
+	closing.notifications++
 	name := handle.entry.resource.Name
+	notify := handle.entry.takeCancellation()
 	cause := context.Cause(l.ctx)
 	l.mu.Unlock()
-	defer closing.finishLateCancellation()
-	l.notifyCancellation(name, resource.Cancel, cause)
+	defer closing.finishCancellation()
+	l.notifyCancellation(name, notify, cause)
 	return handle, nil
 }
 

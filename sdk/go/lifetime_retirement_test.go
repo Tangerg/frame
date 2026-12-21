@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -251,4 +252,83 @@ func TestTerminalCloseKeepsOnlyBoundedEvidence(t *testing.T) {
 		t.Fatalf("terminal observation lost its bounded evidence: %+v, %v", observed, err)
 	}
 	runtime.KeepAlive(closing)
+}
+
+func TestAbandonedCloseDoesNotRetainItsContextWhileWaitingForProof(t *testing.T) {
+	for name, ctx := range map[string]context.Context{"background": context.Background(), "live parent": t.Context()} {
+		t.Run(name, func(t *testing.T) {
+			retained := func() weak.Pointer[[1 << 20]byte] {
+				type key struct{}
+				value := new([1 << 20]byte)
+				owner := frame.NewLifetime(context.WithValue(ctx, key{}, value))
+				_, err := owner.Own(frame.Resource{Name: "external", Close: func(context.Context) (frame.ReleaseState, error) {
+					return frame.ResourceUnconfirmed, nil
+				}})
+				testcheck.NoError(t, err)
+				outcome, err := owner.Close(testContext(t))
+				if outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
+					t.Fatalf("missing proof settled the resource: %+v, %v", outcome, err)
+				}
+				return weak.Make(value)
+			}()
+			testcheck.Collected(t, retained, "a close with no remaining owner or proof handle")
+		})
+	}
+}
+
+func TestAbandonedCloseDoesNotRetainUnfinishedWork(t *testing.T) {
+	retained := func() weak.Pointer[[1 << 20]byte] {
+		type key struct{}
+		value := new([1 << 20]byte)
+		owner := frame.NewLifetime(context.WithValue(context.Background(), key{}, value))
+		_, err := owner.Hold()
+		testcheck.NoError(t, err)
+		outcome := owner.BeginClose(frame.ErrClosed).Outcome()
+		if outcome.Released || outcome.ActiveWork != 1 {
+			t.Fatalf("unfinished hold disappeared: %+v", outcome)
+		}
+		return weak.Make(value)
+	}()
+	testcheck.Collected(t, retained, "a close with no remaining owner or work handle")
+}
+
+func TestUnconfirmedResourceDiscardsFinishedCallbacks(t *testing.T) {
+	owner := frame.NewLifetime(t.Context())
+	work, err := owner.Hold()
+	testcheck.NoError(t, err)
+	closing, handle, retained := func() (frame.Close, frame.ResourceHandle, weak.Pointer[[1 << 20]byte]) {
+		value := new([1 << 20]byte)
+		provider := frame.Resource{
+			Name:   "provider",
+			Cancel: func(error) { runtime.KeepAlive(value) },
+			Close:  func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, nil },
+		}
+		first, err := owner.Own(provider)
+		testcheck.NoError(t, err)
+		closing := owner.BeginClose(frame.ErrClosed)
+		provider.Name = "late provider"
+		second, err := work.Own(provider)
+		testcheck.NoError(t, err)
+		handle, err := work.Own(frame.Resource{
+			Name: "external",
+			Close: func(context.Context) (frame.ReleaseState, error) {
+				runtime.KeepAlive(value)
+				return frame.ResourceUnconfirmed, nil
+			},
+		}, first, second)
+		testcheck.NoError(t, err)
+		work.Finish()
+		return closing, handle, weak.Make(value)
+	}()
+	outcome, err := closing.Wait(testContext(t))
+	if !errors.Is(err, frame.ErrUnconfirmedRelease) || len(outcome.Pending) != 3 || !slices.Contains(outcome.Pending, "external") {
+		t.Fatalf("lost pending release: %+v, %v", outcome, err)
+	}
+	testcheck.Collected(t, retained, "finished callbacks awaiting external proof")
+	testcheck.NoError(t, handle.ConfirmReleased(nil))
+	released, err := closing.WaitReleased(testContext(t))
+	testcheck.NoError(t, err)
+	if !released.Released || released.ID != outcome.ID {
+		t.Fatalf("proof settled a different close: %+v", released)
+	}
 }

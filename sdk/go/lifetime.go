@@ -34,7 +34,6 @@ type lifetimeRecord struct {
 	resources       []*resourceEntry
 	limits          LifetimeLimits
 	closing         *closeOperation
-	released        bool
 	causes          weak.Pointer[CloseCauses]
 	failures        []CloseFailure
 	omittedFailures uint64
@@ -76,7 +75,7 @@ func NewLifetimeWithLimits(parent context.Context, limits LifetimeLimits) (Lifet
 	l := &lifetimeRecord{ctx: ctx, cancelContext: cancelContext, parentDone: parentDone, work: make(map[*workInterval]struct{}), limits: limits}
 	stop := context.AfterFunc(parent, func() { l.BeginClose(context.Cause(parent)) })
 	l.mu.Lock()
-	if l.released {
+	if l.closing != nil {
 		l.mu.Unlock()
 		stop()
 	} else {
@@ -109,7 +108,7 @@ func (l *lifetimeRecord) IsClosing() bool {
 func (l *lifetimeRecord) closingLocked() bool {
 	// The parent's cancellation is already authoritative while its AfterFunc
 	// notification is still queued. The notification only starts retirement.
-	return l.closing != nil || l.released || l.ctx.Err() != nil || isClosed(l.parentDone)
+	return l.closing != nil || l.ctx.Err() != nil || isClosed(l.parentDone)
 }
 
 func (l *lifetimeRecord) CloseOutcome() (CloseOutcome, bool) {
@@ -121,7 +120,7 @@ func (l *lifetimeRecord) CloseOutcome() (CloseOutcome, bool) {
 	if l.closing == nil {
 		return CloseOutcome{}, false
 	}
-	return l.outcomeLocked(l.closing.id), true
+	return l.closing.outcomeLocked(), true
 }
 
 func (l *lifetimeRecord) Cancel(cause error) {

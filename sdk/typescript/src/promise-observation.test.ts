@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { observePromise } from "./promise-observation.js";
+import { expectCollected } from "./retention.test.fixture.js";
 
 it("releases a cancelled observer while the original operation is still pending", async () => {
   const operation = Promise.withResolvers<number>();
@@ -12,12 +13,7 @@ it("releases a cancelled observer while the original operation is still pending"
     await expect(observation).rejects.toBe("left");
     return signal;
   };
-  const signal = await cancelObservation();
-  for (let index = 0; index < 25 && signal.deref(); index++) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    global.gc!();
-  }
-  expect(signal.deref()).toBeUndefined();
+  await expectCollected({ signal: await cancelObservation() });
   operation.resolve(42);
   expect(await remaining).toBe(42);
 });

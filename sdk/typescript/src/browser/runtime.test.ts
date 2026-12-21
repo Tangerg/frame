@@ -1,7 +1,7 @@
 import { Agent, createServer, get } from "node:http";
 import { once } from "node:events";
-import { setTimeout } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
+import { expectCollected } from "../retention.test.fixture.js";
 import {
   contribution,
   FrameError,
@@ -1712,18 +1712,8 @@ describe("approved browser execution", () => {
   });
 
   it("retains terminal handles without retaining their Runtime or native object payloads", async () => {
-    const collect = (globalThis as { gc?: () => void }).gc;
-    if (!collect) throw new Error("this required retention test needs Node --expose-gc");
     const { retained, references } = await closedHandles();
-    let remaining: string[] = [];
-    for (let attempt = 0; attempt < 50; attempt++) {
-      await setTimeout(0);
-      collect();
-      await setTimeout(0);
-      remaining = references.filter((entry) => entry.reference.deref() !== undefined).map((entry) => entry.name);
-      if (!remaining.length) break;
-    }
-    expect(remaining).toEqual([]);
+    await expectCollected(references);
     expect(retained.execution.identity.id).toBe("retention");
     expect(retained.use.id).toBeTruthy();
     expect(retained.exit.outcome.status).toBe("released");
@@ -1809,11 +1799,7 @@ async function closedHandles() {
   expect(runtime.pendingProofs).toHaveLength(0);
   return {
     retained: { execution, use, exit, publication, route },
-    references: [
-      { name: "Runtime", reference: new WeakRef(runtime) },
-      { name: "static object", reference: new WeakRef(payload) },
-      { name: "dynamic object", reference: new WeakRef(dynamic) },
-    ],
+    references: { runtime: new WeakRef(runtime), payload: new WeakRef(payload), dynamic: new WeakRef(dynamic) },
   };
 }
 

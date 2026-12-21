@@ -1,7 +1,7 @@
-import { setTimeout } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { Lifetime, type Cleanup } from "./lifetime";
 import { FrameError } from "./errors";
+import { expectCollected } from "./retention.test.fixture.js";
 
 describe("acquired resource", () => {
   it("refuses an invalid release policy before creating a resource", async () => {
@@ -121,17 +121,12 @@ describe("acquired resource", () => {
   it.each(["parent", "handle"] as const)(
     "releases a late-confirmed payload when %s initiates close",
     async (initiator) => {
-      const collect = (globalThis as { gc?: () => void }).gc;
-      if (!collect) throw new Error("this required retention test needs Node --expose-gc");
-      const { handle, payload, release } = await closedAcquired(initiator);
-      for (let attempt = 0; attempt < 50; attempt++) {
-        await setTimeout(0);
-        collect();
-        await setTimeout(0);
-        if (!payload.deref() && !release.deref()) break;
-      }
-      expect(payload.deref()).toBeUndefined();
-      expect(release.deref()).toBeUndefined();
+      const { owner, handle, confirmation, payload, release } = await pendingAcquired(initiator);
+      await expectCollected({ release });
+      expect((await handle.close()).status).toBe("unconfirmed");
+      confirmation.confirmReleased("original adapter observed termination");
+      expect((await owner.wait()).status).toBe("released");
+      await expectCollected({ payload, release });
       expect(() => handle.with(() => {})).toThrow("closed");
       const first = await handle.close();
       expect(first.status).toBe("released");
@@ -238,7 +233,7 @@ describe("acquired resource", () => {
   });
 });
 
-async function closedAcquired(initiator: "parent" | "handle") {
+async function pendingAcquired(initiator: "parent" | "handle") {
   const owner = new Lifetime("owner");
   let confirmation!: Cleanup;
   let payload!: WeakRef<object>;
@@ -258,7 +253,5 @@ async function closedAcquired(initiator: "parent" | "handle") {
   );
   const initial = await (initiator === "parent" ? owner.close() : handle.close());
   expect(initial.status).toBe("unconfirmed");
-  confirmation.confirmReleased("original adapter observed termination");
-  expect((await owner.wait()).status).toBe("released");
-  return { handle, payload, release: new WeakRef(releasePayload) };
+  return { owner, handle, confirmation, payload, release: new WeakRef(releasePayload) };
 }

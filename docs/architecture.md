@@ -153,6 +153,12 @@ operation independently of the earlier cancellation.
 Shutdown joins cancellation notices for resources acquired by finishing work
 before starting cleanup. A cleanup panic or a callback that exits without a
 result leaves release unconfirmed until the original handle provides proof.
+Keep that handle with the adapter observing the real exit. The Lifetime
+discards spent callbacks and waits for proof without a background waiter.
+Proof resumes cleanup of eligible providers, including after an earlier
+`Wait` reported an unconfirmed release. A callback still running keeps its
+providers until it returns.
+
 An error's display text cannot change that proof. Close captures a bounded
 diagnostic for each new failure and keeps original errors available to local
 observers through `errors.Is` and `errors.As`. For other display boundaries,

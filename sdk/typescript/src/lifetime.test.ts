@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Lifetime } from "./lifetime";
+import { expectCollected } from "./retention.test.fixture.js";
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -193,6 +194,35 @@ describe("structured lifetime", () => {
     expect(outcomes.map((outcome) => outcome.status)).toEqual(["released", "released"]);
   });
 
+  it("checks deep owner graphs without a call stack limit", async () => {
+    const root = new Lifetime("root");
+    let leaf = root;
+    for (let i = 0; i < 4096; i++) leaf = leaf.branch("child");
+    expect(() => root.dependsOn(leaf)).toThrow("dependency cycle");
+    const provider = new Lifetime("provider");
+    root.dependsOn(provider);
+    expect((await root.wait()).status).toBe("released");
+    expect((await provider.wait()).status).toBe("released");
+  });
+
+  it("joins running cleanup and accepts proof delivered from the settlement observer", async () => {
+    const owner = new Lifetime("reentrant release");
+    const order: string[] = [];
+    const provider = owner.cleanup(() => ({ status: "unconfirmed" }), "provider");
+    const consumer = owner.cleanup(async () => {
+      consumer.confirmReleased("consumer stopped");
+      await Promise.resolve();
+      order.push("cleanup finished");
+    });
+    const exit = owner.beginClose();
+    exit.subscribe((outcome) => {
+      order.push(outcome.status);
+      if (outcome.status === "unconfirmed") provider.confirmReleased("provider stopped");
+    });
+    expect((await exit.wait()).status).toBe("released");
+    expect(order).toEqual(["cleanup finished", "unconfirmed", "released"]);
+  });
+
   it("rejects capacity before dispatch without evicting unresolved work", async () => {
     const owner = new Lifetime("owner", { tasks: 1, resources: 1, children: 1 });
     const gate = deferred<void>();
@@ -222,12 +252,78 @@ it("releases cancelled waiters while exit evidence is still outstanding", async 
     await wait.catch(() => {});
     return weak;
   };
-  const signal = await discarded();
-  for (let i = 0; i < 25 && signal.deref(); i++) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    global.gc!();
-  }
-  expect(signal.deref()).toBeUndefined();
+  await expectCollected({ signal: await discarded() });
   resource.confirmReleased("original exit");
   expect((await waiting).status).toBe("released");
 });
+
+it("keeps the confirmation handle without keeping a spent callback or a released owner", async () => {
+  const { proof, exit, callback, owner } = await pendingCleanup();
+  await expectCollected({ callback });
+  proof.confirmReleased("external release");
+  expect((await exit.wait()).status).toBe("released");
+  await expectCollected({ owner });
+  proof.confirmReleased("repeated evidence");
+});
+
+async function pendingCleanup() {
+  const owner = new Lifetime("proof owner");
+  const bytes = new Uint8Array(1 << 20);
+  const proof = owner.cleanup(() => ({ status: "unconfirmed", evidence: String(bytes.length) }));
+  const exit = owner.beginClose();
+  expect((await exit.settled()).status).toBe("unconfirmed");
+  return { proof, exit, callback: new WeakRef(bytes), owner: new WeakRef(owner) };
+}
+
+it("lets a child exit outlive its abandoned tree without republishing the same parent outcome", async () => {
+  const { parent, exit, observations } = await abandonedTree();
+  await expectCollected({ parent });
+  expect(observations).toEqual(["unconfirmed"]);
+  expect(exit.outcome.pending).toEqual(["external"]);
+});
+
+async function abandonedTree() {
+  const parent = new Lifetime("parent");
+  const child = parent.branch("child");
+  child.cleanup(() => ({ status: "unconfirmed" }), "external");
+  const observations: string[] = [];
+  const exit = parent.beginClose();
+  exit.subscribe((outcome) => observations.push(outcome.status));
+  expect((await exit.settled()).pending).toEqual(["child:child"]);
+  return { parent: new WeakRef(parent), exit: child.exit!, observations };
+}
+
+it("prevents a stale unsubscribe from detaching a later observation", async () => {
+  const owner = new Lifetime("subscription");
+  const seen: string[] = [];
+  const observe = () => seen.push("released");
+  const leave = owner.observeExit(observe);
+  leave();
+  owner.observeExit(observe);
+  leave();
+  await owner.wait();
+  expect(seen).toEqual(["released"]);
+});
+
+it("detaches retained unsubscribe functions on cancellation and terminal publication", async () => {
+  const { leave, stop, references } = await retiredObservers();
+  await expectCollected(references);
+  leave();
+  stop();
+});
+
+async function retiredObservers() {
+  const owner = new Lifetime("observations");
+  const detached = new Uint8Array(1 << 20);
+  const completed = new Uint8Array(1 << 20);
+  const leave = owner.observeExit(() => detached.length);
+  leave();
+  const exit = owner.beginClose();
+  const stop = exit.subscribe(() => completed.length);
+  await exit.wait();
+  return {
+    leave,
+    stop,
+    references: { owner: new WeakRef(owner), detached: new WeakRef(detached), completed: new WeakRef(completed) },
+  };
+}

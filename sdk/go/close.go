@@ -28,14 +28,10 @@ func (c Close) Valid() bool { return c.closeOperation != nil }
 type closeOperation struct {
 	lifetime *lifetimeRecord
 	id       uint64
-	// releasing starts after all work has drained; ready then holds the
-	// resources whose consumers have all been released.
-	releasing bool
-	ready     []*resourceEntry
-	running   int
-	// Late registrations notify synchronously even if their Work is finished
-	// through another copy of its handle while the notification is running.
-	lateCancellations int
+	// The initial pass and each late notification must finish before cleanup.
+	// A copied Work can finish while its notification is still running.
+	notifications int
+	running       int
 }
 
 func (l *lifetimeRecord) BeginClose(cause error) Close {
@@ -54,38 +50,47 @@ func (l *lifetimeRecord) BeginClose(cause error) Close {
 		return Close{result}
 	}
 	cause = context.Cause(l.ctx)
-	operation := &closeOperation{lifetime: l, id: closeSequence.Add(1)}
+	operation := &closeOperation{lifetime: l, id: closeSequence.Add(1), notifications: 1}
 	l.closing = operation
+	// This close now owns retirement, even if it must wait for external proof.
+	// The parent must not retain it through a redundant cancellation callback.
+	stop := l.stopParent
+	l.stopParent = nil
 	work := slices.Collect(maps.Keys(l.work))
-	cancellations := lo.FilterMap(l.resources, func(entry *resourceEntry, _ int) (func(error), bool) {
-		return entry.resource.Cancel, entry.resource.Cancel != nil
-	})
-	l.signalLocked()
+	var cancellations []func(error)
+	for _, entry := range l.resources {
+		if notify := entry.takeCancellation(); notify != nil {
+			cancellations = append(cancellations, notify)
+		}
+	}
 	l.mu.Unlock()
 	for _, item := range work {
 		item.cancel(cause)
 	}
-	go operation.retire(cancellations, cause)
+	go operation.notifyCancellations(cancellations, cause)
+	if stop != nil {
+		stop()
+	}
 	return Close{operation}
 }
 
-func (c *closeOperation) retire(cancellations []func(error), cause error) {
+func (c *closeOperation) notifyCancellations(cancellations []func(error), cause error) {
 	l := c.lifetime
 	var notify func(error)
 	defer func() {
 		if notify != nil {
 			// A callback can exit its goroutine. Resume at the next notice,
 			// after the abandoned notice has published its diagnostic.
-			go c.retire(cancellations, cause)
+			go c.notifyCancellations(cancellations, cause)
 		}
 	}()
 	for len(cancellations) != 0 {
-		notify, cancellations = cancellations[0], cancellations[1:]
+		notify, cancellations[0] = cancellations[0], nil
+		cancellations = cancellations[1:]
 		l.notifyCancellation(cancellationResource, notify, cause)
 		notify = nil
 	}
-	c.awaitWork()
-	l.releaseResources(c)
+	c.finishCancellation()
 }
 
 func (l *lifetimeRecord) notifyCancellation(name string, cancel func(error), cause error) {
@@ -101,78 +106,48 @@ func (l *lifetimeRecord) notifyCancellation(name string, cancel func(error), cau
 	err = invokeCancel(cancel, cause)
 }
 
-func (c *closeOperation) finishLateCancellation() {
+func (c *closeOperation) finishCancellation() {
 	l := c.lifetime
 	l.mu.Lock()
-	c.lateCancellations--
-	l.signalLocked()
+	c.notifications--
+	l.startReleaseLocked()
 	l.mu.Unlock()
 }
 
-func (c *closeOperation) awaitWork() {
-	l := c.lifetime
-	for {
-		l.mu.Lock()
-		if len(l.work) == 0 && c.lateCancellations == 0 {
-			l.mu.Unlock()
-			return
-		}
-		changed := l.changedLocked()
-		l.mu.Unlock()
-		<-changed
-	}
+func (c *closeOperation) drainedLocked() bool {
+	return c != nil && c.notifications == 0 && len(c.lifetime.work) == 0
 }
 
-// releaseResources closes resources in dependency order, each as soon as its
-// consumers have been released, until every release is proved.
-func (l *lifetimeRecord) releaseResources(operation *closeOperation) {
-	l.mu.Lock()
-	operation.releasing = true
+// Only active work can register another notification. Whichever finishes
+// last starts cleanup, without parking a goroutine for an abandoned hold.
+func (l *lifetimeRecord) startReleaseLocked() {
+	if !l.closing.drainedLocked() {
+		return
+	}
 	for _, entry := range l.resources {
-		l.enqueueResourceLocked(entry)
+		l.startCleanupLocked(entry)
+	}
+	l.settleCleanupLocked()
+}
+
+func (c *closeOperation) releasedLocked() bool {
+	return c.drainedLocked() && len(c.lifetime.resources) == 0
+}
+
+func (c *closeOperation) settledLocked() bool {
+	return c.drainedLocked() && c.running == 0
+}
+
+// The last running cleanup either settles the close or leaves it waiting for
+// proof. ConfirmReleased can resume the graph without a waiting goroutine.
+func (l *lifetimeRecord) settleCleanupLocked() {
+	if !l.closing.settledLocked() {
+		return
 	}
 	l.signalLocked()
-	l.mu.Unlock()
-	for {
-		l.mu.Lock()
-		if len(l.resources) == 0 {
-			stop := l.releaseLocked()
-			l.mu.Unlock()
-			if stop != nil {
-				stop()
-			}
-			return
-		}
-		ready := operation.startReadyLocked()
-		changed := l.changedLocked()
-		l.mu.Unlock()
-		for _, entry := range ready {
-			go l.closeResource(entry)
-		}
-		<-changed
+	if len(l.resources) != 0 {
+		return
 	}
-}
-
-func (c *closeOperation) startReadyLocked() []*resourceEntry {
-	ready := c.ready
-	c.ready = nil
-	started := ready[:0]
-	for _, entry := range ready {
-		if entry.released {
-			continue
-		}
-		entry.cleanup = cleanupRunning
-		c.running++
-		started = append(started, entry)
-	}
-	if len(ready) > 0 {
-		c.lifetime.signalLocked()
-	}
-	return started
-}
-
-func (l *lifetimeRecord) releaseLocked() func() bool {
-	l.released = true
 	l.resources = nil
 	l.work = nil
 	l.causes = weak.Pointer[CloseCauses]{}
@@ -181,24 +156,24 @@ func (l *lifetimeRecord) releaseLocked() func() bool {
 	l.ctx = terminal
 	l.cancelContext = cancel
 	l.parentDone = nil
-	l.signalLocked()
-	stop := l.stopParent
-	l.stopParent = nil
-	return stop
 }
 
-func (l *lifetimeRecord) enqueueResourceLocked(entry *resourceEntry) {
-	if l.closing != nil && l.closing.releasing && entry.consumers == 0 && entry.cleanup == cleanupPending && !entry.released {
-		l.closing.ready = append(l.closing.ready, entry)
+// Scheduling and the last consumer release share one critical section. A
+// waiter can never mistake an eligible cleanup for a stalled close.
+func (l *lifetimeRecord) startCleanupLocked(entry *resourceEntry) {
+	if !l.closing.drainedLocked() || entry.consumers != 0 || entry.cleanup != cleanupPending || entry.released {
+		return
 	}
+	entry.cleanup = cleanupRunning
+	l.closing.running++
+	go l.closeResource(context.WithoutCancel(l.ctx), entry)
 }
 
-// Only the original release transition updates both the graph and its ready
-// index. A running cleanup keeps its dependency holds even after late proof.
+// A running cleanup keeps its dependency holds even after late proof.
 func (l *lifetimeRecord) forgetResourceLocked(entry *resourceEntry) {
 	for _, dependency := range entry.dependencies {
 		dependency.consumers--
-		l.enqueueResourceLocked(dependency)
+		l.startCleanupLocked(dependency)
 	}
 	entry.resource = Resource{}
 	entry.dependencies = nil
@@ -209,14 +184,10 @@ func (l *lifetimeRecord) forgetResourceLocked(entry *resourceEntry) {
 	l.resources = l.resources[:last]
 }
 
-func (l *lifetimeRecord) closeResource(entry *resourceEntry) {
-	l.mu.Lock()
-	closeResource := entry.resource.Close
-	ctx := context.WithoutCancel(l.ctx)
-	l.mu.Unlock()
+func (l *lifetimeRecord) closeResource(ctx context.Context, entry *resourceEntry) {
 	state, err := ResourceUnconfirmed, ErrCallbackExited
 	defer func() { l.finishResource(entry, state, err) }()
-	state, err = invokeResourceClose(ctx, closeResource)
+	state, err = invokeResourceClose(ctx, entry.resource.Close)
 }
 
 func (l *lifetimeRecord) finishResource(entry *resourceEntry, state ReleaseState, err error) {
@@ -224,6 +195,7 @@ func (l *lifetimeRecord) finishResource(entry *resourceEntry, state ReleaseState
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry.cleanup = cleanupFinished
+	entry.resource.Close = nil
 	l.closing.running--
 	if state == ResourceReleased {
 		entry.released = true
@@ -232,7 +204,7 @@ func (l *lifetimeRecord) finishResource(entry *resourceEntry, state ReleaseState
 	if entry.released {
 		l.forgetResourceLocked(entry)
 	}
-	l.signalLocked()
+	l.settleCleanupLocked()
 }
 
 func (l *lifetimeRecord) recordFailureLocked(name string, failure *closeDiagnostic) {
@@ -249,9 +221,10 @@ func (l *lifetimeRecord) recordFailureLocked(name string, failure *closeDiagnost
 	l.failures = append(l.failures, CloseFailure{Resource: name, Detail: failure.detail})
 }
 
-func (l *lifetimeRecord) outcomeLocked(id uint64) CloseOutcome {
+func (c *closeOperation) outcomeLocked() CloseOutcome {
+	l := c.lifetime
 	pending := lo.FilterMap(l.resources, func(entry *resourceEntry, _ int) (string, bool) { return entry.resource.Name, !entry.released })
-	return CloseOutcome{ID: id, Released: l.released, ActiveWork: len(l.work), Failures: slices.Clone(l.failures), OmittedFailures: l.omittedFailures, Pending: pending}
+	return CloseOutcome{ID: c.id, Released: c.releasedLocked(), ActiveWork: len(l.work), Failures: slices.Clone(l.failures), OmittedFailures: l.omittedFailures, Pending: pending}
 }
 
 func (c *closeOperation) Outcome() CloseOutcome {
@@ -260,7 +233,7 @@ func (c *closeOperation) Outcome() CloseOutcome {
 	}
 	c.lifetime.mu.Lock()
 	defer c.lifetime.mu.Unlock()
-	return c.lifetime.outcomeLocked(c.id)
+	return c.outcomeLocked()
 }
 
 func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
@@ -269,7 +242,7 @@ func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
 	}
 	c.lifetime.mu.Lock()
 	defer c.lifetime.mu.Unlock()
-	if !c.lifetime.released {
+	if !c.releasedLocked() {
 		return ReleaseProof{}, ErrUnconfirmedRelease
 	}
 	return ReleaseProof{CloseID: c.id}, nil
@@ -296,11 +269,9 @@ func (c *closeOperation) wait(ctx context.Context, allowPending bool) (CloseOutc
 	var waitErr error
 	for {
 		l.mu.Lock()
-		// Late proof can unlock another cleanup before the next observation.
-		idle := c.releasing && c.running == 0 && len(c.ready) == 0 && len(l.resources) > 0
-		settled := l.released || (allowPending && idle)
+		settled := c.releasedLocked() || (allowPending && c.settledLocked())
 		if settled || waitErr != nil {
-			outcome := l.outcomeLocked(c.id)
+			outcome := c.outcomeLocked()
 			l.mu.Unlock()
 			if settled {
 				return outcome, outcome.Err()

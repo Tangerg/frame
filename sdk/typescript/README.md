@@ -77,8 +77,11 @@ ready batch; dynamic contributions use explicit publication and withdrawal.
   observers' failures are isolated from release evidence.
 
 A cleanup exception leaves release unconfirmed until the adapter calls
-`Cleanup.confirmReleased(evidence)`; cleanup is never replayed. A release with a
-diagnostic reports `{ status: "released", error }`.
+`Cleanup.confirmReleased(evidence)`. Keep this handle with the adapter.
+The lifetime discards the cleanup callback after its single attempt and
+keeps providers until it receives proof. A release with a diagnostic reports
+`{ status: "released", error }`. A retained unsubscribe function detaches
+from its observer on cancellation or terminal publication.
 
 `await owner.acquire("file", openFile, file => file.close())` reserves cleanup
 before calling the creator and releases a late result if the owner is closing.

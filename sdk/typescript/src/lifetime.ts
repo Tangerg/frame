@@ -77,13 +77,40 @@ function ignoreExitObserverFailure(): void {
   // Observation cannot delay or alter the original resource's release evidence.
 }
 
+// Owner observers and detached exit observers have separate lifetimes.
+// A retained unsubscribe must lose both references with its membership.
+class ExitObservers {
+  readonly #members = new Map<ExitObserver, () => void>();
+
+  subscribe(observer: ExitObserver): () => void {
+    const existing = this.#members.get(observer);
+    if (existing) return existing;
+    let active: { source: ExitObservers; observer: ExitObserver } | undefined = { source: this, observer };
+    const unsubscribe = () => {
+      if (!active) return;
+      active.source.#members.delete(active.observer);
+      active = undefined;
+    };
+    this.#members.set(observer, unsubscribe);
+    return unsubscribe;
+  }
+
+  publish(outcome: CloseOutcome): void {
+    const observers = [...this.#members.keys()];
+    if (outcome.status === "released") {
+      for (const unsubscribe of this.#members.values()) unsubscribe();
+    }
+    for (const observer of observers) observeCallback(observer, outcome, ignoreExitObserverFailure);
+  }
+}
+
 /** An exit observation has no reference back to the resource owner. */
 class ExitRecord {
   readonly view: Exit;
   readonly id: string;
   #outcome: CloseOutcome;
   #published = false;
-  #observers = new Set<ExitObserver>();
+  readonly #observers = new ExitObservers();
 
   constructor(id: string) {
     this.id = boundedLifetimeText(id, "close identity");
@@ -138,10 +165,7 @@ class ExitRecord {
 
   subscribe(observer: ExitObserver): () => void {
     if (this.#outcome.status === "released") return () => {};
-    this.#observers.add(observer);
-    return () => {
-      this.#observers.delete(observer);
-    };
+    return this.#observers.subscribe(observer);
   }
 
   /** @internal Only the original Lifetime advances its exit observation. */
@@ -149,61 +173,50 @@ class ExitRecord {
     if (this.#outcome.status === "released") return;
     this.#outcome = outcome;
     this.#published = true;
-    const observers = [...this.#observers];
-    if (outcome.status === "released") this.#observers.clear();
-    for (const observer of observers) observeCallback(observer, outcome, ignoreExitObserverFailure);
+    this.#observers.publish(outcome);
   }
 }
 
-/** A resource's cleanup progress; release proof may also arrive from its adapter. */
-type CleanupState = "pending" | "awaitingProof" | "released";
+type CleanupState =
+  | { status: "pending"; cleanup: () => Awaitable<void | Release>; resume: () => void }
+  | { status: "awaitingProof"; resume: () => void }
+  | { status: "released" };
 
 class OwnedResource {
   readonly label: string;
-  #cleanup?: () => Awaitable<void | Release>;
-  #state: CleanupState = "pending";
-  #onConfirm?: () => void;
+  readonly handle: Cleanup = Object.freeze({ confirmReleased: (evidence: string) => this.#confirm(evidence) });
+  #state: CleanupState;
 
-  constructor(label: string, cleanup: () => Awaitable<void | Release>, onConfirm: () => void) {
+  constructor(label: string, cleanup: () => Awaitable<void | Release>, resume: () => void) {
     this.label = label;
-    this.#cleanup = cleanup;
-    this.#onConfirm = onConfirm;
+    this.#state = { status: "pending", cleanup, resume };
   }
 
   get released(): boolean {
-    return this.#state === "released";
+    return this.#state.status === "released";
   }
 
   /** Runs cleanup at most once; a failure is recorded, never thrown. */
   async attempt(record: (error: unknown) => void): Promise<void> {
-    if (this.#state !== "pending") return;
-    this.#state = "awaitingProof";
+    if (this.#state.status !== "pending") return;
+    const { cleanup, resume } = this.#state;
+    this.#state = { status: "awaitingProof", resume };
     try {
-      const result = await this.#cleanup!();
+      const result = await cleanup();
       if (result?.error !== undefined) record(result.error);
-      if (result === undefined || result.status === "released") this.#release();
+      if (result === undefined || result.status === "released") this.#state = { status: "released" };
     } catch (error) {
       record(error);
     }
   }
 
-  confirm(evidence: string): void {
+  #confirm(evidence: string): void {
     boundedLifetimeText(evidence, "release evidence");
-    if (this.#state === "released") return;
-    if (this.#state === "pending") throw new FrameError("invalid_plan", "resource exit has not started");
-    this.#release();
-    const notify = this.#onConfirm;
-    this.#onConfirm = undefined;
-    notify?.();
-  }
-
-  forget(): void {
-    this.#onConfirm = undefined;
-  }
-
-  #release(): void {
-    this.#state = "released";
-    this.#cleanup = undefined;
+    if (this.#state.status === "released") return;
+    if (this.#state.status === "pending") throw new FrameError("invalid_plan", "resource exit has not started");
+    const { resume } = this.#state;
+    this.#state = { status: "released" };
+    resume();
   }
 }
 
@@ -224,16 +237,15 @@ export class Lifetime {
   readonly #limits: LifetimeLimits;
   #tasks = new Set<Promise<unknown>>();
   #resources: OwnedResource[] = [];
-  #children = new Map<Lifetime, () => void>();
+  #children = new Set<Lifetime>();
   #failures: Failure[] = [];
   #omittedFailures = 0;
   #exit?: ExitRecord;
   #draining = false;
-  #dirty = false;
   #parentRelease?: (outcome: CloseOutcome) => void;
   #providers = new Set<Lifetime>();
   #dependents = new Set<Lifetime>();
-  #exitObservers = new Set<ExitObserver>();
+  readonly #exitObservers = new ExitObservers();
 
   constructor(label: string, limits: LifetimeLimits = DEFAULT_LIMITS) {
     this.label = boundedLifetimeText(label, "lifetime label");
@@ -258,10 +270,7 @@ export class Lifetime {
   observeExit(observer: ExitObserver): () => void {
     if (this.#exit) observeCallback(observer, this.#exit.outcome, ignoreExitObserverFailure);
     if (this.#exit?.outcome.status === "released") return () => {};
-    this.#exitObservers.add(observer);
-    return () => {
-      this.#exitObservers.delete(observer);
-    };
+    return this.#exitObservers.subscribe(observer);
   }
 
   assertOpen(): void {
@@ -307,7 +316,7 @@ export class Lifetime {
     if (typeof cleanup !== "function") throw new TypeError("cleanup must be a function");
     const resource = new OwnedResource(boundedLifetimeText(label, "resource label"), cleanup, () => this.#resume());
     this.#resources.push(resource);
-    return Object.freeze({ confirmReleased: (evidence: string) => resource.confirm(evidence) });
+    return resource.handle;
   }
 
   // The creator transfers ownership only on success; it owns rollback on failure.
@@ -349,9 +358,8 @@ export class Lifetime {
     if (this.#children.size >= this.#limits.children)
       throw new FrameError("capacity", "lifetime child capacity reached");
     const child = new Lifetime(label, this.#limits);
-    this.#children.set(child, () => {});
+    this.#children.add(child);
     child.#parentRelease = (outcome) => {
-      this.#children.get(child)?.();
       this.#children.delete(child);
       for (const item of outcome.failures) {
         if (this.#failures.length < FAILURE_LIMIT) this.#failures.push(item);
@@ -369,13 +377,12 @@ export class Lifetime {
     provider.assertOpen();
     // Parent exit joins its children just as provider exit joins its consumers.
     // Admission must consider both edges before introducing another wait.
-    const reaches = (current: Lifetime, seen: Set<Lifetime>): boolean => {
-      if (current === provider) return true;
-      if (seen.has(current)) return false;
-      seen.add(current);
-      return [...current.#children.keys(), ...current.#dependents].some((next) => reaches(next, seen));
-    };
-    if (reaches(this, new Set())) throw new FrameError("invalid_plan", "resource dependency cycle");
+    const reachable = new Set<Lifetime>([this]);
+    for (const current of reachable) {
+      if (current === provider) throw new FrameError("invalid_plan", "resource dependency cycle");
+      for (const child of current.#children) reachable.add(child);
+      for (const dependent of current.#dependents) reachable.add(dependent);
+    }
     this.#providers.add(provider);
     provider.#dependents.add(this);
   }
@@ -389,17 +396,10 @@ export class Lifetime {
       if (owner.#exit) continue;
       owner.#exit = new ExitRecord(crypto.randomUUID());
       sealed.push(owner);
-      pending.push(...owner.#children.keys());
+      pending.push(...owner.#children);
     }
     // Abort handlers can reenter siblings. Seal every admission before invoking
     // any handler; the original owners still join their actual work afterward.
-    for (const owner of sealed) {
-      for (const child of owner.#children.keys())
-        owner.#children.set(
-          child,
-          child.#exit!.view.subscribe(() => owner.#resume()),
-        );
-    }
     for (const owner of sealed) owner.#controller.abort(CLOSED_REASON);
     for (const owner of sealed) owner.#resume();
     return this.#exit!.view;
@@ -418,41 +418,26 @@ export class Lifetime {
   }
 
   #resume(): void {
-    if (!this.#exit || this.#exit.outcome.status === "released") return;
-    if (this.#draining) {
-      this.#dirty = true;
-      return;
-    }
+    if (!this.#exit || this.#exit.outcome.status === "released" || this.#draining) return;
     this.#draining = true;
-    void this.#drain().finally(() => {
-      this.#draining = false;
-      if (this.#dirty) {
-        this.#dirty = false;
-        this.#resume();
-      }
-    });
-  }
-
-  // Earlier resources may be providers; retain them until dependent release is proven.
-  async #releaseResources(): Promise<void> {
-    while (this.#resources.length) {
-      const resource = this.#resources.at(-1)!;
-      await resource.attempt((error) => this.#record("cleanup", error));
-      if (!resource.released) return;
-      resource.forget();
-      this.#resources.pop();
-    }
+    void this.#drain();
   }
 
   async #drain(): Promise<void> {
     await Promise.allSettled(this.#tasks);
-    const children = [...this.#children.keys()];
-    await Promise.all(children.map((child) => child.close()));
+    await Promise.all([...this.#children].map((child) => child.close()));
     await Promise.all(
       [...this.#dependents].filter((dependent) => dependent.closing).map((dependent) => dependent.close()),
     );
-    if (this.#children.size === 0 && this.#dependents.size === 0) await this.#releaseResources();
-    const pending = [...this.#children.keys()].map((child) => `child:${child.label}`);
+    // Admission is sealed. Recheck the graph after each await, then publish
+    // without yielding so a proof cannot fall between the check and settlement.
+    while (this.#children.size === 0 && this.#dependents.size === 0 && this.#resources.length) {
+      const resource = this.#resources.at(-1)!;
+      await resource.attempt((error) => this.#record("cleanup", error));
+      if (!resource.released) break;
+      this.#resources.pop();
+    }
+    const pending = [...this.#children].map((child) => `child:${child.label}`);
     pending.push(...[...this.#dependents].map((dependent) => `dependent:${dependent.label}`));
     pending.push(...this.#resources.map((resource) => resource.label));
     const outcome: CloseOutcome = Object.freeze({
@@ -462,10 +447,9 @@ export class Lifetime {
       failures: Object.freeze([...this.#failures]),
       omittedFailures: this.#omittedFailures,
     });
+    this.#draining = false;
     this.#exit!.publish(outcome);
-    const observers = [...this.#exitObservers];
-    if (outcome.status === "released") this.#exitObservers.clear();
-    for (const observer of observers) observeCallback(observer, outcome, ignoreExitObserverFailure);
+    this.#exitObservers.publish(outcome);
     if (outcome.status === "released") {
       this.#tasks.clear();
       this.#resources = [];
@@ -483,12 +467,7 @@ export class Lifetime {
   }
 }
 
-type OwnedValue<T> = {
-  readonly status: "owned";
-  readonly lifetime: Lifetime;
-  readonly release: (value: T) => Awaitable<void | Release>;
-  value?: { readonly value: T };
-};
+type OwnedValue<T> = { readonly status: "owned"; readonly lifetime: Lifetime; value?: { readonly value: T } };
 
 class AcquiredValue<T> implements Acquired<T> {
   #state: OwnedValue<T> | { readonly status: "released"; readonly exit: Exit };
@@ -505,12 +484,9 @@ class AcquiredValue<T> implements Acquired<T> {
     create: (signal: AbortSignal, cleanup: Cleanup) => Awaitable<T>,
     release: (value: T) => Awaitable<void | Release>,
   ): Promise<Acquired<T>> {
-    const owned: OwnedValue<T> = { status: "owned", lifetime, release };
+    const owned: OwnedValue<T> = { status: "owned", lifetime };
     const acquired = new AcquiredValue(owned);
-    const cleanup = lifetime.cleanup(
-      () => (owned.value ? owned.release(owned.value.value) : undefined),
-      lifetime.label,
-    );
+    const cleanup = lifetime.cleanup(() => (owned.value ? release(owned.value.value) : undefined), lifetime.label);
     try {
       await lifetime.withWork(async (signal) => {
         owned.value = { value: await create(signal, cleanup) };

@@ -45,6 +45,14 @@ type resourceEntry struct {
 	released     bool
 }
 
+// Cancellation is delivered once. A provider may still be held by a
+// consumer long after the cancellation callback has returned.
+func (e *resourceEntry) takeCancellation() func(error) {
+	notify := e.resource.Cancel
+	e.resource.Cancel = nil
+	return notify
+}
+
 // ResourceHandle reports evidence to the original resource owner. It cannot
 // restart cleanup or transfer release ownership to a different lifetime. The
 // zero handle is unissued.
@@ -93,7 +101,6 @@ func (l *lifetimeRecord) ownLocked(resource Resource, dependencies []ResourceHan
 		dependency.consumers++
 	}
 	l.resources = append(l.resources, entry)
-	l.signalLocked()
 	return ResourceHandle{lifetime: l, entry: entry}, nil
 }
 
@@ -129,7 +136,7 @@ func (h ResourceHandle) ConfirmReleased(diagnostic error) error {
 	l.recordFailureLocked(h.entry.resource.Name, failure)
 	if h.entry.cleanup != cleanupRunning {
 		l.forgetResourceLocked(h.entry)
+		l.settleCleanupLocked()
 	}
-	l.signalLocked()
 	return nil
 }

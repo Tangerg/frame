@@ -86,15 +86,14 @@ func (l *lifetimeRecord) ObserveCloseCauses() *CloseCauses {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.released {
-		if current := l.causes.Value(); current != nil {
-			return current
-		}
+	if l.closing.releasedLocked() {
+		return &CloseCauses{}
+	}
+	if current := l.causes.Value(); current != nil {
+		return current
 	}
 	observation := &CloseCauses{}
-	if !l.released {
-		l.causes = weak.Make(observation)
-	}
+	l.causes = weak.Make(observation)
 	return observation
 }
 

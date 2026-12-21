@@ -70,6 +70,22 @@ func (j JSON) MarshalJSON() ([]byte, error) {
 	return []byte(j.document), nil
 }
 
+func (j JSON) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	if err := j.Validate(); err != nil {
+		return err
+	}
+	// Canonicalizing through float64 would change numeric identity. Keep the
+	// ordinary write on the borrowed buffer and scope overrides to this value.
+	options := encoder.Options()
+	ints, _ := json.GetOption(options, jsontext.CanonicalizeRawInts)
+	floats, _ := json.GetOption(options, jsontext.CanonicalizeRawFloats)
+	if ints || floats {
+		return json.MarshalEncode(encoder, j.Bytes(), json.WithMarshalers(nil),
+			jsontext.CanonicalizeRawInts(false), jsontext.CanonicalizeRawFloats(false))
+	}
+	return encoder.WriteValue(j.Bytes())
+}
+
 func (j *JSON) UnmarshalJSON(data []byte) error {
 	value, err := ParseJSON(data)
 	if err != nil {

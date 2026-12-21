@@ -24,7 +24,14 @@ The admitted Go type selects numeric decoding once. Empty interfaces,
 including defined ones, receive `encoding/json.Number` with the original
 lexeme. Floating-point fields use the token's target precision for range
 checks before decoding. Defined integers accept the same exact decimal and
-exponent spellings as built-in integers.
+exponent spellings as built-in integers. When encoding with `encoding/json/v2`,
+`JSON` and `Number` preserve their numeric lexemes even inside an encoder
+that canonicalizes other raw numbers.
+
+If a type embeds `JSON` or `Number` and customizes encoding, implement
+`MarshalJSONTo` on that type. Go's JSON v2 encoder prefers the promoted
+`MarshalJSONTo` method over a custom `MarshalJSON` method. A named field
+keeps the wrapper's codec independent of the embedded value's methods.
 
 Validation checks the complete document and its work budgets first.
 An unconditional schema or a matching JSON kind can settle a type-only
@@ -33,6 +40,11 @@ items share the same interval check when type and bounds are the only
 assertions. Only strictly separated bounds can prove a match after rounding.
 The compiled schema handles ties, overflow, ambiguous integers and errors
 at their original paths.
+
+Use `Schema.Matches` for membership decisions. A rejected value returns
+`false, nil`. Invalid JSON and budget failures return an error. Use
+`Schema.Validate` for diagnostics and `IsSchemaMismatch` to recognize a
+rejection through wrapping. Diagnostics expose no mutable validator state.
 
 The `base64` format enforces the alphabet and padding of Go's JSON byte codec.
 `contentEncoding` alone is an annotation. `media-type` validates a complete

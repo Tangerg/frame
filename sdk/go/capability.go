@@ -50,7 +50,11 @@ func ParseCapability(data []byte) (Capability, error) {
 	if err := value.DecodeValue(data, &descriptor, "capability"); err != nil {
 		return Capability{}, err
 	}
-	return AdmitCapability(descriptor)
+	if err := descriptor.checkHeader(); err != nil {
+		return Capability{}, err
+	}
+	// The original document budget already covers every nested raw field.
+	return descriptor.compile()
 }
 
 func checkCapability(reference string, count int) error {
@@ -66,11 +70,15 @@ func checkCapability(reference string, count int) error {
 	return nil
 }
 
-func AdmitCapability(descriptor CapabilityDescriptor) (Capability, error) {
+func (descriptor CapabilityDescriptor) checkHeader() error {
 	if descriptor.Protocol != CapabilityProtocol {
-		return Capability{}, errors.New("frame: current protocol is required")
+		return errors.New("frame: current protocol is required")
 	}
-	if err := checkCapability(descriptor.Reference, len(descriptor.Methods)); err != nil {
+	return checkCapability(descriptor.Reference, len(descriptor.Methods))
+}
+
+func AdmitCapability(descriptor CapabilityDescriptor) (Capability, error) {
+	if err := descriptor.checkHeader(); err != nil {
 		return Capability{}, err
 	}
 	for _, method := range descriptor.Methods {
@@ -81,12 +89,17 @@ func AdmitCapability(descriptor CapabilityDescriptor) (Capability, error) {
 	if err := value.CheckDescriptorValue(descriptor); err != nil {
 		return Capability{}, err
 	}
-	c := Capability{reference: descriptor.Reference, methods: make([]Method, len(descriptor.Methods))}
-	for i, descriptor := range descriptor.Methods {
+	return descriptor.compile()
+}
+
+func (d CapabilityDescriptor) compile() (Capability, error) {
+	c := Capability{reference: d.Reference, methods: make([]Method, len(d.Methods))}
+	schemas := make(methodSchemas)
+	for i, descriptor := range d.Methods {
 		if err := descriptor.checkHeader(); err != nil {
 			return Capability{}, err
 		}
-		method, err := descriptor.compile()
+		method, err := descriptor.compile(schemas)
 		if err != nil {
 			return Capability{}, err
 		}

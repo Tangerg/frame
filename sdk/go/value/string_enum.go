@@ -56,7 +56,7 @@ func stringEnum(schema *jsonschema.Schema, work int) ([]string, error) {
 	members := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		if err := schema.Validate(candidate); err != nil {
-			if !IsSchemaMismatch(err) {
+			if !rejectedBySchema(err) {
 				return nil, err
 			}
 			continue

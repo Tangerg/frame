@@ -11,6 +11,14 @@ var (
 	errPendingDelivery    = errors.New("frame: stream ended with pending delivery")
 )
 
+type streamState uint8
+
+const (
+	streamIdle streamState = iota
+	streamDelivering
+	streamClosed
+)
+
 // Each endpoint owns its accepted deliveries. A producer's final result cannot
 // erase the consumer's rejection or overtake an acknowledgement still in flight.
 type streamCall[Chunk any] struct {
@@ -18,8 +26,8 @@ type streamCall[Chunk any] struct {
 	ctx     context.Context
 	abort   context.CancelCauseFunc
 	mu      sync.Mutex
-	pending chan struct{}
-	closed  bool
+	state   streamState
+	joined  chan struct{}
 	failure error
 }
 
@@ -52,18 +60,18 @@ func (s *streamCall[Chunk]) failLocked(cause error) error {
 
 func (s *streamCall[Chunk]) deliver(wait context.Context, chunk Chunk) (err error) {
 	s.mu.Lock()
-	if s.closed {
+	switch s.state {
+	case streamClosed:
 		s.mu.Unlock()
 		return ErrClosed
-	}
-	if s.pending != nil {
+	case streamDelivering:
 		_ = s.failLocked(errConcurrentDelivery)
 	}
 	if s.failure != nil {
 		defer s.mu.Unlock()
 		return s.failure
 	}
-	s.pending = make(chan struct{})
+	s.state = streamDelivering
 	s.mu.Unlock()
 	err = ErrCallbackExited
 	defer func() {
@@ -75,8 +83,12 @@ func (s *streamCall[Chunk]) deliver(wait context.Context, chunk Chunk) (err erro
 		if err != nil {
 			err = s.failLocked(err)
 		}
-		close(s.pending)
-		s.pending = nil
+		if s.joined != nil {
+			close(s.joined)
+			s.joined = nil
+		} else {
+			s.state = streamIdle
+		}
 	}()
 	if err := ContextError(s.ctx); err != nil {
 		return err
@@ -85,9 +97,12 @@ func (s *streamCall[Chunk]) deliver(wait context.Context, chunk Chunk) (err erro
 		return err
 	}
 	ctx, cancel := context.WithCancelCause(s.ctx)
-	stop := context.AfterFunc(wait, func() { cancel(ContextError(wait)) })
-	defer stop()
 	defer cancel(nil)
+	// The producer normally sends with the stream context, already our parent.
+	if wait != s.ctx && wait.Done() != nil {
+		stop := context.AfterFunc(wait, func() { cancel(ContextError(wait)) })
+		defer stop()
+	}
 	err = s.receive(ctx, chunk)
 	if cause := ContextError(ctx); cause != nil {
 		return errors.Join(err, cause)
@@ -98,14 +113,15 @@ func (s *streamCall[Chunk]) deliver(wait context.Context, chunk Chunk) (err erro
 
 func (s *streamCall[Chunk]) finish(err error) error {
 	s.mu.Lock()
-	s.closed = true
-	pending := s.pending
-	if pending != nil {
+	if s.state == streamDelivering {
+		s.joined = make(chan struct{})
 		_ = s.failLocked(errPendingDelivery)
 	}
+	s.state = streamClosed
+	joined := s.joined
 	s.mu.Unlock()
-	if pending != nil {
-		<-pending
+	if joined != nil {
+		<-joined
 	}
 	if s.failure != nil && err != s.failure {
 		err = errors.Join(err, s.failure)

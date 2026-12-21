@@ -73,9 +73,9 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 	if err != nil {
 		return nil, err
 	}
-	document.root, err = document.compiler.Compile(schemaResourceURL)
+	document.root, err = document.schemaAt("")
 	if err != nil {
-		return nil, fmt.Errorf("portable: compile schema: %w", err)
+		return nil, err
 	}
 	document.rootType = simpleType(value)
 	return document, nil
@@ -84,10 +84,18 @@ func newSchemaDocument(raw []byte) (*schemaDocument, error) {
 const schemaResourceURL = "urn:frame:portable-schema"
 
 func (d *schemaDocument) schemaAt(pointer jsontext.Pointer) (*jsonschema.Schema, error) {
-	if pointer == "" {
+	location := schemaResourceURL
+	if pointer != "" {
+		location += (&url.URL{Fragment: string(pointer)}).String()
+	} else if d.root != nil {
 		return d.root, nil
 	}
-	return d.compiler.Compile(schemaResourceURL + (&url.URL{Fragment: string(pointer)}).String())
+	schema, err := d.compiler.Compile(location)
+	if err != nil {
+		// Metaschema diagnostics can hold pointers into shared validator rules.
+		return nil, fmt.Errorf("portable: compile schema: %v", err)
+	}
+	return schema, nil
 }
 
 // The compiler enforces exactly the patterns admission compiled: the meta-schema
@@ -160,7 +168,7 @@ func (d *schemaDocument) directMatch() func(jsontext.Value) bool {
 	return nil
 }
 
-func (s Schema) Validate(raw []byte) error {
+func (s Schema) validate(raw []byte) error {
 	if s.compiled == nil || len(s.work) == 0 {
 		return errors.New("portable: schema is not admitted")
 	}
@@ -187,10 +195,38 @@ func (s Schema) Validate(raw []byte) error {
 	return s.compiled.Validate(value)
 }
 
+// The engine's diagnostics can refer directly to mutable bounds and enum values.
+type schemaMismatch string
+
+func (e schemaMismatch) Error() string { return string(e) }
+
+func (s Schema) Validate(raw []byte) error {
+	err := s.validate(raw)
+	if rejectedBySchema(err) {
+		return schemaMismatch(err.Error())
+	}
+	return err
+}
+
+// Matches answers membership without formatting rejection diagnostics.
+// Invalid JSON and exhausted budgets cannot establish a verdict.
+func (s Schema) Matches(raw []byte) (bool, error) {
+	err := s.validate(raw)
+	if rejectedBySchema(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func rejectedBySchema(err error) bool {
+	_, rejected := errors.AsType[*jsonschema.ValidationError](err)
+	return rejected
+}
+
 // IsSchemaMismatch reports whether validation established that the value
 // violates its schema. Malformed JSON and profile limits are separate errors.
 func IsSchemaMismatch(err error) bool {
-	_, rejected := errors.AsType[*jsonschema.ValidationError](err)
+	_, rejected := errors.AsType[schemaMismatch](err)
 	return rejected
 }
 

@@ -2,6 +2,7 @@ package host_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"runtime"
@@ -425,7 +426,7 @@ const metadataFailure preparationFailure = "original metadata callback failure"
 
 type panickingMetadataEncoder struct{ value.JSON }
 
-func (panickingMetadataEncoder) MarshalJSON() ([]byte, error) { panic(metadataFailure) }
+func (panickingMetadataEncoder) MarshalJSONTo(*jsontext.Encoder) error { panic(metadataFailure) }
 
 type panickingMetadataDecoder struct{ value.JSON }
 
@@ -557,9 +558,9 @@ type observedMetadata struct {
 	encodes *atomic.Int64
 }
 
-func (m observedMetadata) MarshalJSON() ([]byte, error) {
+func (m observedMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	m.encodes.Add(1)
-	return m.JSON.MarshalJSON()
+	return m.JSON.MarshalJSONTo(encoder)
 }
 
 func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {

@@ -121,6 +121,12 @@ func TestCapabilityRefusesInvalidDeclarationsWithoutActivation(t *testing.T) {
 		func(d *frame.CapabilityDescriptor) { d.Methods = append(d.Methods, d.Methods[0]) },
 		func(d *frame.CapabilityDescriptor) { d.Methods[0].Input = []byte(`{}`) },
 		func(d *frame.CapabilityDescriptor) {
+			d.Methods[0].Output = []byte(`{"type":"null"}`)
+			next := testMethod("acme/write", frame.Command)
+			next.Input = d.Methods[0].Output
+			d.Methods = append(d.Methods, next)
+		},
+		func(d *frame.CapabilityDescriptor) {
 			d.Methods[0].Output = []byte(`{"$ref":"https://invalid.example/schema"}`)
 		},
 	} {

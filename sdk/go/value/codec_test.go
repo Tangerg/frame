@@ -17,6 +17,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/scope/jsonschema"
+	validation "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 type decoderOnly string
@@ -467,6 +468,17 @@ func TestNumberCodecPreservesExactLexemesAcrossBothJSONAPIs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOwnedNumbersKeepTheirSpellingInsideANormalizingEncoder(t *testing.T) {
+	document, err := value.ParseJSON([]byte(`[-0,1e0,9007199254740993]`))
+	testcheck.NoError(t, err)
+	number, err := value.ParseNumber([]byte("1.00e400"))
+	testcheck.NoError(t, err)
+	wire, err := json.Marshal([]any{document, number, jsontext.Value("2.50")},
+		jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, string(wire), `[[-0,1e0,9007199254740993],1.00e400,2.5]`, "numeric policy escaped its owner")
 }
 
 func TestNumberRefusesNonNumbersWithoutReplacingTheOriginalValue(t *testing.T) {
@@ -1045,6 +1057,24 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 	}
 }
 
+func TestSchemaDiagnosticsDoNotExposeMutableRules(t *testing.T) {
+	schema, err := value.AdmitSchema([]byte(`{"type":"integer","minimum":10}`))
+	testcheck.NoError(t, err)
+	err = schema.Validate([]byte("5"))
+	if !value.IsSchemaMismatch(fmt.Errorf("input: %w", err)) || !strings.Contains(err.Error(), "minimum") {
+		t.Fatalf("missing rejection category or diagnostic: %v", err)
+	}
+	if _, exposed := errors.AsType[*validation.ValidationError](err); exposed {
+		t.Error("a rejected value exposed the compiled minimum")
+	}
+
+	_, err = value.AdmitSchema([]byte(`{"type":7}`))
+	testcheck.Error(t, err, "invalid schema admitted")
+	if _, exposed := errors.AsType[*validation.SchemaValidationError](err); exposed {
+		t.Error("a rejected schema exposed the shared metaschema")
+	}
+}
+
 func TestDirectSchemaMatchesStillCheckOnePortableDocument(t *testing.T) {
 	oversize := fmt.Appendf(nil, "[1e%d]", value.PortableLimits().MaxAbsExponent+1)
 	for _, declaration := range []string{"true", `{"type":"array"}`, `{"type":"object"}`, `{"type":"number"}`} {
@@ -1056,6 +1086,11 @@ func TestDirectSchemaMatchesStillCheckOnePortableDocument(t *testing.T) {
 			}
 		}
 		testcheck.ErrorIs(t, schema.Validate(oversize), value.ErrLimit, declaration)
+		match, err := schema.Matches(oversize)
+		testcheck.ErrorIs(t, err, value.ErrLimit, "membership needs a bounded document")
+		if match {
+			t.Fatal("oversized document matched")
+		}
 	}
 }
 

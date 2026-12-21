@@ -2,6 +2,7 @@ package value
 
 import (
 	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 )
 
@@ -22,6 +23,10 @@ func ParseNumber(data []byte) (Number, error) {
 
 func (n Number) String() string               { return n.document.String() }
 func (n Number) MarshalJSON() ([]byte, error) { return n.document.MarshalJSON() }
+func (n Number) MarshalJSONTo(encoder *jsontext.Encoder) error {
+	return n.document.MarshalJSONTo(encoder)
+}
+
 func (n *Number) UnmarshalJSON(data []byte) error {
 	parsed, err := ParseNumber(data)
 	if err != nil {

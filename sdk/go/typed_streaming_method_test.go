@@ -124,6 +124,22 @@ func TestIgnoredDeliveryFailureCannotSettleALocalCommand(t *testing.T) {
 	}
 }
 
+func TestStreamRejectsAnotherSendBeforeAcknowledgement(t *testing.T) {
+	var sendAgain Send[int]
+	result, err := RunStream(t.Context(), func(ctx context.Context, send Send[int]) (int, error) {
+		sendAgain = send
+		_ = send(ctx, 1)
+		return 2, nil
+	}, func(ctx context.Context, chunk int) error {
+		testcheck.Equal(t, chunk, 1, "overlapping chunk reached the receiver")
+		testcheck.ErrorIs(t, sendAgain(ctx, 2), errConcurrentDelivery, "overlapping send")
+		testcheck.ErrorIs(t, context.Cause(ctx), ErrOutcomeUnknown, "active delivery was not canceled")
+		return nil
+	})
+	testcheck.ErrorIs(t, err, ErrOutcomeUnknown, "producer ignored the rejection")
+	testcheck.Equal(t, result, 0, "overlapping deliveries settled a result")
+}
+
 func TestLocalStreamJoinsPendingDeliveryAndRevokesSender(t *testing.T) {
 	method, err := NewTypedStreamingMethod[string, string, string](MethodConfig{Name: "publish", Kind: Query})
 	testcheck.NoError(t, err)

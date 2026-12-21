@@ -2,6 +2,7 @@ package host_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"runtime"
 	"sync"
@@ -731,12 +732,12 @@ type blockedPublicationMetadata struct {
 	resume  chan struct{}
 }
 
-func (m blockedPublicationMetadata) MarshalJSON() ([]byte, error) {
+func (m blockedPublicationMetadata) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	if m.entered != nil {
 		close(m.entered)
 		<-m.resume
 	}
-	return m.JSON.MarshalJSON()
+	return m.JSON.MarshalJSONTo(encoder)
 }
 
 func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing.T) {

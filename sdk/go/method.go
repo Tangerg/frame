@@ -66,29 +66,45 @@ func AdmitMethod(descriptor MethodDescriptor) (Method, error) {
 	if err := framevalue.CheckDescriptorValue(descriptor); err != nil {
 		return Method{}, err
 	}
-	return descriptor.compile()
+	return descriptor.compile(make(methodSchemas))
+}
+
+// One bounded admission shares only byte-identical rules. The methods retain
+// the validators, not the lookup table or the publisher's mutable buffers.
+type methodSchemas map[string]framevalue.Schema
+
+func (schemas methodSchemas) admit(raw jsontext.Value) (framevalue.Schema, error) {
+	if schema, ok := schemas[string(raw)]; ok {
+		return schema, nil
+	}
+	schema, err := framevalue.AdmitSchema(raw)
+	if err == nil {
+		schemas[string(raw)] = schema
+	}
+	return schema, err
 }
 
 // Admission checks the enclosing method or capability budget before compiling its schemas.
-func (descriptor MethodDescriptor) compile() (Method, error) {
+func (descriptor MethodDescriptor) compile(schemas methodSchemas) (Method, error) {
 	descriptor = descriptor.clone()
-	input, err := framevalue.AdmitSchema(descriptor.Input)
+	input, err := schemas.admit(descriptor.Input)
 	if err != nil {
 		return Method{}, fmt.Errorf("frame: %s input contract: %w", descriptor.Name, err)
 	}
-	switch err := input.Validate([]byte(framevalue.Null)); {
-	case err == nil:
-		return Method{}, errors.New("frame: method input must exclude null")
-	case !framevalue.IsSchemaMismatch(err):
+	nullable, err := input.Matches([]byte(framevalue.Null))
+	if err != nil {
 		return Method{}, fmt.Errorf("frame: %s input null check: %w", descriptor.Name, err)
 	}
-	output, err := framevalue.AdmitSchema(descriptor.Output)
+	if nullable {
+		return Method{}, errors.New("frame: method input must exclude null")
+	}
+	output, err := schemas.admit(descriptor.Output)
 	if err != nil {
 		return Method{}, fmt.Errorf("frame: %s output contract: %w", descriptor.Name, err)
 	}
 	var stream framevalue.Schema
 	if len(descriptor.Stream) != 0 {
-		stream, err = framevalue.AdmitSchema(descriptor.Stream)
+		stream, err = schemas.admit(descriptor.Stream)
 		if err != nil {
 			return Method{}, fmt.Errorf("frame: %s stream contract: %w", descriptor.Name, err)
 		}

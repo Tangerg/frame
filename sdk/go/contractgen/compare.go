@@ -197,15 +197,15 @@ func schemaCompatibility(source, destination jsontext.Value) Compatibility {
 		}
 		conclusion := ShapeCompatible
 		for _, candidate := range candidates {
-			sourceErr := input.Validate(candidate)
-			if value.IsSchemaMismatch(sourceErr) {
+			inSource, sourceErr := input.Matches(candidate)
+			if sourceErr == nil && !inSource {
 				continue
 			}
-			destErr := output.Validate(candidate)
-			if destErr == nil {
+			inDestination, destErr := output.Matches(candidate)
+			if inDestination {
 				continue
 			}
-			if sourceErr == nil && value.IsSchemaMismatch(destErr) {
+			if inSource && destErr == nil {
 				return Breaking
 			}
 			conclusion = NeedsReview

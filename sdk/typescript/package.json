@@ -1,6 +1,6 @@
 {
   "name": "@frame/sdk",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "type": "module",
   "exports": {
     ".": {
@@ -50,7 +50,7 @@
     "jsonc-parser": "3.3.1"
   },
   "optionalDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "decimal.js": "10.6.0"
   },
   "peerDependencies": {

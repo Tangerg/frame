@@ -2,8 +2,8 @@ export GOWORK := off
 .PHONY: check test-go test-js test-dev security tools example
 check: test-go test-js security
 tools:
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-	go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+	go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 security:
 	govulncheck ./...
 # golangci-lint also runs gofmt and vet.

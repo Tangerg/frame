@@ -29,8 +29,12 @@ function checked(ref: ContractRef, kind: ContractRef["kind"]): ContractRef {
   return Object.freeze(captured);
 }
 
+// Declaration emit strips private field types. A protected, module-local
+// symbol preserves each class's nominal identity and its type arguments.
+declare const contractType: unique symbol;
+
 export class Service<T> {
-  declare private readonly valueType: T;
+  declare protected readonly [contractType]: T;
   readonly ref: ContractRef;
 
   constructor(ref: ContractRef) {
@@ -40,8 +44,7 @@ export class Service<T> {
 }
 
 export class Point<M, V> {
-  declare private readonly metadataType: M;
-  declare private readonly valueType: V;
+  declare protected readonly [contractType]: readonly [M, V];
   readonly ref: ContractRef;
 
   constructor(ref: ContractRef) {
@@ -51,7 +54,7 @@ export class Point<M, V> {
 }
 
 export class Event<T> {
-  declare private readonly valueType: T;
+  declare protected readonly [contractType]: T;
   readonly ref: ContractRef;
 
   constructor(ref: ContractRef) {

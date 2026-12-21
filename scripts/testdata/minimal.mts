@@ -1,4 +1,4 @@
-import { defineUnit } from "@frame/sdk";
+import { defineUnit, type Event, type Point, type Service } from "@frame/sdk";
 import { Lifetime } from "@frame/sdk/lifetime";
 import { connectAuthor } from "@frame/sdk/browser/author";
 import * as browser from "@frame/sdk/browser";
@@ -40,6 +40,17 @@ if (
 )
   throw new Error("broken scoped borrowing");
 await owner.close();
+
+function checkContracts(service: Service<string>, point: Point<string, number>, event: Event<number>) {
+  // @ts-expect-error Published service declarations preserve their value type.
+  const wrongService: Service<number> = service;
+  // @ts-expect-error A point's metadata is distinct from its implementation.
+  const wrongMetadata: Point<number, number> = point;
+  // @ts-expect-error Event payloads remain typed after packing.
+  const wrongEvent: Event<string> = event;
+  void [wrongService, wrongMetadata, wrongEvent];
+}
+void checkContracts;
 
 type RemoteAdapter = import("@frame/sdk/browser").RealmOptions["remote"];
 const scalarProxy: RemoteAdapter = () => 0;

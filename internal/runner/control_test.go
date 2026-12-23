@@ -8,10 +8,10 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -23,14 +23,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func writeRequest(writer io.Writer, request controlRequest) error {
-	data, err := encodeRequest(request)
-	if err != nil {
-		return err
-	}
-	return writeControl(writer, data)
-}
-
 func controlLaunchFixture(t *testing.T, arg string) LaunchRequest {
 	t.Helper()
 	return LaunchRequest{
@@ -40,73 +32,36 @@ func controlLaunchFixture(t *testing.T, arg string) LaunchRequest {
 	}
 }
 
-func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
-	req := launchControlRequest{controlLaunchFixture(t, "")}
-	encoded, err := encodeRequest(req)
+func encoded[P controlParameters, R controlResult](t *testing.T, method controlMethod[P, R], params P) []byte {
+	t.Helper()
+	request, err := method.encode(params)
 	testcheck.NoError(t, err)
-	req.Args[0] += strings.Repeat("x", maxControlBytes-len(encoded))
-	var wire bytes.Buffer
-	testcheck.NoError(t, writeRequest(&wire, req))
-	got, err := readLine(bufio.NewReader(&wire))
-	if err != nil || len(got) != maxControlBytes {
-		t.Fatalf("accepted wire size %d: %v", len(got), err)
+	return request
+}
+
+func TestControlRequestLimitIncludesLineFeed(t *testing.T) {
+	request := controlLaunchFixture(t, "")
+	request.Args[0] += strings.Repeat("x", maxControlBytes-len(encoded(t, launchMethod, request)))
+	largest := encoded(t, launchMethod, request)
+	line, err := controlConnection{reader: bufio.NewReader(bytes.NewReader(largest))}.readLine()
+	if err != nil || len(line) != maxControlBytes {
+		t.Fatalf("accepted wire size %d: %v", len(line), err)
 	}
-	req.Args[0] += "x"
-	if err = writeRequest(&wire, req); !errors.Is(err, frame.ErrCapacity) || wire.Len() != 0 {
-		t.Fatalf("oversized request sent: %d, %v", wire.Len(), err)
-	}
+	request.Args[0] += "x"
+	_, err = launchMethod.encode(request)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized request")
 }
 
 func TestControlReaderRefusesAnImpossibleLineBeforeTheNextRead(t *testing.T) {
 	nextRead := errors.New("unexpected read beyond the control limit")
 	input := io.MultiReader(strings.NewReader(strings.Repeat("x", maxControlBytes)), iotest.ErrReader(nextRead))
-	_, err := readLine(bufio.NewReader(input))
+	_, err := controlConnection{reader: bufio.NewReader(input)}.readLine()
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "full control line without space for its terminator")
 }
 
-func TestInvalidExitReceiptIsRejectedBeforeConnecting(t *testing.T) {
-	client, daemon := unavailableControls(t)
-	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
-	for _, state := range []State{Starting, Running, Unknown} {
-		receipt := ExitReceipt{AttemptRef: ref, State: state, ProofID: "proof"}
-		for _, boundary := range []struct {
-			name        string
-			acknowledge func(context.Context, ExitReceipt) error
-		}{
-			{"client", client.AcknowledgeExit},
-			{"daemon", daemon.Client().AcknowledgeExit},
-		} {
-			t.Run(boundary.name+"/"+string(state), func(t *testing.T) {
-				testcheck.ErrorIs(t, boundary.acknowledge(t.Context(), receipt), frame.ErrInvalid, "invalid receipt reached an external control effect")
-			})
-		}
-	}
-}
-
-func TestInvalidLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
-	_, daemon := unavailableControls(t)
-	request := LaunchRequest{AttemptRef: AttemptRef{AttemptID: "attempt", RunnerID: "runner"}}
-	result, err := daemon.Client().Launch(t.Context(), request)
-	if !errors.Is(err, frame.ErrInvalid) || !result.NotDispatched(request) {
-		t.Fatalf("invalid launch reached daemon startup: %+v %v", result, err)
-	}
-}
-
-func TestOversizedLaunchIsRejectedBeforeStartingDaemon(t *testing.T) {
-	client, daemon := unavailableControls(t)
-	request := controlLaunchFixture(t, strings.Repeat("x", maxControlBytes))
-	for _, launch := range []func(context.Context, LaunchRequest) (LaunchResult, error){client.Launch, daemon.Client().Launch} {
-		result, err := launch(t.Context(), request)
-		if !errors.Is(err, frame.ErrCapacity) || !result.NotDispatched(request) {
-			t.Fatalf("oversized launch reached an external control effect: %v", err)
-		}
-	}
-}
-
-func unavailableControls(t *testing.T) (*Client, *Daemon) {
-	t.Helper()
+func TestInadmissibleRequestsAreNotDispatched(t *testing.T) {
 	directory := listenerDirectory(t)
-	client, err := NewClient(filepath.Join(directory, "missing.sock"))
+	dialed, err := NewClient(filepath.Join(directory, "missing.sock"))
 	testcheck.NoError(t, err)
 	daemon, err := NewDaemon(DaemonConfig{Executable: filepath.Join(directory, "missing-runner"), Directory: directory, StartTimeout: time.Second})
 	testcheck.NoError(t, err)
@@ -115,62 +70,167 @@ func unavailableControls(t *testing.T) (*Client, *Daemon) {
 		defer cancel()
 		testcheck.Check(t, daemon.Close(ctx))
 	})
-	return client, daemon
-}
-
-type attemptControls interface {
-	Fence(context.Context, uint64) error
-	Inspect(context.Context, AttemptRef) (Observation, error)
-	CloseAttempt(context.Context, AttemptRef) (Observation, error)
-	ProveAbsent(context.Context, AttemptRef) (AbsenceProof, error)
-	Attach(context.Context, AttemptRef) (io.ReadWriteCloser, error)
-}
-
-func TestInvalidAttemptControlsAreRejectedBeforeConnecting(t *testing.T) {
-	client, daemon := unavailableControls(t)
 	ref := AttemptRef{AttemptID: "attempt", RunnerID: "runner"}
+	running := ExitReceipt{AttemptRef: AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}, State: Running, ProofID: "proof"}
+	oversized := controlLaunchFixture(t, strings.Repeat("x", maxControlBytes))
 	for _, endpoint := range []struct {
-		name     string
-		controls attemptControls
-	}{{"client", client}, {"daemon", daemon.Client()}} {
+		name   string
+		client *Client
+	}{{"dialed", dialed}, {"daemon", daemon.Client()}} {
+		client := endpoint.client
 		for _, operation := range []struct {
-			name string
-			call func(context.Context) error
+			name    string
+			refusal error
+			call    func(context.Context) error
 		}{
-			{"fence", func(ctx context.Context) error { return endpoint.controls.Fence(ctx, 0) }},
-			{"inspect", func(ctx context.Context) error { _, err := endpoint.controls.Inspect(ctx, AttemptRef{}); return err }},
-			{"close", func(ctx context.Context) error { _, err := endpoint.controls.CloseAttempt(ctx, ref); return err }},
-			{"absence", func(ctx context.Context) error { _, err := endpoint.controls.ProveAbsent(ctx, ref); return err }},
-			{"attach", func(ctx context.Context) error {
-				stream, err := endpoint.controls.Attach(ctx, ref)
-				if stream != nil {
-					_ = stream.Close()
-				}
+			{"fence", frame.ErrInvalid, func(ctx context.Context) error { return client.Fence(ctx, 0) }},
+			{"inspect", frame.ErrInvalid, func(ctx context.Context) error { _, err := client.Inspect(ctx, ref); return err }},
+			{"close", frame.ErrInvalid, func(ctx context.Context) error { _, err := client.CloseAttempt(ctx, ref); return err }},
+			{"absence", frame.ErrInvalid, func(ctx context.Context) error { _, err := client.ProveAbsent(ctx, ref); return err }},
+			{"attach", frame.ErrInvalid, func(ctx context.Context) error { _, err := client.Attach(ctx, ref); return err }},
+			{"acknowledge", frame.ErrInvalid, func(ctx context.Context) error { return client.AcknowledgeExit(ctx, running) }},
+			{"launch", frame.ErrInvalid, func(ctx context.Context) error {
+				_, err := client.Launch(ctx, LaunchRequest{AttemptRef: ref})
 				return err
 			}},
+			{"oversized launch", frame.ErrCapacity, func(ctx context.Context) error { _, err := client.Launch(ctx, oversized); return err }},
 		} {
 			t.Run(endpoint.name+"/"+operation.name, func(t *testing.T) {
-				testcheck.ErrorIs(t, operation.call(t.Context()), frame.ErrInvalid, "invalid attempt control reached an external effect")
+				err := operation.call(t.Context())
+				testcheck.ErrorIs(t, err, operation.refusal, "local refusal")
+				testcheck.ErrorIs(t, err, ErrNotDispatched, "refused request")
 			})
 		}
 	}
 }
 
-func TestControlDecoderRejectsInvalidOperationIdentities(t *testing.T) {
-	ref := AttemptRef{AttemptID: "attempt", RunnerID: "runner"}
-	for _, request := range []controlRequest{
-		fenceRequest{}, inspectRequest{}, launchControlRequest{}, closeRequest{ref}, proveAbsentRequest{ref},
-		acknowledgeExitRequest{ExitReceipt{AttemptRef: ref, State: NotCreated, ProofID: "proof"}},
-		attachControlRequest{ref}, attachStreamRequest{ref},
+// handled returns what a server answers to one raw request line.
+func handled(t *testing.T, server *Server, line []byte) string {
+	t.Helper()
+	host, endpoint := net.Pipe()
+	defer host.Close()
+	go func() {
+		defer endpoint.Close()
+		server.handle(t.Context(), endpoint, func() {})
+	}()
+	answer, err := newControlConnection(host).exchange(t.Context(), line)
+	testcheck.NoError(t, err)
+	return strings.TrimSuffix(string(answer), "\n")
+}
+
+const invalidAnswer = `{"error":"invalid"}`
+
+func TestServerRefusesRequestsThatNameNoExactOperation(t *testing.T) {
+	server := openListenerServer(t, listenerDirectory(t))
+	const fenced = `"attemptId":"attempt","epoch":0,"runnerId":"runner"`
+	for _, line := range []string{
+		`null`, `{}`, `{"operation":"identity"}`, `{"operation":"identity","params":null}`,
+		`{"operation":null,"params":{}}`, `{"operation":"future","params":{}}`,
+		`{"operation":"identity","params":{},"launch":{}}`,
+		`{"operation":"identity","params":{"launch":{}}}`,
+		`{"operation":"fence","params":{"epoch":0}}`,
+		`{"operation":"inspect","params":{` + fenced + `}}`,
+		`{"operation":"close","params":{` + fenced + `}}`,
+		`{"operation":"prove_absent","params":{` + fenced + `}}`,
+		`{"operation":"attach_control","params":{` + fenced + `}}`,
+		`{"operation":"attach_stream","params":{` + fenced + `}}`,
+		`{"operation":"acknowledge_exit","params":{` + fenced + `,"state":"not_created","proofId":"proof"}}`,
 	} {
-		t.Run(string(request.method()), func(t *testing.T) {
-			data, err := json.Marshal(controlRequestWire[controlRequest]{Operation: request.method(), Params: request})
-			testcheck.NoError(t, err)
-			if accepted, err := readRequest(bufio.NewReader(bytes.NewReader(append(data, '\n')))); !errors.Is(err, frame.ErrInvalid) || accepted != nil {
-				t.Fatalf("invalid wire identity acquired a control request: %+v %v", accepted, err)
-			}
-		})
+		testcheck.Equal(t, handled(t, server, []byte(line+"\n")), invalidAnswer, line)
 	}
+}
+
+func TestServerRequiresEveryParameterMember(t *testing.T) {
+	server := openListenerServer(t, listenerDirectory(t))
+	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
+	attempt := []string{"attemptId", "epoch", "runnerId"}
+	for _, test := range []struct {
+		request  []byte
+		answer   string
+		required []string
+	}{
+		{encoded(t, fenceMethod, fenceRequest{Epoch: 1}), `{"result":true}`, []string{"epoch"}},
+		{encoded(t, inspectMethod, ref), `{"error":"not_found"}`, attempt},
+		{encoded(t, acknowledgeExitMethod, ExitReceipt{AttemptRef: ref, ProofID: "proof", State: NotCreated}), `{"error":"not_found"}`, append(attempt, "proofId", "state")},
+		{encoded(t, launchMethod, controlLaunchFixture(t, "")), `{"error":"fenced"}`, append(attempt, "command", "executableDigest", "env", "configuration")},
+	} {
+		testcheck.Equal(t, handled(t, server, test.request), test.answer, "exact request")
+		envelope, err := decodeControl[controlRequest[map[string]jsontext.Value]](test.request)
+		testcheck.NoError(t, err)
+		for _, params := range incompleteMembers(envelope.Params, append(test.required, "foreign")) {
+			line, err := json.Marshal(controlRequest[map[string]jsontext.Value]{Operation: envelope.Operation, Params: params})
+			testcheck.NoError(t, err)
+			testcheck.Equal(t, handled(t, server, append(line, '\n')), invalidAnswer, string(line))
+		}
+	}
+}
+
+// incompleteMembers returns the object once with each member absent and once
+// with it null.
+func incompleteMembers(object map[string]jsontext.Value, names []string) []map[string]jsontext.Value {
+	var incomplete []map[string]jsontext.Value
+	for _, name := range names {
+		if _, declared := object[name]; declared {
+			missing := maps.Clone(object)
+			delete(missing, name)
+			incomplete = append(incomplete, missing)
+		}
+		null := maps.Clone(object)
+		null[name] = jsontext.Value("null")
+		incomplete = append(incomplete, null)
+	}
+	return incomplete
+}
+
+func assertInvalidReplies[R controlResult](t *testing.T, lines ...string) {
+	t.Helper()
+	for _, line := range append(lines, `null`, `{}`, `{"result":null}`, `{"error":null}`, `{"error":""}`, `{"error":"unrecognized"}`, `{"result":null,"error":"unknown"}`, `{"error":"unknown","identity":{}}`) {
+		if result, err := decodeReply[R]([]byte(line)); !errors.Is(err, frame.ErrInvalid) || result != *new(R) {
+			t.Errorf("%T admitted %s: %+v %v", result, line, result, err)
+		}
+	}
+}
+
+func TestClientAdmitsOnlyTheResultOfItsOperation(t *testing.T) {
+	const attempt = `"attemptId":"attempt","epoch":1,"runnerId":"runner"`
+	assertInvalidReplies[accepted](t, `{"result":{"id":"runner","epoch":1,"fenced":false}}`, `{"result":false}`, `{"result":true,"error":null}`)
+	assertInvalidReplies[Identity](t, `{"result":true}`, `{"result":{"id":"","epoch":1,"fenced":false}}`, `{"result":{"id":"runner","epoch":0,"fenced":false}}`)
+	assertInvalidReplies[AbsenceProof](t, `{"result":true}`, `{"result":{`+attempt+`,"fenceEpoch":1}}`)
+	assertInvalidReplies[Observation](t, `{"result":true}`,
+		`{"result":{`+attempt+`,"state":"future"}}`,
+		`{"result":{`+attempt+`,"state":"exited","proofId":"proof"}}`,
+		`{"result":{`+attempt+`,"state":"not_created","pid":1,"proofId":"proof"}}`,
+		`{"result":{`+attempt+`,"state":"running","pid":1,"proofId":"proof"}}`,
+	)
+	refused, err := decodeReply[Observation]([]byte(`{"result":{` + attempt + `,"state":"not_created","proofId":"proof"},"error":"capacity"}`))
+	if !errors.Is(err, frame.ErrCapacity) || refused.State != NotCreated {
+		t.Fatalf("refusal lost its original observation: %+v %v", refused, err)
+	}
+}
+
+func assertCompleteResult[R controlResult](t *testing.T, result R, required ...string) {
+	t.Helper()
+	line, err := json.Marshal(controlReply[R]{Result: result})
+	testcheck.NoError(t, err)
+	if decoded, err := decodeReply[R](line); err != nil || decoded != result {
+		t.Fatalf("result changed across the wire: %+v %v", decoded, err)
+	}
+	reply, err := decodeControl[controlReply[map[string]jsontext.Value]](line)
+	testcheck.NoError(t, err)
+	for _, members := range incompleteMembers(reply.Result, required) {
+		line, err := json.Marshal(controlReply[map[string]jsontext.Value]{Result: members})
+		testcheck.NoError(t, err)
+		if admitted, err := decodeReply[R](line); admitted != *new(R) || !errors.Is(err, frame.ErrInvalid) {
+			t.Errorf("invented %T evidence from %s: %+v %v", result, line, admitted, err)
+		}
+	}
+}
+
+func TestClientRequiresEveryResultMember(t *testing.T) {
+	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
+	assertCompleteResult(t, Identity{ID: "runner", Epoch: 1}, "id", "epoch", "fenced")
+	assertCompleteResult(t, AbsenceProof{AttemptRef: ref, FenceEpoch: 2}, "attemptId", "epoch", "runnerId", "fenceEpoch")
+	assertCompleteResult(t, Observation{AttemptRef: ref, State: NotCreated, ProofID: "proof"}, "attemptId", "epoch", "runnerId", "state", "proofId")
 }
 
 func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
@@ -183,18 +243,16 @@ func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
 	client, err := NewClient(socket)
 	testcheck.NoError(t, err)
 	ref := AttemptRef{AttemptID: "child", Epoch: 1, RunnerID: "runner"}
-	other := ref
-	other.Epoch++
-	reply := make(chan error, 1)
+	replied := make(chan error, 1)
 	go func() {
-		conn, err := listener.Accept()
+		connection, err := listener.Accept()
 		if err == nil {
-			defer conn.Close()
-			if _, err = readRequest(bufio.NewReader(conn)); err == nil {
-				err = server.writeReply(conn, Observation{AttemptRef: other, State: NotCreated, ProofID: "exit"}, frame.ErrCapacity)
+			defer connection.Close()
+			if _, err = newControlConnection(connection).readLine(); err == nil {
+				_, err = io.WriteString(connection, `{"result":{"attemptId":"child","epoch":2,"runnerId":"runner","state":"not_created","proofId":"exit"},"error":"capacity"}`+"\n")
 			}
 		}
-		reply <- err
+		replied <- err
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -202,161 +260,7 @@ func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
 	if !errors.Is(err, ErrUnknown) || errors.Is(err, frame.ErrCapacity) || observed != (Observation{}) {
 		t.Fatalf("foreign exit or diagnostic reached the caller: %+v %v", observed, err)
 	}
-	testcheck.NoError(t, <-reply)
-}
-
-func TestControlResponsesRejectMissingNullAndForeignResults(t *testing.T) {
-	for _, method := range []controlMethod{methodIdentity, methodFence, methodProveAbsent, methodAcknowledgeExit, methodLaunch, methodInspect, methodClose, methodAttachControl, methodAttachStream} {
-		for _, data := range []string{`null`, `{}`, `{"result":null}`, `{"error":null}`, `{"error":""}`, `{"error":"unrecognized"}`, `{"result":null,"error":"unknown"}`, `{"result":true,"identity":null}`, `{"result":true,"error":null}`} {
-			if response, err := decodeResponse([]byte(data), method); !errors.Is(err, frame.ErrInvalid) || response != nil {
-				t.Fatalf("%s admitted %s: %+v %v", method, data, response, err)
-			}
-		}
-	}
-	for _, test := range []struct {
-		method controlMethod
-		data   string
-	}{
-		{methodFence, `{"result":{"id":"runner","epoch":1,"fenced":false}}`},
-		{methodFence, `{"result":false}`},
-		{methodFence, `{"result":true,"error":"unknown"}`},
-		{methodIdentity, `{"result":true}`},
-		{methodIdentity, `{"result":{"id":"runner","epoch":1,"fenced":false},"error":"unknown"}`},
-		{methodLaunch, `{"result":{"attemptId":"attempt","epoch":1,"runnerId":"runner","state":"future"}}`},
-		{methodLaunch, `{"result":{"attemptId":"attempt","epoch":1,"runnerId":"runner","state":"exited","proofId":"proof"}}`},
-		{methodLaunch, `{"result":{"attemptId":"attempt","epoch":1,"runnerId":"runner","state":"not_created","pid":1,"proofId":"proof"}}`},
-		{methodLaunch, `{"result":{"attemptId":"attempt","epoch":1,"runnerId":"runner","state":"running","pid":1,"proofId":"proof"}}`},
-	} {
-		if response, err := decodeResponse([]byte(test.data), test.method); !errors.Is(err, frame.ErrInvalid) || response != nil {
-			t.Fatalf("%s admitted %s: %+v %v", test.method, test.data, response, err)
-		}
-	}
-}
-
-func TestControlResponsesAdmitOnlyTheRequestedResultVariant(t *testing.T) {
-	for _, method := range []controlMethod{methodFence, methodAcknowledgeExit, methodAttachControl, methodAttachStream} {
-		response, err := decodeResponse([]byte(`{"result":true}`), method)
-		if _, ok := response.(controlAcknowledgment); err != nil || !ok {
-			t.Fatalf("%s acknowledgment: %+v %v", method, response, err)
-		}
-	}
-	response, err := decodeResponse([]byte(`{"result":{"id":"runner","epoch":1,"fenced":false}}`), methodIdentity)
-	if _, ok := response.(Identity); err != nil || !ok {
-		t.Fatalf("identity: %+v %v", response, err)
-	}
-	response, err = decodeResponse([]byte(`{"result":{"attemptId":"attempt","epoch":1,"runnerId":"runner","state":"not_created","proofId":"proof"},"error":"capacity"}`), methodLaunch)
-	if observation, ok := response.(Observation); !errors.Is(err, frame.ErrCapacity) || !ok || observation.State != NotCreated {
-		t.Fatalf("original refusal: %+v %v", response, err)
-	}
-	response, err = decodeResponse([]byte(`{"result":{"attemptId":"attempt","epoch":1,"runnerId":"runner","state":"exited","pid":1,"exitCode":0,"proofId":"proof"}}`), methodClose)
-	if observation, ok := response.(Observation); err != nil || !ok || observation.State != Exited {
-		t.Fatalf("original wait: %+v %v", response, err)
-	}
-	response, err = decodeResponse([]byte(`{"error":"not_found"}`), methodInspect)
-	if !errors.Is(err, ErrNotFound) || response != nil {
-		t.Fatalf("definitive refusal: %+v %v", response, err)
-	}
-}
-
-func TestControlRequestsHaveClosedOperationParameters(t *testing.T) {
-	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
-	requests := []struct {
-		request  controlRequest
-		required []string
-	}{
-		{identityRequest{}, nil},
-		{fenceRequest{Epoch: 1}, []string{"epoch"}},
-		{inspectRequest{ref}, []string{"attemptId", "epoch", "runnerId"}},
-		{launchControlRequest{LaunchRequest{
-			AttemptRef: ref, Command: "/approved/program", ExecutableDigest: value.Hash([]byte("program")),
-			Env: []string{}, Configuration: value.Hash([]byte("config")),
-		}}, []string{"attemptId", "epoch", "runnerId", "command", "executableDigest", "env", "configuration"}},
-		{closeRequest{ref}, []string{"attemptId", "epoch", "runnerId"}},
-		{proveAbsentRequest{ref}, []string{"attemptId", "epoch", "runnerId"}},
-		{acknowledgeExitRequest{ExitReceipt{AttemptRef: AttemptRef{AttemptID: ref.AttemptID, Epoch: ref.Epoch, RunnerID: ref.RunnerID}, ProofID: "proof", State: NotCreated}}, []string{"attemptId", "epoch", "runnerId", "proofId", "state"}},
-		{attachControlRequest{ref}, []string{"attemptId", "epoch", "runnerId"}},
-		{attachStreamRequest{ref}, []string{"attemptId", "epoch", "runnerId"}},
-	}
-	for _, test := range requests {
-		t.Run(string(test.request.method()), func(t *testing.T) {
-			encoded, err := encodeRequest(test.request)
-			testcheck.NoError(t, err)
-			decoded, err := readRequest(bufio.NewReader(bytes.NewReader(encoded)))
-			if err != nil || !reflect.DeepEqual(decoded, test.request) {
-				t.Fatalf("request changed across wire: %+v %v", decoded, err)
-			}
-			var envelope controlRequestWire[jsontext.Value]
-			testcheck.NoError(t, json.Unmarshal(encoded, &envelope))
-			for _, field := range append(test.required, "foreign") {
-				for _, replacement := range []jsontext.Value{nil, jsontext.Value("null")} {
-					if field == "foreign" && replacement == nil {
-						continue
-					}
-					var params map[string]jsontext.Value
-					testcheck.NoError(t, json.Unmarshal(envelope.Params, &params))
-					delete(params, field)
-					if replacement != nil {
-						params[field] = replacement
-					}
-					data, err := json.Marshal(params)
-					testcheck.NoError(t, err)
-					mutated, err := json.Marshal(controlRequestWire[jsontext.Value]{Operation: envelope.Operation, Params: data})
-					testcheck.NoError(t, err)
-					if _, err := readRequest(bufio.NewReader(bytes.NewReader(append(mutated, '\n')))); !errors.Is(err, frame.ErrInvalid) {
-						t.Fatalf("admitted missing/null/foreign parameter %q in %s: %v", field, mutated, err)
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestControlRequestEnvelopeRequiresExactlyOneKnownVariant(t *testing.T) {
-	for _, input := range []string{
-		`null`, `{}`, `{"operation":"identity"}`, `{"operation":"identity","params":null}`,
-		`{"operation":null,"params":{}}`, `{"operation":"future","params":{}}`,
-		`{"operation":"identity","params":{},"launch":{}}`,
-		`{"operation":"identity","params":{"launch":{}}}`,
-		`{"operation":"inspect","params":{"attemptId":"original"}}`,
-		`{"operation":"fence","params":{"epoch":1,"receipt":{}}}`,
-		`{"operation":"identity","launch":{"command":"ignored"}}`,
-		`{"operation":"fence","epoch":1,"receipt":{"proofId":"ignored"}}`,
-	} {
-		if _, err := readRequest(bufio.NewReader(strings.NewReader(input + "\n"))); !errors.Is(err, frame.ErrInvalid) {
-			t.Fatalf("admitted malformed operation %s: %v", input, err)
-		}
-	}
-}
-
-func TestControlResponseEvidenceRequiresEveryNonNullMember(t *testing.T) {
-	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
-	for _, test := range []struct {
-		method   controlMethod
-		result   controlResult
-		required []string
-	}{
-		{methodIdentity, Identity{ID: "runner", Epoch: 1, Fenced: false}, []string{"id", "epoch", "fenced"}},
-		{methodProveAbsent, AbsenceProof{AttemptRef: ref, FenceEpoch: 2}, []string{"attemptId", "epoch", "runnerId", "fenceEpoch"}},
-		{methodInspect, Observation{AttemptRef: AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}, State: NotCreated, ProofID: "proof"}, []string{"attemptId", "epoch", "runnerId", "state", "proofId"}},
-	} {
-		data, err := json.Marshal(test.result)
-		testcheck.NoError(t, err)
-		for _, field := range test.required {
-			for _, replacement := range []jsontext.Value{nil, jsontext.Value("null")} {
-				var object map[string]jsontext.Value
-				testcheck.NoError(t, json.Unmarshal(data, &object))
-				delete(object, field)
-				if replacement != nil {
-					object[field] = replacement
-				}
-				response, err := json.Marshal(controlResponseWire[map[string]jsontext.Value, string]{Result: object})
-				testcheck.NoError(t, err)
-				if admitted, err := decodeResponse(response, test.method); admitted != nil || !errors.Is(err, frame.ErrInvalid) {
-					t.Fatalf("invented %s evidence %q in %s: %+v %v", test.method, field, response, admitted, err)
-				}
-			}
-		}
-	}
+	testcheck.NoError(t, <-replied)
 }
 
 func listenerDirectory(t *testing.T) string {

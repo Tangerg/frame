@@ -71,7 +71,7 @@ jobs:
       - name: Verify Windows runner and storage authority
         shell: pwsh
         run: |
-          go test -count=1 -timeout=3m -v ./internal/runner ./runtime/sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsJobExitWaitsForActualDescendants|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit|TestOversizedLaunchIsRejectedBeforeStartingDaemon|TestControlRequestLimitIncludesLineFeed)$'
+          go test -count=1 -timeout=3m -v ./internal/runner ./runtime/sqlite -run '^(TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess|TestWindowsStopJoinsOriginalExitBeforeAndAfterWait|TestWindowsJobExitWaitsForActualDescendants|TestWindowsDatabaseAuthorityPinsItsLock|TestAttemptStartsOnceAndAttachCarriesActualProcessIO|TestJournalContainsNoEnvironmentSecrets|TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch|TestShutdownRequestsEveryChildBeforeJoiningExit|TestInadmissibleRequestsAreNotDispatched|TestControlRequestLimitIncludesLineFeed)$'
       - name: Verify Windows Host execution and original recovery
         if: ${{ !cancelled() }}
         shell: pwsh

@@ -27,7 +27,7 @@ import (
 
 type settlementRunner struct {
 	*runner.Server
-	launch      func(context.Context, runner.LaunchRequest) (runner.LaunchResult, error)
+	launch      func(context.Context, runner.LaunchRequest) (runner.Observation, error)
 	acknowledge func(runner.ExitReceipt) error
 	calls       atomic.Int32
 	closeCalls  atomic.Int32
@@ -129,7 +129,7 @@ func (e *settlementEnvironment) assertNotDispatched(t *testing.T) {
 	}
 }
 
-func (r *settlementRunner) Launch(ctx context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
+func (r *settlementRunner) Launch(ctx context.Context, request runner.LaunchRequest) (runner.Observation, error) {
 	r.calls.Add(1)
 	if r.launch != nil {
 		return r.launch(ctx, request)
@@ -258,15 +258,12 @@ func TestInvalidProgramDoesNotRecordAnAttempt(t *testing.T) {
 
 func TestOriginalUndispatchedLaunchReleasesApprovedAttempt(t *testing.T) {
 	e := newSettlementEnvironment(t)
-	cause := errors.New("cancelled immediately after durable approval")
-	e.runner.launch = func(ctx context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
-		wait, cancel := context.WithCancelCause(ctx)
-		cancel(cause)
-		return e.runner.Server.Launch(wait, request)
+	cause := errors.New("runner went away before the request was written")
+	e.runner.launch = func(context.Context, runner.LaunchRequest) (runner.Observation, error) {
+		return runner.Observation{}, errors.Join(runner.ErrNotDispatched, cause)
 	}
-	if _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
-		t.Fatalf("original cancellation: %v", err)
-	}
+	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	testcheck.ErrorIs(t, err, cause, "undispatched launch")
 	e.assertReleased(t, "not-dispatched")
 }
 
@@ -289,14 +286,12 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	var original runner.LaunchRequest
-	e.runner.launch = func(ctx context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
+	e.runner.launch = func(_ context.Context, request runner.LaunchRequest) (runner.Observation, error) {
 		if e.runner.calls.Load() == 1 {
 			original = request
-			return runner.LaunchResult{}, runner.ErrUnknown
+			return runner.Observation{}, runner.ErrUnknown
 		}
-		cancelled, cancel := context.WithCancel(ctx)
-		cancel()
-		return e.runner.Server.Launch(cancelled, request)
+		return runner.Observation{}, runner.ErrNotDispatched
 	}
 	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
 	testcheck.ErrorIs(t, err, runner.ErrUnknown, "unknown launch")
@@ -366,7 +361,7 @@ func TestCallerCancellationJoinsADispatchedCreation(t *testing.T) {
 	activation, cancel := context.WithCancelCause(t.Context())
 	cause := errors.New("caller stopped waiting after dispatch")
 	joined := make(chan bool, 1)
-	e.runner.launch = func(ctx context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
+	e.runner.launch = func(ctx context.Context, request runner.LaunchRequest) (runner.Observation, error) {
 		cancel(cause)
 		joined <- ctx.Done() == nil
 		return e.runner.Server.Launch(ctx, request)
@@ -377,6 +372,59 @@ func TestCallerCancellationJoinsADispatchedCreation(t *testing.T) {
 		t.Fatal("a dispatched creation remained cancelable by its caller")
 	}
 	e.assertRunnerExit(t, runner.Exited)
+}
+
+func TestWithdrawnCreationLeavesTheQueueUndispatched(t *testing.T) {
+	e := newSettlementEnvironment(t)
+	queued := installTestUnit(t, t.Context(), e.host, "queued-provider", frame.Unit{
+		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.LocalProcess},
+	})
+	creating, finish := make(chan struct{}, 2), make(chan struct{})
+	e.runner.launch = func(context.Context, runner.LaunchRequest) (runner.Observation, error) {
+		creating <- struct{}{}
+		<-finish
+		return runner.Observation{}, runner.ErrNotDispatched
+	}
+	first := make(chan error, 1)
+	go func() { _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); first <- err }()
+	testcheck.Await(t, t.Context(), creating, "creating")
+
+	grant, err := e.host.Admission().OpenScope(t.Context(), "document")
+	testcheck.NoError(t, err)
+	waiting, withdraw := context.WithCancelCause(t.Context())
+	defer withdraw(nil)
+	second := make(chan error, 1)
+	go func() { _, err := e.host.StartUnit(waiting, grant, queued); second <- err }()
+	e.awaitAttempt(t, queued, framehost.AttemptApproved)
+	cause := errors.New("owner stopped waiting for its turn")
+	withdraw(cause)
+	testcheck.ErrorIs(t, <-second, cause, "queued creation")
+	proof := e.awaitAttempt(t, queued, framehost.AttemptReleased).Proof
+	if proof == nil || proof.Kind != "not-dispatched" {
+		t.Errorf("queued creation settled with %+v", proof)
+	}
+
+	close(finish)
+	testcheck.ErrorIs(t, <-first, runner.ErrNotDispatched, "creation in progress")
+	testcheck.Equal(t, e.runner.calls.Load(), 1, "requests that reached the runner")
+}
+
+func (e *settlementEnvironment) awaitAttempt(t *testing.T, source frame.UnitRef, state framehost.AttemptState) framehost.AttemptRecord {
+	t.Helper()
+	wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		records, err := e.store.Attempts(t.Context())
+		testcheck.NoError(t, err)
+		for _, record := range records {
+			if record.Attempt.Source == source && record.State() == state {
+				return record
+			}
+		}
+		testcheck.Await(t, wait, tick.C, string(state)+" attempt of "+string(source.InstallationID))
+	}
 }
 
 type exitCapacityRunner struct {
@@ -400,7 +448,7 @@ func (r *exitCapacityRunner) Fence(_ context.Context, epoch uint64) error {
 	return nil
 }
 
-func (r *exitCapacityRunner) Launch(_ context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
+func (r *exitCapacityRunner) Launch(_ context.Context, request runner.LaunchRequest) (runner.Observation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.launches++
@@ -408,7 +456,7 @@ func (r *exitCapacityRunner) Launch(_ context.Context, request runner.LaunchRequ
 	r.observation.Epoch = request.Epoch
 	r.observation.RunnerID = request.RunnerID
 	r.observation.State = runner.Running
-	return runner.LaunchResult{Observation: r.observation}, nil
+	return r.observation, nil
 }
 
 type emptyProcessStream struct{ bytes.Buffer }

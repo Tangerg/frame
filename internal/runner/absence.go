@@ -27,8 +27,11 @@ type AbsenceProof struct {
 	FenceEpoch uint64 `json:"fenceEpoch"`
 }
 
-func (p AbsenceProof) valid() bool {
-	return p.AttemptRef.Validate() == nil && p.FenceEpoch > p.Epoch
+func (p AbsenceProof) validate() error {
+	if p.AttemptRef.Validate() != nil || p.FenceEpoch <= p.Epoch {
+		return frame.ErrInvalid
+	}
+	return nil
 }
 
 // ProveAbsent reads the original journal and its durable creation fence under

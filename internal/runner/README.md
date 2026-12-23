@@ -38,9 +38,10 @@ validated and encoded, including its byte limit, before dialing. The client and
 runner come from the same release; the protocol carries no version.
 
 Requests are `{operation, params}`; the operation alone selects the parameter
-type and unknown, missing or null fields are refused. Each response is the one
-result variant of its operation (acknowledgement, identity, observation or
-absence proof), and only an observation may accompany a failure.
+type and unknown, missing or null fields are refused. A reply is `{result,
+error}`: the result has the one type that its operation declares, and an
+observation may stand beside a failure. The client and the Server read the same
+declaration of each operation.
 
 | Operation | Purpose |
 | --- | --- |
@@ -76,11 +77,11 @@ the runner waits for concurrent forks to release inherited write handles before
 executing the verified copy. The private filesystem must support flock locks.
 
 The attempt record is synced to disk before the first creation effect, and one
-attempt never creates twice. `Launch` returns a `LaunchResult`:
+attempt never creates twice. `Launch` returns the runner's `Observation`:
 
-- Its observation is the runner's known state. `NotDispatched(request)` is the
-  narrower local fact that this invocation never wrote its request; once a write
-  starts, a missing reply stays unknown. Drivers never retry creation.
+- An error that is `ErrNotDispatched` proves the narrower local fact that this
+  invocation never wrote its request. Once a write starts, a missing reply stays
+  unknown. Drivers never retry creation.
 - `NotCreated` is a durable terminal result for capacity refusal, cancellation
   before creation and other pre-start failures. The identity stays refused.
 - `Exited` requires the child's actual Wait and exit code.

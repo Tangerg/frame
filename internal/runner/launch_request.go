@@ -22,40 +22,6 @@ type LaunchRequest struct {
 	CredentialRevision string            `json:"credentialRevision,omitempty"`
 }
 
-// LaunchResult distinguishes this invocation's undispatched request from an
-// original runner's durable observation. An undispatched retry says nothing
-// about whether an earlier invocation of the same request was accepted.
-type LaunchResult struct {
-	Observation
-	undispatchedRequest *framevalue.Digest
-}
-
-func (result LaunchResult) NotDispatched(request LaunchRequest) bool {
-	if result.Observation != (Observation{}) || result.undispatchedRequest == nil {
-		return false
-	}
-	digest, err := request.digest()
-	return err == nil && digest == *result.undispatchedRequest
-}
-
-// notDispatched is this invocation's own proof that request never left it.
-func (request LaunchRequest) notDispatched() LaunchResult {
-	digest, err := request.digest()
-	if err != nil {
-		return LaunchResult{}
-	}
-	return LaunchResult{undispatchedRequest: &digest}
-}
-
-// digest binds a nondispatch result to all arguments, including the environment.
-func (request LaunchRequest) digest() (framevalue.Digest, error) {
-	data, err := json.Marshal(request)
-	if err != nil {
-		return framevalue.Digest{}, err
-	}
-	return framevalue.Hash(data), nil
-}
-
 func (request LaunchRequest) Validate() error {
 	if request.AttemptRef.Validate() != nil || !filepath.IsAbs(request.Command) || !validProgramText(request.Command) || request.ExecutableDigest.Validate() != nil || request.Configuration.Validate() != nil {
 		return fmt.Errorf("%w: runner requires exact launch identity", frame.ErrInvalid)
@@ -96,5 +62,9 @@ func validProgramText(text string) bool {
 // original injected environment is checked directly on replay.
 func (request LaunchRequest) durableIdentity() (framevalue.Digest, error) {
 	request.Env = nil
-	return request.digest()
+	data, err := json.Marshal(request)
+	if err != nil {
+		return framevalue.Digest{}, err
+	}
+	return framevalue.Hash(data), nil
 }

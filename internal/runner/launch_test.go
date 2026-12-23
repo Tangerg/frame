@@ -71,23 +71,15 @@ func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 func TestControlRequestPreservesProgramTextOrRejectsBeforeWriting(t *testing.T) {
 	for _, input := range []struct{ name, text string }{{"invalid-utf8", "\xff"}, {"replacement-rune", "replacement \ufffd"}, {"non-BMP", "unicode \U0001d11e"}} {
 		t.Run(input.name, func(t *testing.T) {
-			request := launchControlRequest{LaunchRequest{
-				AttemptRef: AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"},
-				Command:    "/approved/program", Args: []string{input.text}, Env: []string{},
-				ExecutableDigest: value.Hash(nil), Configuration: value.Hash(nil),
-			}}
-			var output bytes.Buffer
-			err := writeRequest(&output, request)
+			request := controlLaunchFixture(t, input.text)
+			wire, err := launchMethod.encode(request)
 			if input.name == "invalid-utf8" {
-				if err == nil || output.Len() != 0 {
-					t.Fatalf("invalid program text was rewritten and sent: %q, %v", output.String(), err)
-				}
+				testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid program text")
 				return
 			}
 			testcheck.NoError(t, err)
-			decoded, err := readRequest(bufio.NewReader(&output))
-			actual, ok := decoded.(launchControlRequest)
-			if err != nil || !ok || len(actual.Args) != 1 || actual.Args[0] != input.text {
+			actual, err := decodeControl[controlRequest[LaunchRequest]](wire)
+			if err != nil || !slices.Equal(actual.Params.Args, request.Args) {
 				t.Fatalf("valid program text changed on the wire: %+v, %v", actual, err)
 			}
 		})
@@ -152,7 +144,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 	result, err := server.Launch(call, request)
 	close(finished)
 	testcheck.NoError(t, <-observed)
-	if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || result.State != NotCreated || result.PID != 0 || result.ProofID == "" || result.NotDispatched(request) {
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, cause) || result.State != NotCreated || result.PID != 0 || result.ProofID == "" {
 		t.Fatalf("cancelled preparation did not settle the original reservation: %+v %v", result, err)
 	}
 	entries, err := os.ReadDir(config.Directory)
@@ -165,7 +157,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 	if observed, err := server.Inspect(ctx, request.AttemptRef); err != nil || observed.State != NotCreated || observed.ProofID != result.ProofID {
 		t.Fatalf("original non-creation evidence changed: %+v %v", observed, err)
 	}
-	if replay, err := server.Launch(ctx, request); err != nil || replay.State != NotCreated || replay.ProofID != result.ProofID || replay.NotDispatched(request) {
+	if replay, err := server.Launch(ctx, request); err != nil || replay.State != NotCreated || replay.ProofID != result.ProofID {
 		t.Fatalf("cancelled attempt was recreated: %+v %v", replay, err)
 	}
 	testcheck.NoError(t, server.Close())
@@ -197,20 +189,9 @@ func capacityFixture(t *testing.T) (*Server, LaunchRequest, AttemptRef) {
 
 func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testing.T) {
 	server, request, first := capacityFixture(t)
-	host, endpoint := net.Pipe()
-	t.Cleanup(func() { _ = host.Close() })
-	done := make(chan struct{})
-	go func() { defer close(done); defer endpoint.Close(); server.handle(t.Context(), endpoint, func() {}) }()
-	data, err := encodeRequest(launchControlRequest{request})
-	testcheck.NoError(t, err)
-	response, dispatch, err := exchangeControl(t.Context(), host, methodLaunch, data)
-	if !errors.Is(err, frame.ErrCapacity) || dispatch != controlDispatchUnknown {
-		t.Fatalf("wire refusal: %+v %v", response, err)
-	}
-	<-done
-	original, ok := response.(Observation)
-	if !ok || original.State != NotCreated || original.AttemptRef != request.AttemptRef || original.ProofID == "" {
-		t.Fatalf("missing original non-creation proof: %+v", response)
+	original, err := decodeReply[Observation]([]byte(handled(t, server, encoded(t, launchMethod, request))))
+	if !errors.Is(err, frame.ErrCapacity) || original.State != NotCreated || original.AttemptRef != request.AttemptRef || original.ProofID == "" {
+		t.Fatalf("missing original non-creation proof: %+v %v", original, err)
 	}
 	if occupied := server.journal.Attempts["occupied"]; len(server.journal.Attempts) != 1 || occupied.Observation.State != Exited || occupied.uncommitted {
 		t.Fatal("refusal consumed active capacity")
@@ -220,7 +201,7 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	receipt, err := occupied.ExitReceipt()
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, server.AcknowledgeExit(t.Context(), receipt))
-	if result, err := server.Launch(t.Context(), request); err != nil || result.State != NotCreated || result.ProofID != original.ProofID || result.NotDispatched(request) {
+	if result, err := server.Launch(t.Context(), request); err != nil || result.State != NotCreated || result.ProofID != original.ProofID {
 		t.Fatalf("refusal identity was recreated: %+v %v", result, err)
 	}
 	_, err = os.Stat(filepath.Join(request.Directory, "created"))
@@ -243,7 +224,7 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 	testcheck.NoError(t, os.Symlink("unavailable-receipt-parent", filepath.Join(server.config.Directory, receiptDirectory)))
 	defer os.Remove(filepath.Join(server.config.Directory, receiptDirectory))
 	result, err := server.Launch(t.Context(), request)
-	if !errors.Is(err, ErrUnknown) || !errors.Is(err, frame.ErrCapacity) || result.State != Unknown || result.ProofID != "" || result.NotDispatched(request) {
+	if !errors.Is(err, ErrUnknown) || !errors.Is(err, frame.ErrCapacity) || result.State != Unknown || result.ProofID != "" {
 		t.Fatalf("undurable refusal became release evidence: %+v %v", result, err)
 	}
 	original := server.journal.Attempts[request.AttemptID].Observation
@@ -264,50 +245,24 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 	}
 }
 
-func TestLaunchNonDispatchEvidenceBindsOnlyTheOriginalInvocation(t *testing.T) {
-	server, request, _ := capacityFixture(t)
+func TestOnlyAnUnwrittenRequestIsNotDispatched(t *testing.T) {
+	_, request, _ := capacityFixture(t)
+	client, err := NewClient(filepath.Join(listenerDirectory(t), "missing-socket"))
+	testcheck.NoError(t, err)
+	_, err = client.Launch(t.Context(), request)
+	testcheck.ErrorIs(t, err, ErrNotDispatched, "failed connection")
 	cause := errors.New("original caller cancelled")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(cause)
-	client, err := NewClient(filepath.Join(server.config.Directory, "missing-socket"))
-	testcheck.NoError(t, err)
-	for _, authority := range []interface {
-		Launch(context.Context, LaunchRequest) (LaunchResult, error)
-	}{server, client} {
-		result, err := authority.Launch(ctx, request)
-		if !result.NotDispatched(request) || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
-			t.Fatalf("original preflight: %+v %v", result, err)
-		}
-		changed := request
-		changed.Env = []string{"TOKEN=different"}
-		if result.NotDispatched(changed) || (LaunchResult{}).NotDispatched(request) {
-			t.Fatal("nondispatch proof accepted a different or unknown request")
-		}
-		result.Observation = Observation{AttemptID: request.AttemptID}
-		if result.NotDispatched(request) {
-			t.Fatal("contradictory observation retained nondispatch authority")
-		}
+	if _, err := client.Launch(ctx, request); !errors.Is(err, ErrNotDispatched) || !errors.Is(err, context.Canceled) || !errors.Is(err, cause) {
+		t.Fatalf("cancelled launch: %v", err)
 	}
-	oversized := request
-	oversized.Args = []string{strings.Repeat("x", maxControlBytes)}
-	if result, err := client.Launch(t.Context(), oversized); !result.NotDispatched(oversized) || !errors.Is(err, frame.ErrCapacity) {
-		t.Fatalf("encoding refusal lost exact nondispatch evidence: %+v %v", result, err)
-	}
-	if result, err := client.Launch(t.Context(), request); !result.NotDispatched(request) || err == nil {
-		t.Fatalf("failed connection lost exact nondispatch evidence: %+v %v", result, err)
-	}
-}
-
-func TestControlWriteWithoutReplyCannotProveNonDispatch(t *testing.T) {
-	_, request, _ := capacityFixture(t)
 	host, endpoint := net.Pipe()
 	defer host.Close()
 	go func() { defer endpoint.Close(); data := make([]byte, 1); _, _ = endpoint.Read(data) }()
-	data, err := encodeRequest(launchControlRequest{request})
-	testcheck.NoError(t, err)
-	response, dispatch, err := exchangeControl(t.Context(), host, methodLaunch, data)
-	if err == nil || dispatch != controlDispatchUnknown || response != nil {
-		t.Fatalf("partial write became nondispatch: %+v dispatch=%d error=%v", response, dispatch, err)
+	_, err = newControlConnection(host).exchange(t.Context(), encoded(t, launchMethod, request))
+	if err == nil || errors.Is(err, ErrNotDispatched) {
+		t.Fatalf("partial write became nondispatch: %v", err)
 	}
 }
 
@@ -553,8 +508,7 @@ func (c cancellationControlConnection) Read(data []byte) (int, error) {
 }
 
 func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
-	encoded, err := encodeRequest(identityRequest{})
-	testcheck.NoError(t, err)
+	request := encoded(t, identityMethod, noParameters{})
 	for _, category := range []error{context.Canceled, context.DeadlineExceeded} {
 		for _, stage := range []string{"before-write", "write", "read"} {
 			t.Run(category.Error()+"/"+stage, func(t *testing.T) {
@@ -594,14 +548,14 @@ func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
 							peerRead <- err
 						}()
 					}
-					_, dispatch, err := exchangeControl(ctx, connection, methodIdentity, encoded)
+					_, err := newControlConnection(connection).exchange(ctx, request)
 					if !errors.Is(err, category) || !errors.Is(err, cause) {
 						t.Fatalf("control exchange lost cancellation category or cause: %v", err)
 					}
 					if stage == "before-write" {
-						testcheck.Equal(t, dispatch, controlNotDispatched, "pre-write cancellation reported dispatch")
-					} else if dispatch != controlDispatchUnknown || !errors.Is(err, io.ErrClosedPipe) {
-						t.Fatalf("I/O cancellation lost uncertain dispatch or original I/O error: %v, %v", dispatch, err)
+						testcheck.ErrorIs(t, err, ErrNotDispatched, "pre-write cancellation")
+					} else if errors.Is(err, ErrNotDispatched) || !errors.Is(err, io.ErrClosedPipe) {
+						t.Fatalf("I/O cancellation lost uncertain dispatch or original I/O error: %v", err)
 					}
 					if peerRead != nil {
 						testcheck.ErrorIs(t, <-peerRead, nil, "read cancellation happened before request delivery")

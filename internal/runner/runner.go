@@ -107,6 +107,13 @@ type Identity struct {
 	Fenced bool   `json:"fenced"`
 }
 
+func (i Identity) validate() error {
+	if !frame.ValidName(i.ID) || i.Epoch == 0 && !i.Fenced {
+		return frame.ErrInvalid
+	}
+	return nil
+}
+
 func (s *Server) Identity(_ context.Context) (Identity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -292,24 +299,24 @@ func (s *Server) requireNewEpoch() {
 	}
 }
 
-func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchResult, err error) {
+func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ Observation, err error) {
 	if err := request.Validate(); err != nil {
-		return request.notDispatched(), err
+		return Observation{}, err
 	}
 	if err := frame.ContextError(ctx); err != nil {
-		return request.notDispatched(), err
+		return Observation{}, err
 	}
 	digest, err := request.durableIdentity()
 	if err != nil {
-		return request.notDispatched(), err
+		return Observation{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if previous, found, err := s.replayLaunch(request, digest); err != nil || found {
-		return LaunchResult{Observation: previous}, err
+		return previous, err
 	}
 	if err := s.admitLaunchLocked(ctx, request); err != nil {
-		return request.notDispatched(), err
+		return Observation{}, err
 	}
 	observation := Observation{AttemptRef: request.AttemptRef, State: Starting}
 	full := len(s.journal.Attempts) >= s.config.MaxAttempts
@@ -355,9 +362,9 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 	}
 	go s.wait(request.AttemptID, live, path)
 	if launchErr != nil {
-		return LaunchResult{Observation: observation}, errors.Join(ErrUnknown, launchErr)
+		return observation, errors.Join(ErrUnknown, launchErr)
 	}
-	return LaunchResult{Observation: observation}, nil
+	return observation, nil
 }
 
 // admitLaunchLocked refuses a request this runner may not dispatch: another
@@ -547,13 +554,13 @@ func (s *Server) wait(id string, live *process, path string) {
 	s.mu.Unlock()
 }
 
-func (s *Server) failedStart(id, reason string, cause error) (LaunchResult, error) {
+func (s *Server) failedStart(id, reason string, cause error) (Observation, error) {
 	item := s.journal.Attempts[id]
 	item.Observation.State = NotCreated
 	item.Observation.ProofID = rand.Text()
 	item.Observation.Reason = reason
 	observed, err := s.publishTerminal(item.Observation)
-	return LaunchResult{Observation: observed}, errors.Join(cause, err)
+	return observed, errors.Join(cause, err)
 }
 
 func (s *Server) publishTerminal(observation Observation) (Observation, error) {

@@ -49,12 +49,11 @@ dependency closure.
   keeps the execution live and its close settles the attempt with the
   non-dispatch proof.
 - Creations run one at a time because the runner serializes them. A creation
-  cancelled while queued keeps its non-dispatch proof; once dispatched, the
-  driver joins `Launch` instead of cancelling it. A `Runner` given a done context
-  must not dispatch.
-- A `LaunchResult` can prove its own request was never written, and capacity
-  refusal is recorded as `NotCreated`. Both settle protection without inventing
-  an exit from NotFound or a timeout.
+  withdrawn while queued is never dispatched; once dispatched, the driver joins
+  `Launch` instead of cancelling it.
+- A failed `Launch` can prove that its own request was never written, and
+  capacity refusal is recorded as `NotCreated`. Both settle protection without
+  inventing an exit from NotFound or a timeout.
 - The persisted proof carries the runner's immutable `ExitReceipt` with bounded
   names; diagnostics stay on the observation. The driver stores the proof,
   acknowledges its receipt to the runner and then settles the attempt.

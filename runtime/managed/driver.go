@@ -76,7 +76,7 @@ type execution struct {
 	attempt    framehost.Attempt
 	protection *framehost.AttemptProtection
 	resource   frame.ResourceHandle
-	// dispatched holds unless the request provably never left this driver.
+	// dispatched holds once the request may have left this driver.
 	dispatched bool
 	session    transport.Connection
 	channel    io.ReadWriteCloser
@@ -223,32 +223,32 @@ func (d *Driver) currentRunner(ctx context.Context, epoch uint64) (string, error
 }
 
 func (e *execution) start(ctx context.Context, request runner.LaunchRequest) (io.ReadWriteCloser, error) {
-	result, err := e.driver.launch(ctx, request)
-	e.dispatched = !result.NotDispatched(request)
+	created, err := e.launch(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	if result.AttemptRef != request.AttemptRef || result.State != runner.Running {
+	if created.AttemptRef != request.AttemptRef || created.State != runner.Running {
 		return nil, runner.ErrUnknown
 	}
 	return e.driver.config.Supervisor.control.Attach(ctx, request.AttemptRef)
 }
 
-// launch dispatches a durably admitted creation. Cancellation before dispatch
-// keeps the runner's exact non-dispatch proof. Once dispatched, the original
-// request is joined: cancellation could otherwise discard its acknowledgement
-// and turn an ordinary close into an unknown creation.
-func (d *Driver) launch(ctx context.Context, request runner.LaunchRequest) (runner.LaunchResult, error) {
+// launch dispatches a durably admitted creation unless its caller stopped
+// waiting first. Once dispatched, the original request is joined: cancellation
+// could otherwise discard its acknowledgement and turn an ordinary close into
+// an unknown creation.
+func (e *execution) launch(ctx context.Context, request runner.LaunchRequest) (runner.Observation, error) {
 	select {
-	case d.creating <- struct{}{}:
-		defer func() { <-d.creating }()
+	case e.driver.creating <- struct{}{}:
+		defer func() { <-e.driver.creating }()
 	case <-ctx.Done():
-		return d.config.Supervisor.control.Launch(ctx, request)
 	}
-	if ctx.Err() != nil {
-		return d.config.Supervisor.control.Launch(ctx, request)
+	if err := frame.ContextError(ctx); err != nil {
+		return runner.Observation{}, err
 	}
-	return d.config.Supervisor.control.Launch(context.WithoutCancel(ctx), request)
+	created, err := e.driver.config.Supervisor.control.Launch(context.WithoutCancel(ctx), request)
+	e.dispatched = !errors.Is(err, runner.ErrNotDispatched)
+	return created, err
 }
 
 func (e *execution) close(ctx context.Context) (frame.ReleaseState, error) {

@@ -13,9 +13,9 @@ import (
 type runnerControl interface {
 	Identity(context.Context) (runner.Identity, error)
 	Fence(context.Context, uint64) error
-	// Launch given a done context must not dispatch: it returns the request's
-	// non-dispatch proof. The Driver relies on this while creation is queued.
-	Launch(context.Context, runner.LaunchRequest) (runner.LaunchResult, error)
+	// Launch fails with runner.ErrNotDispatched only while its request provably
+	// never left this process.
+	Launch(context.Context, runner.LaunchRequest) (runner.Observation, error)
 	// Attach returns a stream whose Close is idempotent and safe to call
 	// concurrently: cancellation and session shutdown both close it.
 	Attach(context.Context, runner.AttemptRef) (io.ReadWriteCloser, error)

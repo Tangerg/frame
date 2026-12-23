@@ -488,9 +488,7 @@ func TestServerCloseJoinsItsAcceptedConnections(t *testing.T) {
 	server.mu.Lock()
 	served := server.listener.served
 	server.mu.Unlock()
-	select {
-	case <-served:
-	default:
+	if !served.Completed() {
 		t.Fatal("directory authority was released before Serve joined")
 	}
 }

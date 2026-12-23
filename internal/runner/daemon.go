@@ -24,18 +24,15 @@ type DaemonConfig struct {
 // Daemon joins one original startup. The process remains the authority after
 // this client or its Host exits; a later Host connects to its original journal.
 type Daemon struct {
-	client        *Client
-	config        DaemonConfig
-	ready         chan struct{}
-	err           error
-	mu            sync.Mutex
-	closing       bool
-	command       *exec.Cmd
-	exited        chan struct{}
-	exitErr       error
-	closeRequests chan chan error
-	closeDone     chan struct{}
-	closeErr      error
+	client *Client
+	config DaemonConfig
+
+	mu      sync.Mutex
+	closing bool
+	// startup is nil until the first control request. Its result is the process
+	// that this Daemon created, ready or not, and nil when another runner already
+	// serves the directory.
+	startup *frame.Completion[*daemonProcess]
 }
 
 // The runner executable's command line belongs to this package: Daemon starts
@@ -59,7 +56,7 @@ func NewDaemon(config DaemonConfig) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	daemon := &Daemon{client: client, config: config, closeRequests: make(chan chan error), closeDone: make(chan struct{})}
+	daemon := &Daemon{client: client, config: config}
 	client.ready = daemon.ensureStarted
 	return daemon, nil
 }
@@ -73,144 +70,126 @@ func (d *Daemon) ensureStarted(ctx context.Context) error {
 		d.mu.Unlock()
 		return frame.ErrClosed
 	}
-	if d.ready == nil {
-		d.ready = make(chan struct{})
+	if d.startup == nil {
+		d.startup = frame.NewCompletion[*daemonProcess]()
 		go func() {
 			owner, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.config.StartTimeout)
 			defer cancel()
-			d.err = d.start(owner)
-			close(d.ready)
+			d.startup.Complete(d.start(owner))
 		}()
 	}
+	startup := d.startup
 	d.mu.Unlock()
-	if _, err := frame.AwaitCompletion(ctx, d.ready); err != nil {
-		return err
-	}
-	return d.err
+	_, err := startup.Wait(ctx)
+	return err
 }
 
-func (d *Daemon) start(ctx context.Context) error {
+func (d *Daemon) start(ctx context.Context) (*daemonProcess, error) {
 	// Probing the endpoint must not wait for the startup that runs this probe.
 	direct := Client{socket: d.client.socket}
-	_, err := direct.Identity(ctx)
-	if err == nil {
-		return nil
+	if _, err := direct.Identity(ctx); !listenerMissing(err) {
+		return nil, err
 	}
-	// Only a missing listener authorizes starting an authority. A malformed
-	// response, denied socket or unknown transport failure is not absence.
-	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
-		return err
+	process, err := startDaemonProcess(exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.client.socket))
+	if err != nil {
+		return nil, err
 	}
-	command := exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.client.socket)
-	if err := detachDaemon(command); err != nil {
-		return err
-	}
-	if err := command.Start(); err != nil {
-		return err
-	}
-	d.command = command
-	d.exited = make(chan struct{})
-	go func() { d.exitErr = command.Wait(); close(d.exited) }()
 	ticker := time.NewTicker(readinessPollInterval)
 	defer ticker.Stop()
 	for {
-		_, err := direct.Identity(ctx)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) {
-			return err
+		if _, err := direct.Identity(ctx); !listenerMissing(err) {
+			return process, err
 		}
 		select {
 		case <-ctx.Done():
-			return frame.ContextError(ctx)
-		case <-d.exited:
-			return errors.Join(errors.New("runner: original daemon exited before readiness"), d.exitErr)
+			return process, frame.ContextError(ctx)
+		case <-process.exited.Done():
+			_, err := process.exited.Wait(ctx)
+			return process, errors.Join(errors.New("runner: original daemon exited before readiness"), err)
 		case <-ticker.C:
 		}
 	}
 }
 
+// Only a missing listener authorizes starting an authority. A malformed
+// response, denied socket or unknown transport failure is not absence.
+func listenerMissing(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
 // Close stops only the daemon this object actually created, after joining its
 // startup. A connected pre-existing authority is left with its original owner.
 // Consumers order this after all Host resources have actual release proof.
-// A later call advances the same shutdown if the daemon retained an unconfirmed
-// release; cancellation abandons only this caller's wait.
+// A daemon that could not confirm its own release waits to be stopped again, so
+// every call asks; cancellation abandons only this caller's wait.
 func (d *Daemon) Close(ctx context.Context) error {
-	result := make(chan error, 1)
 	d.mu.Lock()
-	first := !d.closing
-	if first {
-		d.closing = true
-		go func() {
-			if d.ready != nil {
-				d.closeErr = d.closeOriginal(result)
-			}
-			close(d.closeDone)
-		}()
-	}
+	d.closing = true
+	startup := d.startup
 	d.mu.Unlock()
-	if !first {
-		select {
-		case <-d.closeDone:
-			return d.closeErr
-		case d.closeRequests <- result:
-		case <-ctx.Done():
-			return d.awaitShutdown(ctx, nil)
-		}
-	}
-	return d.awaitShutdown(ctx, result)
-}
-
-func (d *Daemon) awaitShutdown(ctx context.Context, result <-chan error) error {
-	var observed error
-	select {
-	case <-d.closeDone:
-		return d.closeErr
-	case observed = <-result:
-	case <-ctx.Done():
-		select {
-		case observed = <-result:
-		default:
-			observed = frame.ContextError(ctx)
-		}
-	}
-	// An observed process exit settles the original shutdown even if this
-	// waiter also received a diagnostic from a stop request.
-	select {
-	case <-d.closeDone:
-		return d.closeErr
-	default:
-		return observed
-	}
-}
-
-func (d *Daemon) closeOriginal(result chan error) error {
-	<-d.ready
-	if d.command == nil {
+	if startup == nil {
 		return nil
 	}
-	stopIssued := false
-	for {
-		select {
-		case <-d.exited:
-			// Startup can end before the executable installs a signal handler. Only
-			// normalize our delivered stop after the original Wait proves that exit.
-			if stopIssued && interruptedExit(d.exitErr) {
-				return nil
+	if _, err := frame.AwaitCompletion(ctx, startup.Done()); err != nil {
+		// Nobody else would stop a process that this startup still creates.
+		go func() {
+			if process, _ := startup.Wait(context.Background()); process != nil {
+				_ = process.requestStop()
 			}
-			return d.exitErr
-		default:
-		}
-		err := d.command.Process.Signal(os.Interrupt)
-		if err == nil {
-			stopIssued = true
-		} else if !errors.Is(err, os.ErrProcessDone) {
-			result <- err
-		}
-		select {
-		case <-d.exited:
-		case result = <-d.closeRequests:
-		}
+		}()
+		return err
 	}
+	process, _ := startup.Wait(ctx)
+	if process == nil {
+		return nil
+	}
+	if err := process.requestStop(); err != nil {
+		return err
+	}
+	return process.waitStopped(ctx)
+}
+
+// daemonProcess is a runner that its Daemon created and may stop.
+type daemonProcess struct {
+	command *exec.Cmd
+	exited  *frame.Completion[struct{}]
+
+	mu sync.Mutex
+	// interrupted records that a stop request reached the process.
+	interrupted bool
+}
+
+func startDaemonProcess(command *exec.Cmd) (*daemonProcess, error) {
+	if err := detachDaemon(command); err != nil {
+		return nil, err
+	}
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+	process := &daemonProcess{command: command, exited: frame.NewCompletion[struct{}]()}
+	go func() { process.exited.Complete(struct{}{}, command.Wait()) }()
+	return process, nil
+}
+
+func (p *daemonProcess) requestStop() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	err := p.command.Process.Signal(os.Interrupt)
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	p.interrupted = p.interrupted || err == nil
+	return err
+}
+
+// A stop request can arrive before the executable installs its signal handler.
+// Only a request that this object delivered makes that exit an ordinary one.
+func (p *daemonProcess) waitStopped(ctx context.Context) error {
+	_, err := p.exited.Wait(ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.interrupted && interruptedExit(err) {
+		return nil
+	}
+	return err
 }

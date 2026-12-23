@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 const daemonRetirementFixture = "FRAME_DAEMON_RETIREMENT_FIXTURE"
@@ -34,31 +35,25 @@ func TestDaemonRetirementProcess(t *testing.T) {
 func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 	command := exec.Command(os.Args[0], "-test.run=^TestDaemonRetirementProcess$")
 	command.Env = append(os.Environ(), daemonRetirementFixture+"=1")
-	stdout, err := command.StdoutPipe()
+	reader, writer, err := os.Pipe()
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, command.Start())
+	t.Cleanup(func() { _ = reader.Close() })
+	command.Stdout = writer
 	directory, err := os.MkdirTemp("", "frame-close-")
-	if err != nil {
-		_ = command.Process.Kill()
-		_ = command.Wait()
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
 	original, err := NewDaemon(DaemonConfig{Executable: os.Args[0], Directory: directory, StartTimeout: time.Second})
-	if err != nil {
-		_ = command.Process.Kill()
-		_ = command.Wait()
-		t.Fatal(err)
-	}
-	original.command, original.exited = command, make(chan struct{})
-	original.ready = make(chan struct{})
-	close(original.ready)
-	go func() { original.exitErr = command.Wait(); close(original.exited) }()
-	t.Cleanup(func() { _ = command.Process.Kill(); <-original.exited })
+	testcheck.NoError(t, err)
+	process, err := startDaemonProcess(command)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, writer.Close())
+	t.Cleanup(func() { _ = command.Process.Kill(); <-process.exited.Done() })
+	original.startup = frame.NewCompletion[*daemonProcess]()
+	original.startup.Complete(process, nil)
 	lines := make(chan string, 2)
 	go func() {
 		defer close(lines)
-		scanner := bufio.NewScanner(stdout)
+		scanner := bufio.NewScanner(reader)
 		for scanner.Scan() {
 			lines <- scanner.Text()
 		}
@@ -80,10 +75,8 @@ func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 	if err := <-first; !errors.Is(err, cause) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("initial shutdown wait: %v", err)
 	}
-	select {
-	case <-original.closeDone:
+	if process.exited.Completed() {
 		t.Fatal("unconfirmed stop released the original owner")
-	default:
 	}
 	testcheck.ErrorIs(t, original.Close(wait), nil, "a later close could not advance the original shutdown")
 	for range 32 {

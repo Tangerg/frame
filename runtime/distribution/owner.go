@@ -156,10 +156,8 @@ func (s *storeAuthority) Close(ctx context.Context) error {
 		s.releaseIfDrainedLocked()
 	}
 	s.mu.Unlock()
-	if _, err := frame.AwaitCompletion(ctx, s.closeDone); err != nil {
-		return err
-	}
-	return s.closeErr
+	_, err := s.released.Wait(ctx)
+	return err
 }
 
 func (s *storeAuthority) releaseIfDrainedLocked() {
@@ -168,11 +166,11 @@ func (s *storeAuthority) releaseIfDrainedLocked() {
 	}
 	s.phase = storeReleasing
 	go func() {
-		s.closeErr = s.root.Close()
-		if s.closeErr == nil {
-			s.closeErr = s.lock.Close()
+		err := s.root.Close()
+		if err == nil {
+			err = s.lock.Close()
 		}
-		close(s.closeDone)
+		s.released.Complete(struct{}{}, err)
 	}()
 }
 

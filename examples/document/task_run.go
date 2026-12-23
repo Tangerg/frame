@@ -57,32 +57,16 @@ func encodeTaskResult(result TaskResult) ([]byte, error) {
 	return data, nil
 }
 
-type taskSettlement struct {
-	done   chan struct{}
-	record taskRecord
-	err    error
-}
-
-func (s *taskSettlement) committed() bool {
-	if s == nil {
-		return false
-	}
-	select {
-	case <-s.done:
-		return s.err == nil
-	default:
-		return false
-	}
-}
-
 // runPhase records who must settle a run's task when its execution exits.
 type runPhase uint8
 
 const (
 	// runClaimed has not started the task, so nothing awaits settlement.
 	runClaimed runPhase = iota
-	// runStarted owns the settlement of the task it started.
+	// runStarted owes the settlement of the task it started.
 	runStarted
+	// runSettled recorded the conclusion of that task.
+	runSettled
 	// runPublishing handed settlement to the publication it staged.
 	runPublishing
 )
@@ -94,11 +78,11 @@ type taskRun struct {
 	id            string
 	epoch         uint64
 	work          frame.Work
+	settlement    *frame.Retryable[taskRecord]
 	executionDone chan struct{}
 	mu            sync.Mutex
 	phase         runPhase
 	conclusion    *taskConclusion
-	settlement    *taskSettlement
 }
 
 func (a App) taskRun(id string) *taskRun {
@@ -118,6 +102,7 @@ func (a App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, frame
 		return nil, false, framehost.ScopeGrant{}, err
 	}
 	run := &taskRun{app: a, id: id, epoch: a.store.Epoch(), work: work, executionDone: make(chan struct{}), phase: runClaimed}
+	run.settlement = frame.NewRetryable(run.persist)
 	a.runs[id] = run
 	return run, true, a.scope, nil
 }
@@ -141,10 +126,10 @@ func (r *taskRun) enter(phase runPhase) {
 	r.mu.Unlock()
 }
 
-// exit keeps a started run registered until its own settlement commits.
+// exit keeps a run registered while it owes a settlement.
 func (r *taskRun) exit() {
 	r.mu.Lock()
-	released := r.phase != runStarted || r.settlement.committed()
+	released := r.phase != runStarted
 	close(r.executionDone)
 	r.mu.Unlock()
 	if released {
@@ -168,6 +153,17 @@ func (r *taskRun) release() {
 	}
 	r.app.mu.Unlock()
 	r.work.Finish()
+}
+
+// owesSettlement reports whether this run, and nobody else, settles its task. A
+// run that owes nothing is leaving, and a successor may already have replaced it.
+func (r *taskRun) owesSettlement() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.phase == runStarted
 }
 
 func (r *taskRun) observation() (TaskRunStatus, *taskConclusion) {
@@ -214,14 +210,15 @@ func (r *taskRun) resume(ctx context.Context) (Task, error) {
 	r.mu.Lock()
 	exited, conclusion := r.exited(), r.conclusion
 	r.mu.Unlock()
-	if !exited {
-		return Task{}, framehost.ErrInUse
-	}
-	if conclusion == nil {
+	switch {
+	case exited && conclusion != nil:
+		return r.settledTask(ctx, conclusion.cause)
+	case exited && r.owesSettlement():
 		task, err := r.app.Task(ctx, r.id)
 		return task, errors.Join(ErrTaskOutcomeUnknown, err)
+	default:
+		return Task{}, framehost.ErrInUse
 	}
-	return r.settledTask(ctx, conclusion.cause)
 }
 
 func (r *taskRun) settledTask(ctx context.Context, cause error) (Task, error) {
@@ -269,7 +266,7 @@ func (r *taskRun) settleAfterExit(ctx context.Context) error {
 		return err
 	}
 	r.mu.Lock()
-	pending := r.conclusion != nil && !r.settlement.committed()
+	pending := r.phase == runStarted && r.conclusion != nil
 	r.mu.Unlock()
 	if !pending {
 		return nil
@@ -278,41 +275,21 @@ func (r *taskRun) settleAfterExit(ctx context.Context) error {
 	return err
 }
 
+// settle joins the settlement of a known conclusion. Its transaction belongs to
+// every caller that joined it, so none of them can cancel it.
 func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
-	r.mu.Lock()
-	if settlement := r.settlement; settlement != nil {
-		r.mu.Unlock()
-		if _, err := frame.AwaitCompletion(ctx, settlement.done); err != nil {
-			return taskRecord{}, err
-		}
-		return settlement.record, settlement.err
-	}
 	if err := frame.ContextError(ctx); err != nil {
-		r.mu.Unlock()
 		return taskRecord{}, err
 	}
-	settlement := &taskSettlement{done: make(chan struct{})}
-	r.settlement = settlement
-	conclusion := r.conclusion
-	r.mu.Unlock()
-	record, err := r.persist(ctx, conclusion)
-	r.mu.Lock()
-	settlement.record, settlement.err = record, err
-	if err != nil {
-		r.settlement = nil
-	}
-	released := err == nil && r.exited()
-	close(settlement.done)
-	r.mu.Unlock()
-	if released {
-		r.release()
-	}
-	return record, err
+	return r.settlement.Attempt().Wait(ctx)
 }
 
-func (r *taskRun) persist(ctx context.Context, conclusion *taskConclusion) (taskRecord, error) {
+func (r *taskRun) persist() (taskRecord, error) {
+	r.mu.Lock()
+	conclusion := r.conclusion
+	r.mu.Unlock()
 	record := taskRecord{state: conclusion.state(), epoch: r.epoch, result: conclusion.result, failure: frame.Diagnostic(conclusion.cause)}
-	err := r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
+	err := r.app.owner.Update(context.Background(), func(ctx context.Context, tx sqlite.Executor) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,result=?,failure=? WHERE id=? AND state=? AND run_epoch=?`,
 			record.state, record.result, record.failure, r.id, Unsettled, record.epoch); err != nil {
 			return err
@@ -329,6 +306,13 @@ func (r *taskRun) persist(ctx context.Context, conclusion *taskConclusion) (task
 	})
 	if err != nil {
 		return taskRecord{}, err
+	}
+	r.mu.Lock()
+	r.phase = runSettled
+	released := r.exited()
+	r.mu.Unlock()
+	if released {
+		r.release()
 	}
 	return record, nil
 }

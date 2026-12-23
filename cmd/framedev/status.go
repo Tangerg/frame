@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -68,13 +67,12 @@ func (p *realmProcess) observation() realmView {
 	})
 	p.mu.Unlock()
 	slices.SortFunc(observed.Requests, func(a, b realmRequest) int { return cmp.Compare(a.ID, b.ID) })
-	select {
-	case <-p.waited:
-		observed.Wait = &childWaitView{ObservedAt: p.waitedAt, Error: frame.Diagnostic(errors.Join(p.waitError, p.destroyError))}
-		if p.process != nil {
-			observed.Wait.ExitCode = new(p.process.ExitCode())
+	if p.exited.Completed() {
+		exit, err := p.exited.Wait(context.Background())
+		observed.Wait = &childWaitView{ObservedAt: exit.observedAt, Error: frame.Diagnostic(err)}
+		if exit.process != nil {
+			observed.Wait.ExitCode = new(exit.process.ExitCode())
 		}
-	default:
 	}
 	return observed
 }

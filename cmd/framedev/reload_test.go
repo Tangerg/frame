@@ -58,6 +58,13 @@ func candidateFixture(t *testing.T) (string, string, candidate) {
 	return directory, npm, captured
 }
 
+// unreachableRealm answers every request with the failure that ended its output.
+func unreachableRealm(failure error) *realmProcess {
+	realm := newRealmProcess(candidate{}, browser.Credentials{}, nil, 0)
+	realm.output.Complete(struct{}{}, failure)
+	return realm
+}
+
 func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *testing.T) {
 	directory, npm, captured := candidateFixture(t)
 	host, err := framehost.New(t.Context(), framehost.Config{})
@@ -88,7 +95,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	release := sync.OnceFunc(func() { close(gate.release) })
 	t.Cleanup(release)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", "plugin.mjs"), []byte("export const units = [1];\n"), 0600))
-	originalRealm := &realmProcess{readError: errors.New("unexpected retirement dispatch")}
+	originalRealm := unreachableRealm(errors.New("unexpected retirement dispatch"))
 	d := &development{host: host, owner: t.Context(), realm: originalRealm,
 		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
 	observed := value.Hash([]byte("original source"))
@@ -116,7 +123,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if !errors.Is(err, framehost.ErrStaleBinding) || result.Phase != commitFailed || result.ID != waiting.ID || result.ObservedInputs != observed {
 		t.Fatalf("reload replaced its original expected record: view=%+v error=%v", result, err)
 	}
-	if d.realm != originalRealm || originalRealm.closing != nil {
+	if d.realm != originalRealm || originalRealm.closing.Started() {
 		t.Fatal("rejected commit attempted to retire the original Realm")
 	}
 	current, ok := host.Installation(installationID)
@@ -227,7 +234,8 @@ printf '%s\n' '{"id":2}'
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, realm.open(bootstrap{}))
 	released, original := realm.close(t.Context())
-	if !released || original == nil || !errors.Is(original, realm.readError) || witnessed.Load() != 1 {
+	_, transport := realm.output.Wait(t.Context())
+	if !released || transport == nil || !errors.Is(original, transport) || witnessed.Load() != 1 {
 		t.Fatalf("original close lost its transport failure or exit: released=%v, error=%v, exits=%d", released, original, witnessed.Load())
 	}
 	canceled, cancel := context.WithCancel(t.Context())
@@ -255,10 +263,8 @@ exit 7
 		t.Fatalf("live refusal settled the document: released=%v, error=%v", released, err)
 	}
 	testcheck.NoError(t, realm.input.Close())
-	<-realm.waited
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	released, err = realm.close(canceled)
+	<-realm.exited.Done()
+	released, err = realm.close(t.Context())
 	if exit, ok := errors.AsType[*exec.ExitError](err); !released || !ok || exit.ExitCode() != 7 {
 		t.Fatalf("original process exit did not settle the refused close: released=%v, error=%v", released, err)
 	}
@@ -284,7 +290,7 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 			}, io.Discard)
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, realm.open(bootstrap{}))
-			<-realm.waited
+			<-realm.exited.Done()
 			released, err := realm.close(t.Context())
 			exit, ok := errors.AsType[*exec.ExitError](err)
 			if !ok || exit.ExitCode() != 7 || released != tc.released || witnessed.Load() != tc.released {
@@ -306,8 +312,10 @@ func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
 	firstReported := make(chan struct{})
 	nextReported := make(chan struct{})
 	queryFailure := errors.New("query reached the original Realm")
+	realm := unreachableRealm(queryFailure)
+	realm.prepared = true
 	d := &development{
-		host: host, realm: &realmProcess{prepared: true, readError: queryFailure},
+		host: host, realm: realm,
 		emit: func(e event) {
 			view := e.Operation
 			switch {

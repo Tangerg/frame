@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,10 +67,21 @@ type pendingRequest struct {
 	method realmMethod
 	result chan realmResult
 }
-type realmClose struct {
-	done     chan struct{}
-	released bool
-	err      error
+
+// realmExit is what the end of the original process established. Its error
+// joins the process's own failure with that of recording its document's end.
+type realmExit struct {
+	process    *os.ProcessState
+	observedAt time.Time
+	location   realmLocation
+	// confirmed holds once the process ended, and with it any document inside.
+	confirmed bool
+}
+
+// realmClosed is a finished close. The diagnostic does not undo the release.
+type realmClosed struct {
+	released   bool
+	diagnostic error
 }
 
 type realmRefusal struct{ message string }
@@ -78,36 +90,37 @@ func (e *realmRefusal) Error() string { return e.message }
 
 // The coordinator can host the document itself or control it in another process.
 type realmProcess struct {
-	credentials  browser.Credentials
-	candidate    candidate
-	pid          int
-	input        io.WriteCloser
-	mu           sync.Mutex
-	sequence     uint32
-	pending      map[uint32]pendingRequest
-	readError    error
-	closing      *realmClose
-	prepared     bool
-	located      chan struct{}
-	location     realmLocation
-	waited       chan struct{}
-	waitError    error
-	destroyError error
-	process      *os.ProcessState
-	waitedAt     time.Time
-	readDone     chan struct{}
+	credentials browser.Credentials
+	candidate   candidate
+	pid         int
+	input       io.WriteCloser
+	exited      *frame.Completion[realmExit]
+	// closing fails only while a live Runtime refuses to close its Realm.
+	closing *frame.Retryable[realmClosed]
+
+	mu       sync.Mutex
+	sequence uint32
+	pending  map[uint32]pendingRequest
+	prepared bool
+	// output completes with the reason that no further reply can arrive.
+	output *frame.Completion[struct{}]
+}
+
+func newRealmProcess(candidate candidate, credentials browser.Credentials, input io.WriteCloser, pid int) *realmProcess {
+	p := &realmProcess{
+		credentials: credentials, candidate: candidate, input: input, pid: pid,
+		exited: frame.NewCompletion[realmExit](), output: frame.NewCompletion[struct{}](),
+		pending: make(map[uint32]pendingRequest),
+	}
+	p.closing = frame.NewRetryable(p.finishClose)
+	return p
 }
 
 func (p *realmProcess) matches(next candidate) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	select {
-	case <-p.waited:
-		return false
-	default:
-		return p.prepared && p.closing == nil && p.readError == nil &&
-			p.candidate.artifact.Release() == next.artifact.Release() && p.candidate.clientDigest == next.clientDigest
-	}
+	return p.prepared && !p.exited.Completed() && !p.closing.Started() && !p.output.Completed() &&
+		p.candidate.artifact.Release() == next.artifact.Release() && p.candidate.clientDigest == next.clientDigest
 }
 
 func startRealm(node, script string, candidate candidate, credentials browser.Credentials, destroyed func(context.Context) error, diagnostics io.Writer) (*realmProcess, error) {
@@ -130,21 +143,22 @@ func startRealm(node, script string, candidate candidate, credentials browser.Cr
 		return nil, err
 	}
 	_ = writer.Close()
-	p := &realmProcess{
-		credentials: credentials, candidate: candidate, input: input, pid: command.Process.Pid,
-		pending: make(map[uint32]pendingRequest), located: make(chan struct{}), waited: make(chan struct{}), readDone: make(chan struct{}),
-	}
+	p := newRealmProcess(candidate, credentials, input, command.Process.Pid)
+	located := frame.NewCompletion[realmLocation]()
+	go p.read(reader, located)
 	go func() {
-		p.waitError = command.Wait()
-		p.process = command.ProcessState
-		<-p.located
-		if p.process != nil && p.location.DocumentInProcess {
-			p.destroyError = destroyed(context.Background())
+		waitErr := command.Wait()
+		// A process that never located its document may leave an external one open.
+		location, _ := located.Wait(context.Background())
+		var destroyErr error
+		if command.ProcessState != nil && location.DocumentInProcess {
+			destroyErr = destroyed(context.Background())
 		}
-		p.waitedAt = time.Now().UTC()
-		close(p.waited)
+		p.exited.Complete(realmExit{
+			process: command.ProcessState, observedAt: time.Now().UTC(), location: location,
+			confirmed: command.ProcessState != nil && destroyErr == nil,
+		}, errors.Join(waitErr, destroyErr))
 	}()
-	go p.read(reader)
 	return p, nil
 }
 
@@ -159,15 +173,15 @@ func (p *realmProcess) release() frame.ReleaseRef {
 	return frame.ReleaseRef{InstallationID: installationID, Release: p.candidate.artifact.Release()}
 }
 
-func (p *realmProcess) read(output *os.File) {
-	defer close(p.readDone)
+func (p *realmProcess) read(output *os.File, located *frame.Completion[realmLocation]) {
 	defer output.Close()
 	reader := bufio.NewReader(output)
+	var location realmLocation
 	data, err := boundedio.ReadLine(reader, maximumRealmReplyBytes)
 	if err == nil {
-		err = value.DecodeValue(data, &p.location, "development document location")
+		err = value.DecodeValue(data, &location, "development document location")
 	}
-	close(p.located)
+	located.Complete(location, err)
 	for err == nil {
 		data, err = boundedio.ReadLine(reader, maximumRealmReplyBytes)
 		if err == nil {
@@ -176,7 +190,7 @@ func (p *realmProcess) read(output *os.File) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.readError = err
+	p.output.Complete(struct{}{}, err)
 	for id, pending := range p.pending {
 		pending.result <- realmResult{err: err}
 		delete(p.pending, id)
@@ -228,11 +242,12 @@ func (p *realmProcess) request(ctx context.Context, method realmMethod) (*value.
 func (p *realmProcess) send(method realmMethod) (<-chan realmResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if method != closeRealm && (p.closing != nil || method == queryRealm && !p.prepared) {
+	if method != closeRealm && (p.closing.Started() || method == queryRealm && !p.prepared) {
 		return nil, errors.New("development Realm is not callable")
 	}
-	if p.readError != nil {
-		return nil, p.readError
+	if p.output.Completed() {
+		_, err := p.output.Wait(context.Background())
+		return nil, err
 	}
 	if method != closeRealm && len(p.pending) != 0 {
 		return nil, errors.New("development query already in progress")
@@ -260,61 +275,39 @@ func writeRealmRequest(output io.Writer, request any) error {
 	return err
 }
 
-func (p *realmProcess) documentExited() bool {
-	select {
-	case <-p.waited:
-		return p.location.DocumentInProcess
-	default:
-		return false
-	}
-}
-
+// close joins the retirement of the original Realm. A later close asks again
+// after a Runtime refused to close.
 func (p *realmProcess) close(ctx context.Context) (bool, error) {
-	p.mu.Lock()
-	closing := p.closing
-	documentExited := p.documentExited()
-	if closing != nil {
-		select {
-		case <-closing.done:
-			// An actual document exit can settle a request the Runtime refused.
-			if _, refused := errors.AsType[*realmRefusal](closing.err); refused && (documentExited || p.readError == nil) {
-				closing = nil
-			}
-		default:
-		}
-	}
-	if closing == nil {
-		closing = &realmClose{done: make(chan struct{})}
-		p.closing = closing
-		if documentExited {
-			p.finishClose(closing, true)
-		} else {
-			go p.finishClose(closing, false)
-		}
-	}
-	p.mu.Unlock()
-	if _, err := frame.AwaitCompletion(ctx, closing.done); err != nil {
-		return false, err
-	}
-	return closing.released, closing.err
+	closed, err := p.closing.Attempt().Wait(ctx)
+	return closed.released, cmp.Or(err, closed.diagnostic)
 }
 
-func (p *realmProcess) finishClose(closing *realmClose, documentExited bool) {
-	defer close(closing.done)
+func (p *realmProcess) finishClose() (realmClosed, error) {
 	var requestErr, inputErr error
-	if !documentExited {
+	if !p.documentExited() {
 		_, requestErr = p.request(context.Background(), closeRealm)
 		if _, refused := errors.AsType[*realmRefusal](requestErr); refused {
-			closing.err = fmt.Errorf("original Realm cleanup: %w", requestErr)
-			return
+			return realmClosed{}, fmt.Errorf("original Realm cleanup: %w", requestErr)
 		}
 		inputErr = p.input.Close()
 		if errors.Is(inputErr, os.ErrClosed) {
 			inputErr = nil
 		}
-		<-p.waited
-		<-p.readDone
+		<-p.output.Done()
 	}
-	closing.released = p.process != nil && p.destroyError == nil && (requestErr == nil || p.location.DocumentInProcess)
-	closing.err = errors.Join(requestErr, inputErr, p.waitError, p.destroyError)
+	exit, exitErr := p.exited.Wait(context.Background())
+	return realmClosed{
+		released:   exit.confirmed && (requestErr == nil || exit.location.DocumentInProcess),
+		diagnostic: errors.Join(requestErr, inputErr, exitErr),
+	}, nil
+}
+
+// documentExited reports whether the document already ended with its process,
+// which settles the Realm without asking the Runtime.
+func (p *realmProcess) documentExited() bool {
+	if !p.exited.Completed() {
+		return false
+	}
+	exit, _ := p.exited.Wait(context.Background())
+	return exit.location.DocumentInProcess
 }

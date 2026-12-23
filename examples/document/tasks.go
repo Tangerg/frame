@@ -512,7 +512,7 @@ func (a App) convert(ctx context.Context, reference DocumentRef, use framehost.U
 // A business cancellation cannot stop an active callback or erase its known
 // result. Current runs supply their own exit evidence; epochs do not prove it.
 func (a App) Cancel(ctx context.Context, id string) error {
-	if run := a.taskRun(id); run != nil {
+	if run := a.taskRun(id); run.owesSettlement() {
 		return run.cancel(ctx)
 	}
 	return a.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {

@@ -18,8 +18,8 @@ type controlListener struct {
 	closed   bool
 	closeErr error
 	cancel   context.CancelFunc
-	served   chan struct{}
-	serveErr error
+	// served is nil until a serve loop owns this listener.
+	served *frame.Completion[struct{}]
 }
 
 func (l *controlListener) Accept() (net.Conn, error) { return l.endpoint.Accept() }
@@ -44,18 +44,7 @@ func (l *controlListener) close() error {
 }
 
 func (l *controlListener) released() bool {
-	if !l.closed {
-		return false
-	}
-	if l.served == nil {
-		return true
-	}
-	select {
-	case <-l.served:
-		return true
-	default:
-		return false
-	}
+	return l.closed && (l.served == nil || l.served.Completed())
 }
 
 func (s *Server) Listen(socket string) (net.Listener, error) {
@@ -72,7 +61,7 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 	socket = filepath.Join(directory, filepath.Base(socket))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.shutdown.Load() != nil {
+	if s.shutdown.Started() {
 		return nil, frame.ErrClosed
 	}
 	if s.listener != nil && !s.listener.released() {
@@ -100,7 +89,7 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.shutdown.Load() != nil || owned.closed {
+	if s.shutdown.Started() || owned.closed {
 		return nil, nil, frame.ErrClosed
 	}
 	if owned != s.listener || owned.served != nil {
@@ -115,6 +104,6 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 		}
 	}
 	ctx, owned.cancel = context.WithCancel(ctx)
-	owned.served = make(chan struct{})
+	owned.served = frame.NewCompletion[struct{}]()
 	return ctx, owned, nil
 }

@@ -123,7 +123,7 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.shutdown.Load() != nil {
+	if s.shutdown.Started() {
 		return ErrFenced
 	}
 	item, found, err := s.lookupAttempt(receipt.AttemptID)

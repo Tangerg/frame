@@ -107,20 +107,14 @@ func TestCloseJoinsAcceptedIOAndLeasesAfterItsOnlyWaiterCancels(t *testing.T) {
 	}
 	_, err = installation.lease.Read(t.Context(), "theme.css")
 	testcheck.ErrorIs(t, err, nil, "original admitted lease lost its content while closing")
-	select {
-	case <-store.closeDone:
-		t.Fatalf("close abandoned an original lease: %v", store.closeErr)
-	default:
+	if store.released.Completed() {
+		t.Fatal("close abandoned an original lease")
 	}
 	testcheck.NoError(t, installation.lease.Close())
-	select {
-	case <-store.closeDone:
-		if store.closeErr != nil {
-			t.Fatal(store.closeErr)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("original close required another waiter after lease exit")
-	}
+	wait, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	_, err = store.released.Wait(wait)
+	testcheck.ErrorIs(t, err, nil, "original close required another waiter after lease exit")
 	_, err = store.Inspect(t.Context(), installation.lease.Snapshot().Digest)
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed Store read content")
 	next, err := Open(ownerConfig(directory))
@@ -157,11 +151,10 @@ func TestRefusedRemovalReleasesDrainingStoreWithoutALease(t *testing.T) {
 	testcheck.ErrorIs(t, store.Close(ctx), context.Canceled, "close during retention check")
 	release()
 	testcheck.ErrorIs(t, <-removed, framehost.ErrInUse, "retained release removal")
-	select {
-	case <-store.closeDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("final operation left the directory locked")
-	}
+	wait, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+	_, err = store.released.Wait(wait)
+	testcheck.ErrorIs(t, err, nil, "final operation left the directory locked")
 	successor, err := Open(ownerConfig(directory))
 	testcheck.NoError(t, err)
 	closeStore(t, successor)

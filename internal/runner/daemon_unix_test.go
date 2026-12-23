@@ -40,12 +40,13 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 			for range 32 {
 				testcheck.ErrorIs(t, original.ensureStarted(cancelled), context.DeadlineExceeded, "cancelled observer lost the startup outcome")
 			}
-			if original.command == nil {
+			process, _ := original.startup.Wait(t.Context())
+			if process == nil {
 				t.Fatal("startup did not create the original process")
 			}
 			if external {
-				testcheck.NoError(t, original.command.Process.Signal(os.Interrupt))
-				<-original.exited
+				testcheck.NoError(t, process.command.Process.Signal(os.Interrupt))
+				<-process.exited.Done()
 			}
 			err = original.Close(t.Context())
 			if external {

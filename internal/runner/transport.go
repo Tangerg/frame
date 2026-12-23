@@ -55,8 +55,7 @@ func (s *Server) serve(ctx context.Context, listener *controlListener) (returned
 	defer func() {
 		_ = listener.Close()
 		workers.Wait()
-		listener.serveErr = returned
-		close(listener.served)
+		listener.served.Complete(struct{}{}, returned)
 	}()
 	for {
 		select {
@@ -179,7 +178,7 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 	if err := ref.Validate(); err != nil {
 		return nil, err
 	}
-	if s.shutdown.Load() != nil {
+	if s.shutdown.Started() {
 		return nil, frame.ErrClosed
 	}
 	item, err := s.originalAttempt(ref)

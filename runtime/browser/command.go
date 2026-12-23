@@ -19,39 +19,35 @@ type commands[T any] struct {
 }
 
 type commandRun[T any] struct {
+	*frame.Completion[T]
 	request value.Digest
-	done    chan struct{}
-	result  T
-	err     error
 }
 
 var errCommandInterrupted = fmt.Errorf("%w: command interrupted", framehost.ErrUnavailable)
 
-func (c *commands[T]) once(ctx context.Context, name string, request any, run func() (T, error)) (T, error) {
+func (c *commands[T]) once(ctx context.Context, name string, request any, run func() (T, error)) (result T, err error) {
 	digest, err := requestDigest(request)
 	if err != nil {
-		return *new(T), err
+		return result, err
 	}
 	current, repeated := c.claim(name, digest)
 	if repeated {
 		if current.request != digest {
-			return *new(T), frame.ErrConflict
+			return result, frame.ErrConflict
 		}
-		if _, err := frame.AwaitCompletion(ctx, current.done); err != nil {
-			return *new(T), err
-		}
-		return current.result, current.err
+		return current.Wait(ctx)
 	}
 	// A metadata decoder may panic or exit this goroutine, so only a run that
 	// returns replaces the interruption it started with.
+	err = errCommandInterrupted
 	defer func() {
-		if current.err != nil {
+		if err != nil {
 			c.release(name, current)
 		}
-		close(current.done)
+		current.Complete(result, err)
 	}()
-	current.result, current.err = run()
-	return current.result, current.err
+	result, err = run()
+	return result, err
 }
 
 func (c *commands[T]) claim(name string, request value.Digest) (run *commandRun[T], repeated bool) {
@@ -63,7 +59,7 @@ func (c *commands[T]) claim(name string, request value.Digest) (run *commandRun[
 	if c.runs == nil {
 		c.runs = make(map[string]*commandRun[T])
 	}
-	run = &commandRun[T]{request: request, done: make(chan struct{}), err: errCommandInterrupted}
+	run = &commandRun[T]{Completion: frame.NewCompletion[T](), request: request}
 	c.runs[name] = run
 	return run, false
 }
@@ -84,10 +80,11 @@ func (c *commands[T]) created(ctx context.Context, name string) (result T, found
 	if run == nil {
 		return result, false, nil
 	}
-	if _, err := frame.AwaitCompletion(ctx, run.done); err != nil {
+	if _, err := frame.AwaitCompletion(ctx, run.Done()); err != nil {
 		return result, false, err
 	}
-	return run.result, run.err == nil, nil
+	result, failure := run.Wait(ctx)
+	return result, failure == nil, nil
 }
 
 // forget frees the name once what its run created is gone.

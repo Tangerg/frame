@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"sync/atomic"
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
@@ -45,7 +46,9 @@ type useBorrow struct {
 	// initialized is closed once admission has published or refused the Use;
 	// retirement reads no admission-written field before then.
 	initialized chan struct{}
-	retirement  useRetirement
+	retirement  *frame.Retryable[struct{}]
+	// causes keeps the original close failures until this Use has retired.
+	causes atomic.Pointer[frame.CloseCauses]
 
 	// Host.mu guards the fields below. Retirement clears them only after the
 	// Use's Lifetime has released, so work inside the Use may read them.
@@ -336,11 +339,12 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 		lifetime:    lifetime,
 		owner:       config.Owner,
 		initialized: make(chan struct{}),
-		retirement:  newUseRetirement(lifetime),
 		host:        h,
 		members:     make([]*publication, len(plan.publicationIDs)),
 		index:       plan.index,
 	}
+	use.retirement = frame.NewRetryable(use.retire)
+	use.causes.Store(lifetime.ObserveCloseCauses())
 	published := false
 	defer func() {
 		close(use.initialized)
@@ -348,7 +352,7 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 			use.lifetime.BeginClose(err)
 		}
 	}()
-	context.AfterFunc(use.lifetime.Context(), use.retireAfterClose)
+	context.AfterFunc(use.lifetime.Context(), func() { use.retirement.Start() })
 	err = h.admission.Admit(ctx, func(admitted context.Context) error {
 		if err := h.admission.ValidateScope(config.Scope); err != nil {
 			return err
@@ -601,7 +605,7 @@ func (u *useBorrow) reserveOwner(owner frame.Lifetime, dependencies ...frame.Res
 		Name:   useResourcePrefix + u.id,
 		Cancel: func(cause error) { u.lifetime.BeginClose(cause) },
 		Close: func(ctx context.Context) (frame.ReleaseState, error) {
-			outcome, err := u.close(ctx, u.retirement.current())
+			outcome, err := u.join(ctx, u.retirement.Start(), u.causes.Load())
 			return outcome.ResourceState(err)
 		},
 	}, dependencies...)

@@ -28,13 +28,7 @@ const (
 type realmOpening struct {
 	verifier  framevalue.Digest
 	candidate framehost.RealmID
-	attempt   *realmOpenAttempt
-}
-
-type realmOpenAttempt struct {
-	done        chan struct{}
-	credentials Credentials
-	failure     error
+	attempt   *frame.Completion[Credentials]
 }
 
 // realmSession is a resident Realm. Once sealed, it starts no new work
@@ -91,23 +85,19 @@ func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string)
 	}
 	if attempt := opening.attempt; attempt != nil {
 		b.mu.Unlock()
-		if _, err := frame.AwaitCompletion(ctx, attempt.done); err != nil {
-			return Credentials{}, err
-		}
-		return attempt.credentials, attempt.failure
+		return attempt.Wait(ctx)
 	}
-	attempt := &realmOpenAttempt{done: make(chan struct{})}
+	attempt := frame.NewCompletion[Credentials]()
 	opening.attempt = attempt
 	b.mu.Unlock()
 	credentials, err := b.openRealm(ctx, operationID, resumeToken, opening)
 	b.mu.Lock()
-	attempt.credentials, attempt.failure = credentials, err
 	opening.attempt = nil
 	if opening.candidate == "" {
 		delete(b.openings, operationID)
 	}
-	close(attempt.done)
 	b.mu.Unlock()
+	attempt.Complete(credentials, err)
 	return credentials, err
 }
 

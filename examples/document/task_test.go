@@ -299,6 +299,69 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	}
 }
 
+// heldContext stops the caller that first asks whether its context ended.
+type heldContext struct {
+	context.Context
+	asked   chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (c *heldContext) Err() error {
+	c.once.Do(func() {
+		close(c.asked)
+		<-c.release
+	})
+	return c.Context.Err()
+}
+
+func TestCancelOfAnEndedRunDoesNotSettleItsSuccessor(t *testing.T) {
+	app, _, ctx := application(t)
+	entered := make(chan struct{})
+	finish := make(chan struct{})
+	installRunValidator(t, app, func(context.Context, document.Converted) ([]document.Diagnostic, error) {
+		close(entered)
+		<-finish
+		return nil, nil
+	})
+	const id = "superseded-run"
+	_, _, err := app.Queue(ctx, id, "hello.md")
+	testcheck.NoError(t, err)
+	held, reopen := make(chan struct{}), make(chan struct{})
+	gate := make(chan error, 1)
+	go func() {
+		gate <- app.Host().Admission().Admit(ctx, func(context.Context) error {
+			close(held)
+			<-reopen
+			return nil
+		})
+	}()
+	testcheck.Await(t, ctx, held, "held")
+	abandoned, abandon := context.WithCancel(ctx)
+	defer abandon()
+	attempts := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := app.Run(abandoned, id); attempts <- err }()
+	}
+	// Only the attempt that found the other one registered can return yet.
+	testcheck.ErrorIs(t, <-attempts, framehost.ErrInUse, "a closed gate admitted the first run")
+	cancelling := &heldContext{Context: ctx, asked: make(chan struct{}), release: make(chan struct{})}
+	cancelled := make(chan error, 1)
+	go func() { cancelled <- app.Cancel(cancelling, id) }()
+	testcheck.Await(t, ctx, cancelling.asked, "cancelling.asked")
+	abandon()
+	testcheck.ErrorIs(t, <-attempts, context.Canceled, "the first run outlived its caller")
+	close(reopen)
+	testcheck.NoError(t, <-gate)
+	second := make(chan error, 1)
+	go func() { _, err := app.Run(ctx, id); second <- err }()
+	testcheck.Await(t, ctx, entered, "entered")
+	close(cancelling.release)
+	testcheck.ErrorIs(t, <-cancelled, framehost.ErrInUse, "a late cancellation settled an active run")
+	close(finish)
+	testcheck.NoError(t, <-second)
+}
+
 type unprintableValidationFailure struct{}
 
 func (*unprintableValidationFailure) Error() string { panic("validator diagnostic failed") }

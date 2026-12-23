@@ -9,11 +9,6 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
-type temporaryDirectory struct {
-	owner      *localfile.TemporaryDirectory
-	releaseErr error
-}
-
 // OpenTemporary starts one in-process authority that owns its temporary journal.
 func OpenTemporary(stderr *os.File) (_ *Server, _ *Client, returned error) {
 	directory, err := localfile.NewTemporaryDirectory("", "frame-runner-")
@@ -24,7 +19,7 @@ func OpenTemporary(stderr *os.File) (_ *Server, _ *Client, returned error) {
 	if err != nil {
 		return nil, nil, errors.Join(err, directory.Remove())
 	}
-	server.temporary = &temporaryDirectory{owner: directory}
+	server.temporary = directory
 	defer func() {
 		if returned != nil {
 			returned = errors.Join(returned, server.Close())

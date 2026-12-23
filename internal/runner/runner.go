@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Tangerg/frame/internal/localfile"
@@ -111,7 +110,7 @@ type Identity struct {
 func (s *Server) Identity(_ context.Context) (Identity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.shutdown.Load() != nil {
+	if s.shutdown.Started() {
 		return Identity{}, frame.ErrClosed
 	}
 	return Identity{ID: s.id, Epoch: s.journal.Epoch, Fenced: s.phase != authorityAdmitting}, nil
@@ -163,10 +162,13 @@ type Server struct {
 	processes map[string]*process
 	listener  *controlListener
 	phase     authorityPhase
-	// Admission and close observers share this publication even while the
-	// original owner holds mu across a process or journal operation.
-	shutdown  atomic.Pointer[shutdownAttempt]
-	temporary *temporaryDirectory
+	// Admission reads shutdown even while its attempt holds mu across a process
+	// or journal operation.
+	shutdown *frame.Retryable[error]
+	// temporary outlives the authority inside it, whose own close diagnostic is
+	// releaseErr until that directory is gone too.
+	temporary  *localfile.TemporaryDirectory
+	releaseErr error
 }
 
 func Open(config Config) (_ *Server, err error) {
@@ -200,6 +202,7 @@ func Open(config Config) (_ *Server, err error) {
 		config: config, id: rand.Text(), directory: directory, lock: lock, journal: journal,
 		processes: make(map[string]*process),
 	}
+	server.shutdown = frame.NewRetryable(server.release)
 	if err := server.restoreReceipts(); err != nil {
 		return nil, fmt.Errorf("runner: restore original receipts: %w", err)
 	}
@@ -260,7 +263,7 @@ func (s *Server) Fence(_ context.Context, epoch uint64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.shutdown.Load() != nil || epoch < s.journal.Epoch {
+	if s.shutdown.Started() || epoch < s.journal.Epoch {
 		return ErrFenced
 	}
 	if err := s.verifyDirectory(); err != nil {
@@ -360,7 +363,7 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ LaunchRes
 // admitLaunchLocked refuses a request this runner may not dispatch: another
 // runner's or epoch's attempt, a fenced authority or a replaced directory.
 func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) error {
-	if s.shutdown.Load() != nil || s.phase != authorityAdmitting || request.RunnerID != s.id || request.Epoch != s.journal.Epoch {
+	if s.shutdown.Started() || s.phase != authorityAdmitting || request.RunnerID != s.id || request.Epoch != s.journal.Epoch {
 		return ErrFenced
 	}
 	if err := s.verifyDirectory(); err != nil {

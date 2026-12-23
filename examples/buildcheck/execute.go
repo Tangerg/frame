@@ -71,13 +71,8 @@ func wrap(source SourceRevision, wrapper Around, next Next) Next {
 type continuation struct {
 	mu       sync.Mutex
 	next     Next
-	original *continuationCall
+	original *frame.Completion[struct{}]
 	owner    context.Context
-}
-
-type continuationCall struct {
-	done    chan struct{}
-	failure error
 }
 
 func (c *continuation) around(source SourceRevision, wrapper Around, cancel context.CancelCauseFunc) (report Report, err error) {
@@ -96,9 +91,8 @@ func (c *continuation) around(source SourceRevision, wrapper Around, cancel cont
 			}
 			return
 		}
-		<-original.done
-		if original.failure != nil && !errors.Is(err, original.failure) {
-			err = errors.Join(err, original.failure)
+		if _, failure := original.Wait(context.Background()); failure != nil && !errors.Is(err, failure) {
+			err = errors.Join(err, failure)
 		}
 	}()
 	return wrapper(c.owner, source, c.call)
@@ -111,7 +105,7 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 		c.mu.Unlock()
 		return Report{}, errors.New("buildcheck: continuation is once-only within its original call")
 	}
-	original := &continuationCall{done: make(chan struct{})}
+	original := frame.NewCompletion[struct{}]()
 	c.original, c.next = original, nil
 	c.mu.Unlock()
 	// A wrapper may run next in another goroutine and return its own report.
@@ -121,8 +115,7 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 		if recovered := recover(); recovered != nil {
 			err = frame.CallbackPanicError("build continuation", recovered)
 		}
-		original.failure = err
-		close(original.done)
+		original.Complete(struct{}{}, err)
 	}()
 	if err := frame.ContextError(ctx); err != nil {
 		return Report{}, err

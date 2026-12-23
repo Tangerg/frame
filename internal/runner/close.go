@@ -1,10 +1,10 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
-
-	"github.com/Tangerg/frame/sdk/go"
+	"runtime"
 )
 
 type processCloseState uint8
@@ -37,87 +37,44 @@ func (p *process) requestClose() error {
 
 func (s *Server) Close() error { return s.CloseContext(context.Background()) }
 
-type shutdownAttempt struct {
-	done  chan struct{}
-	err   error
-	retry chan *shutdownAttempt
-}
-
 // CloseContext starts or joins shutdown of the original resources. The context
-// belongs to this wait. A later close can retry a failed release.
+// belongs to this wait. A later close can retry an unconfirmed release.
 func (s *Server) CloseContext(ctx context.Context) error {
-	for {
-		previous := s.shutdown.Load()
-		if previous != nil {
-			select {
-			case <-previous.done:
-				if previous.retry == nil {
-					return previous.err
-				}
-			default:
-				return previous.wait(ctx)
-			}
-		}
-		next := &shutdownAttempt{done: make(chan struct{})}
-		if s.shutdown.CompareAndSwap(previous, next) {
-			if previous == nil {
-				go s.closeOriginal(next)
-			} else {
-				previous.retry <- next
-			}
-			return next.wait(ctx)
-		}
-	}
+	diagnostic, err := s.shutdown.Attempt().Wait(ctx)
+	return cmp.Or(err, diagnostic)
 }
 
-func (a *shutdownAttempt) wait(ctx context.Context) error {
-	if _, err := frame.AwaitCompletion(ctx, a.done); err != nil {
-		return err
-	}
-	return a.err
-}
-
-// The original shutdown keeps the OS handles alive between attempts while an
-// exit or its durable record is unconfirmed, even after every observer leaves.
-func (s *Server) closeOriginal(attempt *shutdownAttempt) {
-	for {
-		err, complete := s.advanceClose()
-		attempt.err = err
-		if !complete {
-			attempt.retry = make(chan *shutdownAttempt, 1)
+// release continues the original shutdown from the step that failed. An error
+// leaves the release unconfirmed, while a diagnostic describes a finished one.
+func (s *Server) release() (diagnostic, err error) {
+	defer func() {
+		if err != nil {
+			// Once every observer left, garbage collection could otherwise close
+			// the directory lock before the original exit is recorded.
+			go func() { <-s.shutdown.Settled(); runtime.KeepAlive(s) }()
 		}
-		close(attempt.done)
-		if complete {
-			return
-		}
-		attempt = <-attempt.retry
-	}
-}
-
-func (s *Server) advanceClose() (error, bool) {
+	}()
 	if s.lock != nil {
-		err := s.releaseAuthority()
-		if s.lock != nil || s.temporary == nil {
-			return err, s.lock == nil
+		if s.releaseErr, err = s.releaseAuthority(); err != nil {
+			return nil, err
 		}
-		s.temporary.releaseErr = err
 	}
-	if err := s.temporary.owner.Remove(); err != nil {
-		return errors.Join(s.temporary.releaseErr, err), false
+	if s.temporary != nil {
+		if err := s.temporary.Remove(); err != nil {
+			return nil, errors.Join(s.releaseErr, err)
+		}
+		s.temporary = nil
 	}
-	err := s.temporary.releaseErr
-	s.temporary = nil
-	return err, true
+	return s.releaseErr, nil
 }
 
-func (s *Server) releaseAuthority() error {
+func (s *Server) releaseAuthority() (diagnostic, err error) {
 	s.mu.Lock()
 	joining := make([]<-chan struct{}, 0, len(s.processes))
-	var closeErr error
 	// A child waiting for exit cannot withhold another child's stop request.
 	for _, child := range s.processes {
 		if err := child.requestClose(); err != nil {
-			closeErr = errors.Join(closeErr, err)
+			diagnostic = errors.Join(diagnostic, err)
 			continue
 		}
 		joining = append(joining, child.done)
@@ -133,28 +90,28 @@ func (s *Server) releaseAuthority() error {
 		}
 		if err := s.persist(); err != nil {
 			s.mu.Unlock()
-			return errors.Join(ErrUnknown, closeErr, err)
+			return nil, errors.Join(ErrUnknown, diagnostic, err)
 		}
 		break
 	}
 	if len(s.processes) != 0 {
 		s.mu.Unlock()
-		return errors.Join(ErrUnknown, closeErr)
+		return nil, errors.Join(ErrUnknown, diagnostic)
 	}
 	listener := s.listener
 	if listener != nil {
-		closeErr = errors.Join(closeErr, listener.close())
+		diagnostic = errors.Join(diagnostic, listener.close())
 	}
 	s.mu.Unlock()
 	if listener != nil && listener.served != nil {
-		<-listener.served
-		if s.temporary != nil && !errors.Is(listener.serveErr, context.Canceled) {
-			closeErr = errors.Join(closeErr, listener.serveErr)
+		_, serveErr := listener.served.Wait(context.Background())
+		if s.temporary != nil && !errors.Is(serveErr, context.Canceled) {
+			diagnostic = errors.Join(diagnostic, serveErr)
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	closeErr = errors.Join(closeErr, s.directory.Close(), s.lock.Close())
+	diagnostic = errors.Join(diagnostic, s.directory.Close(), s.lock.Close())
 	s.lock = nil
-	return closeErr
+	return diagnostic, nil
 }

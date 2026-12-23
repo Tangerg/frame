@@ -17,6 +17,7 @@ import (
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
+	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -33,8 +34,7 @@ type development struct {
 	origin            string
 	assets            *os.Root
 	server            *http.Server
-	served            chan struct{}
-	serveError        error
+	served            *frame.Completion[struct{}]
 	owner             context.Context
 	cancel            context.CancelFunc
 	emit              func(event)
@@ -96,7 +96,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 		}
 	}()
 	origin := "http://" + listener.Addr().String()
-	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: make(chan struct{})}
+	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: frame.NewCompletion[struct{}]()}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(d.sourceConfiguration())
@@ -110,7 +110,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 	d.bridge = bridge
 	d.owner, d.cancel = context.WithCancel(context.Background())
 	d.server = browser.NewWorkbenchServer(d.routes(modules))
-	go func() { d.serveError = d.server.Serve(listener); close(d.served) }()
+	go func() { d.served.Complete(struct{}{}, d.server.Serve(listener)) }()
 	return d, nil
 }
 
@@ -244,11 +244,10 @@ func (d *development) close(ctx context.Context) (bool, error) {
 	if shutdownErr := d.server.Shutdown(ctx); shutdownErr != nil {
 		return false, errors.Join(realmErr, err, shutdownErr)
 	}
-	<-d.served
+	_, serveErr := d.served.Wait(context.Background())
 	if d.assets != nil {
 		err = errors.Join(err, d.assets.Close())
 	}
-	serveErr := d.serveError
 	if errors.Is(serveErr, http.ErrServerClosed) {
 		serveErr = nil
 	}

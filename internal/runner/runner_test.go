@@ -770,7 +770,9 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	_ = original.Close(withdrawn)
 	// Cancellation only abandons the caller's wait. The original close must
 	// finish without requiring a second caller to drive process termination.
-	testcheck.Await(t, ctx, original.closeDone, "original.closeDone")
+	process, err := original.startup.Wait(ctx)
+	testcheck.NoError(t, err)
+	testcheck.Await(t, ctx, process.exited.Done(), "exit of the original runner")
 	testcheck.NoError(t, original.Close(ctx))
 	client, err := NewClient(filepath.Join(directory, "control.sock"))
 	testcheck.NoError(t, err)

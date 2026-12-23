@@ -107,27 +107,6 @@ describe("authenticated control transport", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
-  it("closes the original selection lease through the authenticated control port", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("null"));
-    const f = control(fetch);
-    await f.control.closeSnapshot("original-snapshot");
-    const request = fetch.mock.calls[0]![1]!;
-    expect(JSON.parse(request.body as string)).toEqual({ method: "closeSnapshot", input: "original-snapshot" });
-    expect(request.headers).toMatchObject({ Authorization: "Bearer realm-secret" });
-    await f.lifetime.close();
-  });
-
-  it("sends the caller's snapshot identity and preserves an unknown capture outcome", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response("{"));
-    const f = control(fetch);
-    const capture = { operationId: "original-snapshot", points: ["document.previews"] };
-    for (let attempt = 0; attempt < 2; attempt++)
-      await expect(f.control.snapshot(capture)).rejects.toMatchObject({ code: "outcome_unknown" });
-    for (const [, request] of fetch.mock.calls)
-      expect(JSON.parse(request!.body as string)).toEqual({ method: "snapshot", input: capture });
-    await f.lifetime.close();
-  });
-
   it("treats a lost preparation admission response as an unknown mutation", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => {
       throw new Error("response lost");

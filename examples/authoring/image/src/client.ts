@@ -15,7 +15,7 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
   const query = async () => {
     if (!inspector) throw new Error("prepare the inspector before querying");
     const task = client.query(inspector, {
-      points: [inspectors.ref.name],
+      points: [inspectors.ref],
       select: (snapshot) => [
         select(
           snapshot,

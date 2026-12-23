@@ -1,6 +1,6 @@
 import { RealmError } from "./error.js";
-import { Lifetime, observeCallback, type Awaitable, type Unit } from "@frame/sdk";
-import type { LocalPlan, PlannedUnit, SnapshotRequest } from "../protocol.generated.js";
+import { Lifetime, observeCallback, type Awaitable, type ContractRef, type Unit } from "@frame/sdk";
+import type { LocalPlan, PlannedUnit } from "../protocol.generated.js";
 import { HTTPControl, type HTTPControlOptions } from "./http.js";
 import { RealmModules, type ModuleLease } from "./modules.js";
 import { ControlPump, type PumpOptions } from "./pump.js";
@@ -136,11 +136,8 @@ export function connectRealm(options: RealmOptions) {
     flushProofs: runtime.flushProofs.bind(runtime),
     disconnect: runtime.disconnect.bind(runtime),
     synchronize: pump.synchronize.bind(pump),
-    snapshot(request: SnapshotRequest, signal?: AbortSignal) {
-      return runtime.control.snapshot(request, signal);
-    },
-    closeSnapshot(id: string, signal?: AbortSignal) {
-      return runtime.control.closeSnapshot(id, signal);
+    snapshot(points: readonly ContractRef[], signal?: AbortSignal) {
+      return runtime.control.snapshot(points, signal);
     },
     async reconnect(transport: RealmTransport) {
       if (closing) throw new RealmError("closed", "Realm session is closing");

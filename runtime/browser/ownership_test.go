@@ -70,7 +70,7 @@ func TestSealedEmptyRealmReturnsLiveCapacity(t *testing.T) {
 	testcheck.NoError(t, b.SealRealm(e.ctx, first.Token))
 	_, err = b.OpenRealm(e.ctx, "second", "1123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
-	if _, err = b.Snapshot(e.ctx, first.Token, snapshotRequest(e.first.Ref().Name)); !errors.Is(err, framehost.ErrFenced) {
+	if _, err = b.Snapshot(e.ctx, first.Token, nil); !errors.Is(err, framehost.ErrFenced) {
 		t.Fatal(err)
 	}
 	_, err = b.Poll(e.ctx, first.Token, browser.PollRequest{})
@@ -139,8 +139,8 @@ func TestPrepareRefusesForeignHostBeforeSource(t *testing.T) {
 }
 
 func TestAcquisitionRefusalDoesNotConsumePendingBudget(t *testing.T) {
-	e, b := snapshotBridge(t)
-	r, err := b.OpenRealm(e.ctx, "one", "0123456789abcdef0123456789abcdef")
+	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) { config.MaxPending = 1 })
+	r, err := e.bridge.OpenRealm(e.ctx, "one", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
@@ -148,7 +148,7 @@ func TestAcquisitionRefusalDoesNotConsumePendingBudget(t *testing.T) {
 	plan, err := e.host.PlanWith(e.ctx, r.Realm, nil, root)
 	testcheck.NoError(t, err)
 	for _, op := range []string{"first", "second", "third", "first"} {
-		_, err = b.AcquirePlan(e.ctx, r.Token, op, plan, "missing")
+		_, err = e.bridge.AcquirePlan(e.ctx, r.Token, op, plan, "missing")
 		if !errors.Is(err, framehost.ErrStaleBinding) {
 			t.Fatalf("%s: %v", op, err)
 		}

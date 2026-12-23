@@ -25,7 +25,6 @@ import type {
   ReconnectResult,
   RouteGrant,
   Snapshot,
-  SnapshotRequest,
   UseGrant,
   Withdrawal,
 } from "../protocol.generated.js";
@@ -162,11 +161,8 @@ export class HTTPControl implements HostControl {
   validateRoute(grant: RouteGrant, signal?: AbortSignal): Promise<ContractRef> {
     return this.#request("validateRoute", grant, signal);
   }
-  snapshot(request: SnapshotRequest, signal?: AbortSignal): Promise<Snapshot> {
-    return this.#request("snapshot", request, signal);
-  }
-  closeSnapshot(snapshotId: string, signal?: AbortSignal): Promise<void> {
-    return this.#request("closeSnapshot", snapshotId, signal);
+  snapshot(points: readonly ContractRef[], signal?: AbortSignal): Promise<Snapshot> {
+    return this.#request("snapshot", points, signal);
   }
   publish(request: PublicationRequest, signal?: AbortSignal): Promise<PublicationResult> {
     return this.#request("publish", request, signal);

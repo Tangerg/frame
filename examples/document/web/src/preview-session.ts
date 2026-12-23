@@ -1,15 +1,7 @@
 import { Point, type ContractRef, type Lifetime } from "@frame/sdk";
-import {
-  RealmError,
-  connectRealm,
-  type RealmSession,
-  type RealmTransport,
-  isControlRefusal,
-  select,
-  type Use,
-} from "@frame/runtime/browser";
+import { connectRealm, type RealmSession, type RealmTransport, select, type Use } from "@frame/runtime/browser";
 import { compareJSONNumbers } from "@frame/sdk/json";
-import type { AcquireRequest, Execution, Snapshot } from "@frame/runtime/protocol";
+import type { AcquireRequest, Execution } from "@frame/runtime/protocol";
 import { decodeWireValue, type Converted, type Credentials, type PreviewMetadata } from "./api.generated.ts";
 import { DocumentServer } from "./document-server.ts";
 import { SerialActions } from "./serial-actions.ts";
@@ -25,10 +17,7 @@ interface Preview {
   mount(element: HTMLElement, document: Converted, theme: string, owner: Lifetime): void;
 }
 
-type PreviewState =
-  | { status: "snapshot"; id: string }
-  | { status: "acquiring"; request: AcquireRequest }
-  | { status: "mounted"; use: Use };
+type PreviewState = { status: "acquiring"; request: AcquireRequest } | { status: "mounted"; use: Use };
 type PreviewActivation = { readonly execution: Execution; readonly lifetime: Lifetime; status: "preparing" | "active" };
 
 export class PreviewSession {
@@ -140,36 +129,6 @@ export class PreviewSession {
     return activation.execution;
   }
 
-  async #capture(): Promise<Snapshot> {
-    const operationId = crypto.randomUUID();
-    this.#preview = { status: "snapshot", id: operationId };
-    try {
-      const snapshot = await this.#session.snapshot({ operationId, points: [this.#point.ref.name] });
-      if (snapshot.id !== operationId)
-        throw new RealmError("outcome_unknown", "preview capture returned another snapshot identity");
-      return snapshot;
-    } catch (error) {
-      // A fresh ID has no earlier dispatch that could still own a lease.
-      if (isControlRefusal(error)) this.#preview = undefined;
-      throw error;
-    }
-  }
-
-  async #closeSnapshot(): Promise<void> {
-    if (this.#preview?.status !== "snapshot") return;
-    await this.#session.closeSnapshot(this.#preview.id);
-    this.#preview = undefined;
-  }
-
-  async #closeSnapshotAfterFailure(failure: unknown): Promise<never> {
-    try {
-      await this.#closeSnapshot();
-    } catch (cleanup) {
-      throw new AggregateError([failure, cleanup], "preview selection and cleanup failed");
-    }
-    throw failure;
-  }
-
   async #acquire(request: AcquireRequest): Promise<Use> {
     this.#preview = { status: "acquiring", request };
     try {
@@ -177,10 +136,9 @@ export class PreviewSession {
       this.#preview = { status: "mounted", use };
       return use;
     } catch (error) {
-      // An uncertain grant keeps its original operation and snapshot together.
-      if (this.#session.hasPendingAcquisition(request.operationId)) throw error;
-      this.#preview = { status: "snapshot", id: request.snapshotId };
-      return this.#closeSnapshotAfterFailure(error);
+      // Only an uncertain grant keeps its original operation.
+      if (!this.#session.hasPendingAcquisition(request.operationId)) this.#preview = undefined;
+      throw error;
     }
   }
 
@@ -193,11 +151,9 @@ export class PreviewSession {
   }
 
   async #recover(): Promise<void> {
-    if (this.#preview?.status === "acquiring") {
-      await this.#acquire(this.#preview.request);
-      return this.#closeUse();
-    }
-    return this.#closeSnapshot();
+    if (this.#preview?.status !== "acquiring") return;
+    await this.#acquire(this.#preview.request);
+    await this.#closeUse();
   }
 
   async #releasePreview(): Promise<void> {
@@ -212,33 +168,28 @@ export class PreviewSession {
     await this.#releasePreview();
     signal.throwIfAborted();
     if (!current()) return;
-    const snapshot = await this.#capture();
-    if (!current()) return this.#closeSnapshot();
-    let choice;
-    try {
-      choice = select(
-        snapshot,
-        this.#point,
-        selectionRule,
-        (choices) =>
-          choices
-            .filter((choice) => choice.metadata.format === previewFormat)
-            .sort((a, b) => compareJSONNumbers(b.metadata.priority, a.metadata.priority))
-            .slice(0, 1),
-        (value) => decodeWireValue("PreviewMetadata", value),
-      );
-    } catch (error) {
-      return this.#closeSnapshotAfterFailure(error);
-    }
+    const snapshot = await this.#session.snapshot([this.#point.ref], signal);
+    if (!current()) return;
+    const choice = select(
+      snapshot,
+      this.#point,
+      selectionRule,
+      (choices) =>
+        choices
+          .filter((choice) => choice.metadata.format === previewFormat)
+          .sort((a, b) => compareJSONNumbers(b.metadata.priority, a.metadata.priority))
+          .slice(0, 1),
+      (value) => decodeWireValue("PreviewMetadata", value),
+    );
     const use = await this.#acquire({
       operationId: crypto.randomUUID(),
-      snapshotId: snapshot.id,
       execution,
+      reads: snapshot.reads,
       selections: [choice],
     });
     try {
       signal.throwIfAborted();
-      const selected = snapshot.points[0]?.candidates.find((candidate) => candidate.token === choice.candidates[0]);
+      const selected = snapshot.candidates.find((candidate) => candidate.publicationId === choice.publicationIds[0]);
       if (!selected) throw new Error("no approved preview is available");
       const theme = await this.#server.request("theme", undefined, signal);
       signal.throwIfAborted();

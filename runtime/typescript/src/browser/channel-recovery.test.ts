@@ -40,12 +40,7 @@ const plan: LocalPlan = {
     ],
   },
 };
-const acquisition: AcquireRequest = {
-  operationId: "original-acquisition",
-  execution,
-  snapshotId: "original-snapshot",
-  selections: [],
-};
+const acquisition: AcquireRequest = { operationId: "original-acquisition", execution, reads: [], selections: [] };
 type SuspendedMethod =
   "poll" | "admitPlan" | "ready" | "acquire" | "validateUse" | "validateRoute" | "prove" | "reconnect";
 interface Dispatch {

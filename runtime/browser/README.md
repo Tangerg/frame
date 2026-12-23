@@ -10,11 +10,11 @@ objects, their work and exit proofs; see the
 
 Construct the Host with its SQLite authority, pass it and a `ModuleSource` (one
 immutable artifact per approved unit) to `NewBridge`, and register the Bridge as
-the `browser-js` driver. Configure Points with unique names; a Snapshot selects
-them by name and the Host supplies membership. `PublicConfiguration` chooses
-which installation data reaches JavaScript. `RemoteSource` binds a Portable
-transport to an approved import. The Bridge admits Setup only from its own Host
-and validates each browser `Object` against its instance, export and contract.
+the `browser-js` driver. `Points` lists the Point contracts a Realm may read; the
+Host supplies their membership. `PublicConfiguration` chooses which installation
+data reaches JavaScript. `RemoteSource` binds a Portable transport to an approved
+import. The Bridge admits Setup only from its own Host and validates each browser
+`Object` against its instance, export and contract.
 
 Create an operation ID and random resume token before `OpenRealm`; SQLite keeps
 the Realm mapping and a credential verifier, so replay resolves a lost
@@ -70,13 +70,13 @@ dispatching setup; the Host rechecks the selection at handoff.
 
 ## Snapshots, Uses and receipts
 
-Create `SnapshotRequest{OperationID, Points}` before dispatch; the ID names the
-Realm's lease. Capacity is reserved before capture, retries observe one capture,
-different Points under one ID conflict and other Realms cannot touch the lease.
-An admitted `Acquire` consumes it once, even when selection fails; replay returns
-the original grant or refusal and a consumed Snapshot returns `ErrClosed`.
-`CloseSnapshot` accepts a known ID at any point and a close recorded first
-prevents a delayed capture.
+`Snapshot` reads the requested Points in one consistent view: `Reads` names the
+membership revision of each Point and `Candidates` its publications. It reserves
+nothing and leaves nothing to close. An `Acquire` repeats the `Reads` its choice
+was made from and names the selected publications. Once any of those Points has
+moved, including one that contributed no selection, the Host refuses the whole
+choice with `ErrStaleBinding`; read again and choose under a new operation ID.
+Replaying an admitted `Acquire` returns its original grant or refusal.
 
 Root Uses belong to the Realm application's Lifetime. A child inherits its
 parent's execution, so providers retire without borrowing their own objects. The
@@ -109,7 +109,7 @@ can discharge the obligation.
 
 | Limit | Bounds |
 | --- | --- |
-| `MaxRealms`, `MaxPending` | Resident Realms, active operation identities and pending Snapshot leases; an empty sealed Realm frees its slot but can still clean up |
+| `MaxRealms`, `MaxPending` | Resident Realms, and pending executions or active operation identities; an empty sealed Realm frees its slot but can still clean up |
 | Host `Limits.MaxEventRoutes` | Native and browser routes together |
 | SQLite `MaxRealmHistoryBytes` | Credential and receipt history; operations reserve their maximum receipt first, and exhaustion still allows observation, cleanup, withdrawal and exit |
 | `MaxMessageBytes`, SQLite `MaxRequestBytes` | Control and storage envelopes; plan, Ready and proof sizes are checked before accepting responsibility |

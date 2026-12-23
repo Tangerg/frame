@@ -31,21 +31,24 @@ export function select<M, V>(
   choose: (choices: readonly Choice<M>[]) => readonly Choice<M>[],
   decode: (value: unknown) => M,
 ): Selection {
-  const captured = captureProtocol("Snapshot", snapshot).points.find((entry) => sameContract(entry.point, point.ref));
-  if (!captured) throw new RealmError("contract_mismatch", "point was not captured in this host snapshot");
+  const captured = captureProtocol("Snapshot", snapshot);
+  if (!captured.reads.some((read) => sameContract(read.point, point.ref)))
+    throw new RealmError("contract_mismatch", "point was not read by this host snapshot");
   if (!rule) throw new TypeError("selection rule must have an explicit identity");
   const choices = Object.freeze(
-    captured.candidates.map((candidate) =>
-      Object.freeze({ candidate, metadata: freezeGraph(decode(parseJSON(candidate.metadataJson))) }),
-    ),
+    captured.candidates
+      .filter((candidate) => sameContract(candidate.source.contract, point.ref))
+      .map((candidate) =>
+        Object.freeze({ candidate, metadata: freezeGraph(decode(parseJSON(candidate.metadataJson))) }),
+      ),
   );
-  const candidates: string[] = [];
+  const publicationIds: string[] = [];
   const seen = new Set<Choice<M>>();
   for (const entry of choose(choices)) {
     if (!choices.includes(entry) || seen.has(entry))
       throw new RealmError("stale_binding", "selection contains a foreign or repeated candidate");
     seen.add(entry);
-    candidates.push(entry.candidate.token);
+    publicationIds.push(entry.candidate.publicationId);
   }
-  return Object.freeze({ point: point.ref, candidates: Object.freeze(candidates), rule });
+  return Object.freeze({ point: point.ref, rule, publicationIds: Object.freeze(publicationIds) });
 }

@@ -68,7 +68,6 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
     validateUse: unexpected,
     validateRoute: unexpected,
     snapshot: unexpected,
-    closeSnapshot: unexpected,
     publish: unexpected,
     publication: unexpected,
     withdraw: unexpected,

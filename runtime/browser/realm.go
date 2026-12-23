@@ -43,7 +43,6 @@ type realmSession struct {
 	revision    uint64
 	changes     chan struct{}
 	executions  map[string]*browserExecution
-	snapshots   map[string]*snapshotLease
 
 	sealed          bool
 	projectionBytes int64
@@ -261,12 +260,6 @@ func (b *Bridge) retireExecution(ctx context.Context, entry *browserExecution) e
 	return err
 }
 
-func (b *Bridge) sealed(session *realmSession) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return session.sealed
-}
-
 func (s *realmSession) advanceProjection() {
 	s.revision++
 	if s.changes != nil {
@@ -278,8 +271,6 @@ func (s *realmSession) advanceProjection() {
 func (b *Bridge) sealSessionLocked(session *realmSession) {
 	session.sealed = true
 	session.advanceProjection()
-	b.snapshotSlots -= len(session.snapshots)
-	session.snapshots = nil
 }
 
 // Projection capacity pins the Realm from the original reservation through

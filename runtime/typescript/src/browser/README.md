@@ -90,29 +90,29 @@ object ID before dispatch.
 
 ## Uses, snapshots and routes
 
-`accept(grant)` validates a Host-issued Use; `acquire(request)` requests one from
-a captured snapshot and consumer selections. Both share one admission keyed by
-the original `operationId`; retrying an unknown acquisition reuses that identity.
+`accept(grant)` validates a Host-issued Use; `acquire(request)` requests one for
+the consumer's selections. Both share one admission keyed by the original
+`operationId`; retrying an unknown acquisition reuses that identity.
 Closing a parent ends its delegated observations and emits a proof covering
 grants that never materialized. A released Use cannot be revived by replay.
 `select` is a pure metadata helper; `Use.with` reaches approved objects locally.
 `acquireFrom` lets the application obtain the grant through its own endpoint.
 
-Create the snapshot identity before dispatch and keep the request while its
-outcome is unknown:
+`session.snapshot(points)` is a plain read that holds nothing at the Host. An
+acquisition repeats the reads its choice was made from:
 
 ```ts
-const capture = {
+const snapshot = await session.snapshot([previews.ref]);
+const use = await session.acquire({
   operationId: crypto.randomUUID(),
-  points: [previews.ref.name],
-};
-const snapshot = await session.snapshot(capture);
+  execution,
+  reads: snapshot.reads,
+  selections: [select(snapshot, previews, previewRule, choosePreview, decodePreviewMetadata)],
+});
 ```
 
-Retrying returns the original capture. Close an unused selection with
-`session.closeSnapshot(capture.operationId)`, even if the reply was lost. An
-admitted `acquire` consumes the lease, including a failed selection; replaying a
-consumed or closed snapshot returns `closed`.
+The Host refuses it with `stale_binding` once one of those Points has moved. Read
+again and choose under a new `operationId`.
 
 `route` accepts an exact Host-approved Event route and delivers the actual
 payload object. New routes need Host admission.

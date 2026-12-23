@@ -17,7 +17,6 @@ const (
 	validateUseMethod   methodName = "validateUse"
 	validateRouteMethod methodName = "validateRoute"
 	snapshotMethod      methodName = "snapshot"
-	closeSnapshotMethod methodName = "closeSnapshot"
 	publishMethod       methodName = "publish"
 	publicationMethod   methodName = "publication"
 	withdrawMethod      methodName = "withdraw"
@@ -75,8 +74,7 @@ var controlMethods = []controlMethod{
 	requestMethod(acquireMethod, mutates, (*Bridge).Acquire),
 	acknowledgement(validateUseMethod, observes, (*Bridge).ValidateUse),
 	requestMethod(validateRouteMethod, observes, (*Bridge).ValidateRoute),
-	requestMethod(snapshotMethod, mutates, (*Bridge).Snapshot),
-	acknowledgement(closeSnapshotMethod, mutates, (*Bridge).CloseSnapshot),
+	requestMethod(snapshotMethod, observes, (*Bridge).Snapshot),
 	requestMethod(publishMethod, mutates, (*Bridge).Publish),
 	requestMethod(publicationMethod, observes, (*Bridge).Publication),
 	requestMethod(withdrawMethod, mutates, (*Bridge).Withdraw),

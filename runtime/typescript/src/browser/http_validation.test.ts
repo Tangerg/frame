@@ -80,12 +80,6 @@ describe("control response admission", () => {
     await f.lifetime.close();
   });
 
-  it("does not confirm snapshot release from an arbitrary success body", async () => {
-    const f = transport({});
-    await expect(f.control.closeSnapshot("original-snapshot")).rejects.toMatchObject({ code: "outcome_unknown" });
-    await f.lifetime.close();
-  });
-
   it.each([
     { authority, realm, revision: "0", plans: null, fences: [] },
     { authority, realm, revision: "0", plans: [], fences: [{ scopeId: "scope" }] },
@@ -106,7 +100,6 @@ describe("control response admission", () => {
     }
     const acknowledged = transport(null);
     await expect(acknowledged.control.validateUse(grant)).resolves.toBeUndefined();
-    await expect(acknowledged.control.closeSnapshot("snapshot")).resolves.toBeUndefined();
     await acknowledged.lifetime.close();
     const polled = transport({ authority, realm, revision: "0", plans: [], fences: [] });
     await expect(polled.control.poll({})).resolves.toEqual({ authority, realm, revision: "0", plans: [], fences: [] });

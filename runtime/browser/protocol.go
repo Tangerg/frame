@@ -157,44 +157,33 @@ type Candidate struct {
 	PublicationID string          `json:"publicationId"`
 	Source        frame.ExportRef `json:"source"`
 	MetadataJSON  string          `json:"metadataJson"`
-	Token         string          `json:"token"`
 }
 
-type PointSnapshot struct {
-	Point      frame.ContractRef `json:"point"`
-	Revision   string            `json:"revision"`
-	Candidates []Candidate       `json:"candidates"`
+// PointRead names the membership of one Point that a choice was made from.
+type PointRead struct {
+	Point    frame.ContractRef `json:"point"`
+	Revision string            `json:"revision"`
 }
 
-type SnapshotRequest struct {
-	OperationID string   `json:"operationId"`
-	Points      []string `json:"points"`
-}
-
+// Snapshot is one consistent read of the requested Points. It reserves nothing:
+// an acquisition repeats its Reads, and the Host refuses them once one has moved.
 type Snapshot struct {
-	ID        string          `json:"id"`
-	Authority Authority       `json:"authority"`
-	Points    []PointSnapshot `json:"points"`
-}
-
-func (s Snapshot) clone() Snapshot {
-	s.Points = slices.Clone(s.Points)
-	for index := range s.Points {
-		s.Points[index].Candidates = slices.Clone(s.Points[index].Candidates)
-	}
-	return s
+	Reads      []PointRead `json:"reads"`
+	Candidates []Candidate `json:"candidates"`
 }
 
 type Selection struct {
-	Point      frame.ContractRef `json:"point"`
-	Candidates []string          `json:"candidates"`
-	Rule       string            `json:"rule"`
+	Point          frame.ContractRef `json:"point"`
+	Rule           string            `json:"rule"`
+	PublicationIDs []string          `json:"publicationIds"`
 }
 
+// AcquireRequest asks for one Use of the selected publications. Reads covers
+// every Point the choice looked at, including those it selected nothing from.
 type AcquireRequest struct {
 	OperationID string      `json:"operationId"`
-	SnapshotID  string      `json:"snapshotId"`
 	Execution   Execution   `json:"execution"`
+	Reads       []PointRead `json:"reads"`
 	Selections  []Selection `json:"selections"`
 	ParentUseID string      `json:"parentUseId,omitempty"`
 }

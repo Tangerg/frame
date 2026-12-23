@@ -19,7 +19,7 @@ export interface RenderedDocument {
 export function documentConversion(received: DocumentRef): Query<Acquired<RenderedDocument>> {
   const reference = Object.freeze({ ...received });
   return {
-    points: [converters.ref.name, validators.ref.name],
+    points: [converters.ref, validators.ref],
     select: documentSelections,
     call: (use) => convert(use, reference),
   };
@@ -40,7 +40,7 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
     (choices) => [...choices].sort((left, right) => compareJSONNumbers(left.metadata.order, right.metadata.order)),
     (value) => decodeWireValue("ValidatorMetadata", value),
   );
-  if (conversion.candidates.length !== 1 || validation.candidates.length === 0)
+  if (conversion.publicationIds.length !== 1 || validation.publicationIds.length === 0)
     throw new Error("the author composition requires both Points");
   return Object.freeze([conversion, validation]);
 }

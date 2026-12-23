@@ -2,253 +2,91 @@ package browser
 
 import (
 	"context"
-	"crypto/rand"
-	"errors"
-	"fmt"
 	"strconv"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
-// The receipt prevents recapture after this lease has been consumed or closed.
-// Only the live lease retains candidate provenance; a receipt cannot recreate it.
-type snapshotLease struct {
-	original   framehost.Snapshot
-	projection Snapshot // Immutable after capture.
-	candidates map[string]framehost.CandidateRef
-}
-
-func newSnapshotLease(id string, authority Authority, original framehost.Snapshot, points []frame.ContractRef) (*snapshotLease, error) {
-	lease := &snapshotLease{
-		original:   original,
-		projection: Snapshot{ID: id, Authority: authority, Points: []PointSnapshot{}},
-		candidates: make(map[string]framehost.CandidateRef),
+// Snapshot reads the configured Points a Realm may choose from.
+func (b *Bridge) Snapshot(ctx context.Context, token string, points []frame.ContractRef) (Snapshot, error) {
+	session, err := b.liveSession(token)
+	if err != nil {
+		return Snapshot{}, err
 	}
+	catalog, err := b.readCatalog(ctx, session.realm, points)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snapshot := Snapshot{Reads: []PointRead{}, Candidates: []Candidate{}}
 	for _, point := range points {
-		candidates, err := original.Candidates(point)
+		read, members, err := readPoint(catalog, point)
 		if err != nil {
-			return nil, err
+			return Snapshot{}, err
 		}
-		revision, err := original.Revision(point)
-		if err != nil {
-			return nil, err
+		snapshot.Reads = append(snapshot.Reads, read)
+		for _, member := range members {
+			snapshot.Candidates = append(snapshot.Candidates, Candidate{PublicationID: member.ID(), Source: member.Source(), MetadataJSON: member.MetadataJSON().String()})
 		}
-		projection := PointSnapshot{Point: point, Revision: strconv.FormatUint(revision, 10), Candidates: []Candidate{}}
-		for _, candidate := range candidates {
-			token := rand.Text()
-			lease.candidates[token] = candidate
-			projection.Candidates = append(projection.Candidates, Candidate{PublicationID: candidate.ID(), Source: candidate.Source(), MetadataJSON: candidate.MetadataJSON().String(), Token: token})
-		}
-		lease.projection.Points = append(lease.projection.Points, projection)
 	}
-	return lease, nil
+	return snapshot, b.checkResponse(snapshot)
 }
 
-func (s *snapshotLease) bind(requests []Selection) (framehost.BindingPlan, error) {
-	selections := make([]framehost.SelectionRef, 0, len(requests))
-	for _, chosen := range requests {
-		candidates := make([]framehost.CandidateRef, 0, len(chosen.Candidates))
-		for _, token := range chosen.Candidates {
-			candidate, exists := s.candidates[token]
-			if !exists || candidate.Source().Contract != chosen.Point {
-				return framehost.BindingPlan{}, framehost.ErrStaleBinding
-			}
-			candidates = append(candidates, candidate)
+func (b *Bridge) readCatalog(ctx context.Context, realm framehost.RealmID, points []frame.ContractRef) (framehost.Snapshot, error) {
+	for _, point := range points {
+		if !lo.HasKey(b.points, point) {
+			return framehost.Snapshot{}, frame.ErrContractMismatch
 		}
-		selected, err := framehost.SelectRefs(s.original, chosen.Point, chosen.Rule, candidates...)
+	}
+	return b.config.Host.SnapshotIn(ctx, realm, points...)
+}
+
+func readPoint(catalog framehost.Snapshot, point frame.ContractRef) (PointRead, []framehost.CandidateRef, error) {
+	revision, err := catalog.Revision(point)
+	if err != nil {
+		return PointRead{}, nil, err
+	}
+	members, err := catalog.Candidates(point)
+	return PointRead{Point: point, Revision: strconv.FormatUint(revision, 10)}, members, err
+}
+
+// capture freezes the choice a Realm made from its reads. A Point that has moved
+// refuses the whole choice, because its rules never saw the current members.
+func (b *Bridge) capture(ctx context.Context, realm framehost.RealmID, request AcquireRequest) (framehost.BindingPlan, error) {
+	points := lo.Map(request.Reads, func(read PointRead, _ int) frame.ContractRef { return read.Point })
+	catalog, err := b.readCatalog(ctx, realm, points)
+	if err != nil {
+		return framehost.BindingPlan{}, err
+	}
+	published := make(map[string]framehost.CandidateRef)
+	for _, read := range request.Reads {
+		current, members, err := readPoint(catalog, read.Point)
 		if err != nil {
 			return framehost.BindingPlan{}, err
 		}
-		selections = append(selections, selected)
-	}
-	return framehost.Capture(s.original, selections...)
-}
-
-func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotRequest) (snapshot Snapshot, returned error) {
-	session, err := b.anySession(token)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	if !frame.ValidName(request.OperationID) {
-		return Snapshot{}, frame.ErrInvalid
-	}
-	digest, err := requestDigest(request)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	identity := controlRequestIdentity{Kind: snapshotOperation, Realm: session.realm, Digest: digest}
-	operation, replay, err := b.begin(ctx, request.OperationID, identity, func(*controlOperation) error {
-		if session.sealed {
-			return errRealmSealed
+		if current != read {
+			return framehost.BindingPlan{}, framehost.ErrStaleBinding
 		}
-		if b.snapshotSlots >= b.config.MaxPending {
-			return fmt.Errorf("%w: snapshots", frame.ErrCapacity)
-		}
-		if session.snapshots == nil {
-			session.snapshots = make(map[string]*snapshotLease)
-		}
-		// Nil reserves capacity during capture. Only a published lease can be consumed.
-		session.snapshots[request.OperationID] = nil
-		b.snapshotSlots++
-		return nil
-	})
-	if err != nil {
-		return Snapshot{}, err
-	}
-	if replay {
-		return b.replaySnapshot(ctx, session, operation)
-	}
-	// A reserved operation can return a successful receipt only after its
-	// capture and response are complete.
-	returned = fmt.Errorf("%w: snapshot capture interrupted", framehost.ErrUnavailable)
-	defer func() {
-		if returned != nil {
-			b.mu.Lock()
-			b.discardSnapshotLocked(session, operation.id)
-			b.mu.Unlock()
-		}
-		returned = b.finish(ctx, operation, returned)
-	}()
-	if err := b.reserveReceipt(ctx, operation); err != nil {
-		return Snapshot{}, err
-	}
-	lease, err := b.captureLease(ctx, session.realm, request)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	b.mu.Lock()
-	if session.sealed {
-		b.mu.Unlock()
-		return Snapshot{}, framehost.ErrFenced
-	}
-	session.snapshots[operation.id] = lease
-	b.mu.Unlock()
-	return lease.projection.clone(), nil
-}
-
-func (b *Bridge) captureLease(ctx context.Context, realm framehost.RealmID, request SnapshotRequest) (*snapshotLease, error) {
-	points, err := b.snapshotPoints(request.Points)
-	if err != nil {
-		return nil, err
-	}
-	original, err := b.config.Host.SnapshotIn(ctx, realm, points...)
-	if err != nil {
-		return nil, err
-	}
-	lease, err := newSnapshotLease(request.OperationID, b.authority, original, points)
-	if err != nil {
-		return nil, err
-	}
-	return lease, b.checkResponse(lease.projection)
-}
-
-func (b *Bridge) replaySnapshot(ctx context.Context, session *realmSession, operation *controlOperation) (Snapshot, error) {
-	if _, err := frame.AwaitCompletion(ctx, operation.done); err != nil {
-		return Snapshot{}, err
-	}
-	if err := operation.snapshotResult(); err != nil {
-		return Snapshot{}, err
-	}
-	b.mu.Lock()
-	lease := session.snapshots[operation.id]
-	b.mu.Unlock()
-	if lease == nil {
-		return Snapshot{}, frame.ErrClosed
-	}
-	return lease.projection.clone(), nil
-}
-
-func (b *Bridge) discardSnapshotLocked(session *realmSession, id string) {
-	if _, present := session.snapshots[id]; present {
-		delete(session.snapshots, id)
-		b.snapshotSlots--
-		if len(session.snapshots) == 0 {
-			session.snapshots = nil
+		for _, member := range members {
+			published[member.ID()] = member
 		}
 	}
-}
-
-func (b *Bridge) snapshotPoints(names []string) ([]frame.ContractRef, error) {
-	if len(names) == 0 || hasDuplicate(names) {
-		return nil, frame.ErrInvalid
-	}
-	points := make([]frame.ContractRef, 0, len(names))
-	for _, name := range names {
-		point, configured := b.points[name]
-		if !configured {
-			return nil, frame.ErrContractMismatch
-		}
-		points = append(points, point)
-	}
-	return points, nil
-}
-
-// A close that arrives before capture reserves the original identity as closed.
-// Otherwise a delayed request could create a lease after cleanup was acknowledged.
-func (b *Bridge) CloseSnapshot(ctx context.Context, token, snapshotID string) error {
-	session, err := b.anySession(token)
-	if err != nil {
-		return err
-	}
-	if !frame.ValidName(snapshotID) {
-		return frame.ErrInvalid
-	}
-	if b.sealed(session) {
-		// Sealing already discarded every lease of this Realm.
-		return nil
-	}
-	identity := controlRequestIdentity{Kind: closeSnapshotOperation, Realm: session.realm}
-	for {
-		operation, replay, err := b.begin(ctx, snapshotID, identity, func(*controlOperation) error {
-			return nil
-		})
-		switch {
-		case err != nil:
-			return err
-		case !replay:
-			if err := b.reserveReceipt(ctx, operation); err != nil {
-				return errors.Join(err, b.finish(ctx, operation, nil))
+	selections := make([]framehost.SelectionRef, 0, len(request.Selections))
+	for _, choice := range request.Selections {
+		chosen := make([]framehost.CandidateRef, 0, len(choice.PublicationIDs))
+		for _, id := range choice.PublicationIDs {
+			member, found := published[id]
+			if !found {
+				return framehost.BindingPlan{}, framehost.ErrStaleBinding
 			}
-			return b.finish(ctx, operation, nil)
+			chosen = append(chosen, member)
 		}
-		if _, err := frame.AwaitCompletion(ctx, operation.done); err != nil {
-			return err
-		}
-		b.mu.Lock()
-		original, err := b.operationLocked(ctx, snapshotID)
+		selection, err := framehost.SelectRefs(catalog, choice.Point, choice.Rule, chosen...)
 		if err != nil {
-			b.mu.Unlock()
-			return err
+			return framehost.BindingPlan{}, err
 		}
-		if original == nil {
-			b.mu.Unlock()
-			// A joined capture may have rolled back its reservation. Close must
-			// claim that now-unowned identity before acknowledging terminal cleanup.
-			continue
-		}
-		if err := identity.admitReplay(original.controlRequestIdentity); err != nil {
-			b.mu.Unlock()
-			return err
-		}
-		select {
-		case <-original.done:
-			b.discardSnapshotLocked(session, snapshotID)
-			b.mu.Unlock()
-			return nil
-		default:
-			b.mu.Unlock()
-		}
+		selections = append(selections, selection)
 	}
-}
-
-func hasDuplicate(values []string) bool {
-	seen := make(map[string]bool, len(values))
-	for _, value := range values {
-		if value == "" || seen[value] {
-			return true
-		}
-		seen[value] = true
-	}
-	return false
+	return framehost.Capture(catalog, selections...)
 }

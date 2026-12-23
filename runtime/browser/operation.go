@@ -19,11 +19,9 @@ import (
 type operationKind string
 
 const (
-	acquireOperation       operationKind = "acquire"
-	acquirePlanOperation   operationKind = "acquirePlan"
-	snapshotOperation      operationKind = "snapshot"
-	closeSnapshotOperation operationKind = "closeSnapshot"
-	publishOperation       operationKind = "publish"
+	acquireOperation     operationKind = "acquire"
+	acquirePlanOperation operationKind = "acquirePlan"
+	publishOperation     operationKind = "publish"
 )
 
 // controlRequestIdentity is what a repeated operation ID must match: the same
@@ -69,8 +67,8 @@ func (b *Bridge) begin(ctx context.Context, id string, request controlRequestIde
 		return nil, false, err
 	}
 	if original != nil {
-		if err := request.admitReplay(original.controlRequestIdentity); err != nil {
-			return nil, false, err
+		if original.controlRequestIdentity != request {
+			return nil, false, sqlite.ErrConflict
 		}
 		return original, true, nil
 	}
@@ -80,24 +78,6 @@ func (b *Bridge) begin(ctx context.Context, id string, request controlRequestIde
 	}
 	b.operations[id] = &operationSlot{original: operation}
 	return operation, false, nil
-}
-
-func (request controlRequestIdentity) admitReplay(original controlRequestIdentity) error {
-	if request.Kind == snapshotOperation || request.Kind == closeSnapshotOperation {
-		if original.Realm != request.Realm {
-			return framehost.ErrFenced
-		}
-		// Closing and capturing observe the same lease identity. A close can
-		// claim that identity before a delayed capture reaches the Bridge.
-		if original.Kind == closeSnapshotOperation ||
-			request.Kind == closeSnapshotOperation && original.Kind == snapshotOperation {
-			return nil
-		}
-	}
-	if original != request {
-		return sqlite.ErrConflict
-	}
-	return nil
 }
 
 func (b *Bridge) finish(ctx context.Context, operation *controlOperation, failure error) error {
@@ -247,13 +227,9 @@ func (b *Bridge) reserveReceipt(ctx context.Context, operation *controlOperation
 	if err != nil {
 		return err
 	}
-	switch operation.Kind {
-	case publishOperation, acquireOperation, acquirePlanOperation:
-		if maximum > math.MaxInt64-b.config.MaxMessageBytes {
-			return frame.ErrCapacity
-		}
-		maximum += b.config.MaxMessageBytes
+	if maximum > math.MaxInt64-b.config.MaxMessageBytes {
+		return frame.ErrCapacity
 	}
-	operation.receiptReservation, err = b.store.ReserveRealmReceipt(ctx, operation.id, identity, maximum)
+	operation.receiptReservation, err = b.store.ReserveRealmReceipt(ctx, operation.id, identity, maximum+b.config.MaxMessageBytes)
 	return err
 }

@@ -81,8 +81,7 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
     validateRoute: vi.fn<HostControl["validateRoute"]>(async () => {
       throw new Error("fixture requires an explicit event route");
     }),
-    snapshot: vi.fn<HostControl["snapshot"]>(async () => ({ id: "snapshot", authority, points: [] })),
-    closeSnapshot: vi.fn<HostControl["closeSnapshot"]>(async () => {}),
+    snapshot: vi.fn<HostControl["snapshot"]>(async () => ({ reads: [], candidates: [] })),
     publish: vi.fn<HostControl["publish"]>(async (request) => {
       const result: PublicationResult = {
         decision: "accepted",

@@ -805,12 +805,7 @@ describe("approved browser execution", () => {
           resolve = yes;
         }),
     );
-    const admitted = f.runtime.acquire({
-      operationId: "late",
-      snapshotId: "snapshot",
-      execution: live.identity,
-      selections: [],
-    });
+    const admitted = f.runtime.acquire({ operationId: "late", reads: [], execution: live.identity, selections: [] });
     const rejected = expect(admitted).rejects.toMatchObject({ code: "outcome_unknown" });
     f.runtime.disconnect();
     resolve(grant);
@@ -829,12 +824,12 @@ describe("approved browser execution", () => {
       .mockRejectedValueOnce(new RealmError("capacity", "receipt capacity"))
       .mockRejectedValueOnce(new RealmError("unavailable", "receipt recovery unavailable"))
       .mockResolvedValue(grant);
-    const request = { operationId: "one-admission", snapshotId: "snapshot", execution: live.identity, selections: [] };
+    const request = { operationId: "one-admission", reads: [], execution: live.identity, selections: [] };
     await expect(f.runtime.acquire(request)).rejects.toThrow("lost reply");
     expect(f.runtime.hasPendingAcquisition(request.operationId)).toBe(true);
-    await expect(f.runtime.acquire({ ...request, snapshotId: "changed" })).rejects.toMatchObject({
-      code: "invalid_plan",
-    });
+    await expect(
+      f.runtime.acquire({ ...request, reads: [{ point: additions.ref, revision: "changed" }] }),
+    ).rejects.toMatchObject({ code: "invalid_plan" });
     for (const code of ["capacity", "unavailable"]) {
       await expect(f.runtime.acquire(request)).rejects.toMatchObject({ code });
       expect(f.runtime.hasPendingAcquisition(request.operationId)).toBe(true);
@@ -864,12 +859,7 @@ describe("approved browser execution", () => {
       vi.mocked(f.control.validateUse).mockRejectedValueOnce(
         new RealmError("capacity", "validation admission unavailable"),
       );
-      const request = {
-        operationId: grant.operationId,
-        snapshotId: "snapshot",
-        execution: live.identity,
-        selections: [],
-      };
+      const request = { operationId: grant.operationId, reads: [], execution: live.identity, selections: [] };
       const accept = () => (entrance === "acquire" ? f.runtime.acquire(request) : f.runtime.accept(grant));
       await expect(accept()).rejects.toMatchObject({ code: "capacity" });
       expect(f.runtime.hasPendingAcquisition(request.operationId)).toBe(true);
@@ -898,7 +888,7 @@ describe("approved browser execution", () => {
             operationId: childGrant.operationId,
             parentUseId: parent.id,
             execution: live.identity,
-            snapshotId: "snapshot",
+            reads: [],
             selections: [],
           }));
       let release!: () => void;
@@ -934,7 +924,7 @@ describe("approved browser execution", () => {
       operationId: "unknown-child",
       parentUseId: parent.id,
       execution: live.identity,
-      snapshotId: "snapshot",
+      reads: [],
       selections: [],
     };
     vi.mocked(f.control.acquire).mockRejectedValue(new RealmError("outcome_unknown", "lost acknowledgement"));
@@ -972,7 +962,7 @@ describe("approved browser execution", () => {
               operationId: child.operationId,
               parentUseId: parent.id,
               execution: live.identity,
-              snapshotId: "snapshot",
+              reads: [],
               selections: [],
             });
       const outcome = result.then(
@@ -1057,7 +1047,7 @@ describe("approved browser execution", () => {
           ? f.runtime.acquireFrom((signal) => requestGrant("product-" + index, signal))
           : f.runtime.acquire({
               operationId: "portable-" + index,
-              snapshotId: "snapshot",
+              reads: [],
               execution: live.identity,
               selections: [],
             }),
@@ -1097,7 +1087,7 @@ describe("approved browser execution", () => {
     const acquired = f.runtime.acquire({
       operationId: grant.operationId,
       execution: live.identity,
-      snapshotId: "snapshot",
+      reads: [],
       selections: [],
     });
     const accepted = f.runtime.accept(grant);
@@ -1118,12 +1108,7 @@ describe("approved browser execution", () => {
     const f = fixture({ reader }, 2);
     const live = await f.runtime.prepare(readerPlan("a"));
     const grant = f.grant("a", live.objects, "original");
-    const request = {
-      operationId: grant.operationId,
-      execution: live.identity,
-      snapshotId: "snapshot",
-      selections: [],
-    };
+    const request = { operationId: grant.operationId, execution: live.identity, reads: [], selections: [] };
     vi.mocked(f.control.acquire).mockResolvedValue(grant);
     const original = await f.runtime.acquire(request);
     await original.close();
@@ -1176,23 +1161,18 @@ describe("approved browser execution", () => {
     const live = await f.runtime.prepare(readerPlan("a"));
     const grant = f.grant("a", live.objects, "original");
     const original = await f.runtime.accept(grant);
-    const request = {
-      operationId: grant.operationId,
-      execution: live.identity,
-      snapshotId: "snapshot",
-      selections: [],
-    };
+    const request = { operationId: grant.operationId, execution: live.identity, reads: [], selections: [] };
     vi.mocked(f.control.acquire)
       .mockRejectedValueOnce(new RealmError("invalid_plan", "operation has a different original input"))
       .mockResolvedValueOnce(grant);
-    await expect(f.runtime.acquire({ ...request, snapshotId: "foreign" })).rejects.toMatchObject({
-      code: "invalid_plan",
-    });
+    await expect(
+      f.runtime.acquire({ ...request, reads: [{ point: additions.ref, revision: "foreign" }] }),
+    ).rejects.toMatchObject({ code: "invalid_plan" });
     expect(original.lifetime.closing).toBe(false);
     expect(await f.runtime.acquire(request)).toBe(original);
-    await expect(f.runtime.acquire({ ...request, snapshotId: "foreign" })).rejects.toMatchObject({
-      code: "invalid_plan",
-    });
+    await expect(
+      f.runtime.acquire({ ...request, reads: [{ point: additions.ref, revision: "foreign" }] }),
+    ).rejects.toMatchObject({ code: "invalid_plan" });
     expect(f.control.acquire).toHaveBeenCalledTimes(2);
     await f.runtime.close();
   });
@@ -1734,7 +1714,6 @@ async function closedHandles() {
     validateUse: async () => {},
     validateRoute: async () => event.ref,
     snapshot: unavailable,
-    closeSnapshot: unavailable,
     publish: async (request) => ({
       decision: "accepted",
       publication: {
@@ -1899,7 +1878,7 @@ it("returns each confirmed refusal's reservation without closing the execution",
   vi.mocked(f.control.publish).mockRejectedValue(refusal);
   for (let index = 0; index < 12; index++) {
     await expect(
-      runtime.acquire({ operationId: String(index), execution: identity, snapshotId: "expired", selections: [] }),
+      runtime.acquire({ operationId: String(index), execution: identity, reads: [], selections: [] }),
     ).rejects.toBe(refusal);
     expect(runtime.hasPendingAcquisition(String(index))).toBe(false);
     await expect(runtime.publish(identity, additions, "item", { title: "x" }, { value: "x" })).rejects.toBe(refusal);

@@ -197,19 +197,16 @@ func (e *bridgeEnvironment) admit(plan browser.LocalPlan) {
 
 func (e *bridgeEnvironment) selectionRequest(plan browser.LocalPlan, operation string) browser.AcquireRequest {
 	e.t.Helper()
-	snapshot, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name, e.second.Ref().Name))
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	request := browser.AcquireRequest{OperationID: operation, SnapshotID: snapshot.ID, Execution: plan.Execution, Selections: []browser.Selection{}}
-	for _, point := range snapshot.Points {
-		tokens := []string{}
-		for _, candidate := range point.Candidates {
-			if candidate.Source.InstallationID == plan.Unit.Source.InstallationID {
-				tokens = append(tokens, candidate.Token)
+	snapshot := e.snapshot(e.first.Ref(), e.second.Ref())
+	request := browser.AcquireRequest{OperationID: operation, Execution: plan.Execution, Reads: snapshot.Reads, Selections: []browser.Selection{}}
+	for _, read := range snapshot.Reads {
+		chosen := []string{}
+		for _, candidate := range snapshot.Candidates {
+			if candidate.Source.Contract == read.Point && candidate.Source.InstallationID == plan.Unit.Source.InstallationID {
+				chosen = append(chosen, candidate.PublicationID)
 			}
 		}
-		request.Selections = append(request.Selections, browser.Selection{Point: point.Point, Candidates: tokens, Rule: "test/all/1"})
+		request.Selections = append(request.Selections, browser.Selection{Point: read.Point, Rule: "test/all/1", PublicationIDs: chosen})
 	}
 	return request
 }
@@ -412,12 +409,9 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 		t.Fatalf("withdraw: %+v %v", withdrawn, err)
 	}
 	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), nil, "withdrawal revoked an already admitted Use")
-	snapshot, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name))
-	testcheck.NoError(t, err)
-	if len(snapshot.Points[0].Candidates) != 1 {
+	if snapshot := e.snapshot(e.first.Ref()); len(snapshot.Candidates) != 1 {
 		t.Fatalf("withdrawn candidate remained visible: %+v", snapshot)
 	}
-	testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, snapshot.ID))
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant))
 	testcheck.NoError(t, err)
 	proof := executionProof(plan)
@@ -465,11 +459,9 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 	if err != nil || len(uses) != 1 || !uses[0].Released() {
 		t.Fatalf("execution exit was acknowledged before its Use released: %+v %v", uses, err)
 	}
-	snapshot, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name))
-	if err != nil || len(snapshot.Points) != 1 || len(snapshot.Points[0].Candidates) != 0 {
-		t.Fatalf("execution exit left its dynamic publication visible: %+v %v", snapshot, err)
+	if snapshot := e.snapshot(e.first.Ref()); len(snapshot.Candidates) != 0 {
+		t.Fatalf("execution exit left its dynamic publication visible: %+v", snapshot)
 	}
-	testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, snapshot.ID))
 }
 
 func TestControlHTTPAuthenticationAndStrictInput(t *testing.T) {
@@ -716,16 +708,12 @@ func TestBridgeRejectsUnusableConfiguration(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil remote source")
 	service, err := frame.NewContract[string]("test.service", "1")
 	testcheck.NoError(t, err)
-	otherVersion, err := frame.NewPoint[testMetadata, browser.Object](e.first.Ref().Name, "2")
-	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		name   string
 		points []frame.ContractRef
 	}{
 		{name: "invalid reference", points: []frame.ContractRef{{}}},
 		{name: "service contract", points: []frame.ContractRef{service.Ref()}},
-		{name: "duplicate point", points: []frame.ContractRef{e.first.Ref(), e.first.Ref()}},
-		{name: "ambiguous versions", points: []frame.ContractRef{e.first.Ref(), otherVersion.Ref()}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: test.points})
@@ -900,9 +888,7 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	capture("ready", e.readyReport(plan))
 	testcheck.NoError(t, <-activated)
 	capture("poll", browser.PollRequest{})
-	var snapshot browser.Snapshot
-	testcheck.NoError(t, json.Unmarshal(capture("snapshot", snapshotRequest(e.first.Ref().Name)), &snapshot))
-	capture("closeSnapshot", snapshot.ID)
+	capture("snapshot", []frame.ContractRef{e.first.Ref()})
 	request := e.selectionRequest(plan, "acquire")
 	var grant browser.UseGrant
 	testcheck.NoError(t, json.Unmarshal(capture("acquire", request), &grant))

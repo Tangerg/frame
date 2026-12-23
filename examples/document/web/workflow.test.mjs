@@ -71,10 +71,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   let themeSignal;
   const previewExecutions = new Set();
   let releasedPreviewUses = 0;
-  let refusedSnapshot;
-  let closedRefusedSnapshot = false;
-  let lostSnapshot;
-  const snapshotCloses = [];
+  let snapshotLost = false;
   let loseAcquire = false;
   let lostRequest, lostGrant;
   let replayed = false,
@@ -101,16 +98,6 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       });
     }
     const message = url.pathname === "/frame/control" ? JSON.parse(init.body) : undefined;
-    if (message?.method === "snapshot" && !refusedSnapshot) {
-      refusedSnapshot = message.input.operationId;
-      const refusal = await originalFetch(url, {
-        ...init,
-        body: JSON.stringify({ ...message, input: { ...message.input, points: [] } }),
-      });
-      assert.equal(refusal.status, 400);
-      return refusal;
-    }
-    if (message?.method === "closeSnapshot" && message.input === refusedSnapshot) closedRefusedSnapshot = true;
     const reply = await originalFetch(url, init);
     if (url.pathname === "/api/preview/activate" && activationRequests === 2) {
       assert.equal(reply.ok, true);
@@ -118,14 +105,9 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     }
     if (message && reply.ok) {
       if (message.method === "ready") previewExecutions.add(message.input.execution.id);
-      if (message.method === "snapshot" && !lostSnapshot) {
-        lostSnapshot = message.input.operationId;
-        assert.equal((await reply.json()).id, lostSnapshot);
-        throw new Error("snapshot acknowledgement lost after host commit");
-      }
-      if (message.method === "closeSnapshot" && message.input === lostSnapshot && snapshotCloses.length < 2) {
-        snapshotCloses.push(message.input);
-        if (snapshotCloses.length === 1) throw new Error("snapshot close acknowledgement lost after host commit");
+      if (message.method === "snapshot" && !snapshotLost) {
+        snapshotLost = true;
+        throw new Error("snapshot reply lost");
       }
       if (message.method === "acquire" && loseAcquire) {
         loseAcquire = false;
@@ -181,27 +163,10 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   element("task").value = "workflow-original";
   element("convert").click();
   await until(
-    () => !element("convert").disabled && !!refusedSnapshot,
+    () => !element("convert").disabled && snapshotLost,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.match(element("error").textContent, /the control request/);
-  element("run").click();
-  await until(
-    () => !element("run").disabled && !!lostSnapshot,
-    () => element("error").textContent + host.diagnostics,
-  );
-  assert.equal(closedRefusedSnapshot, false, "refusal left no snapshot to close");
   assert.match(element("error").textContent, /control transport/);
-  for (const observed of [1, 2]) {
-    element("reconnect").click();
-    await until(
-      () => !element("reconnect").disabled && snapshotCloses.length === observed,
-      () => element("error").textContent + host.diagnostics,
-    );
-    assert.equal(snapshotCloses[observed - 1], lostSnapshot);
-    if (observed === 1) assert.match(element("error").textContent, /control transport/);
-    else assert.equal(element("error").textContent, "");
-  }
   element("run").click();
   await until(
     () => !element("run").disabled && element("error").textContent === "theme failure",
@@ -372,7 +337,7 @@ test("dynamic native publication exits through its original execution and resend
       native,
     );
     assert.equal(publication.outcome.decision, "accepted");
-    const snapshot = await session.snapshot({ operationId: crypto.randomUUID(), points: [point.ref.name] });
+    const snapshot = await session.snapshot([point.ref]);
     const choice = select(
       snapshot,
       point,
@@ -380,11 +345,11 @@ test("dynamic native publication exits through its original execution and resend
       (choices) => choices.filter((entry) => entry.candidate.source.export === "dynamic-preview"),
       (metadata) => metadata,
     );
-    assert.equal(choice.candidates.length, 1);
+    assert.equal(choice.publicationIds.length, 1);
     const use = await session.acquire({
       operationId: crypto.randomUUID(),
-      snapshotId: snapshot.id,
       execution: execution,
+      reads: snapshot.reads,
       selections: [choice],
     });
     await use.with(publication.object, point, (value) => {

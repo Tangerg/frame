@@ -15,13 +15,11 @@ type operationResult interface{ controlResult() }
 type acquiredUse struct{ grant UseGrant }
 type publishedObject struct{ publication Publication }
 type publicationRefusal struct{ problem string }
-type completedSnapshot struct{}
 type failedOperation struct{ cause error }
 
 func (acquiredUse) controlResult()        {}
 func (publishedObject) controlResult()    {}
 func (publicationRefusal) controlResult() {}
-func (completedSnapshot) controlResult()  {}
 func (failedOperation) controlResult()    {}
 
 func (o *controlOperation) acceptGrant(grant UseGrant) {
@@ -50,13 +48,7 @@ func (o *controlOperation) conclude(failure error) error {
 		return failure
 	}
 	if failure == nil {
-		switch o.Kind {
-		case snapshotOperation, closeSnapshotOperation:
-			o.result = completedSnapshot{}
-			return nil
-		default:
-			failure = unknownControlFailure()
-		}
+		failure = unknownControlFailure()
 	}
 	o.result = failedOperation{cause: failure}
 	return failure
@@ -100,20 +92,6 @@ func (o *controlOperation) publicationResult() (PublicationResult, error) {
 	}
 }
 
-func (o *controlOperation) snapshotResult() error {
-	switch result := o.result.(type) {
-	case failedOperation:
-		return result.cause
-	case completedSnapshot:
-		if o.Kind == closeSnapshotOperation {
-			return frame.ErrClosed
-		}
-		return nil
-	default:
-		return framehost.ErrUnavailable
-	}
-}
-
 func (o *controlOperation) receipt() controlReceipt {
 	receipt := controlReceipt{controlRequestIdentity: o.controlRequestIdentity}
 	switch result := o.result.(type) {
@@ -135,24 +113,18 @@ func (r controlReceipt) result(id string, key *realmSigner) (operationResult, er
 		return nil, sqlite.ErrConflict
 	}
 	switch r.Kind {
-	case acquireOperation, acquirePlanOperation, publishOperation, snapshotOperation, closeSnapshotOperation:
+	case acquireOperation, acquirePlanOperation:
+		if len(r.Failures) == 0 {
+			return r.acquired(id, key)
+		}
+	case publishOperation:
+		if len(r.Failures) == 0 {
+			return r.published(id)
+		}
 	default:
 		return nil, sqlite.ErrConflict
 	}
-	if len(r.Failures) != 0 {
-		return r.failure()
-	}
-	switch r.Kind {
-	case acquireOperation, acquirePlanOperation:
-		return r.acquired(id, key)
-	case publishOperation:
-		return r.published(id)
-	default:
-		if r.Grant != nil || r.Publication != nil {
-			return nil, sqlite.ErrConflict
-		}
-		return completedSnapshot{}, nil
-	}
+	return r.failure()
 }
 
 func (r controlReceipt) failure() (operationResult, error) {

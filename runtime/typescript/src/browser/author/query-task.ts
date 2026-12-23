@@ -1,21 +1,21 @@
+import type { ContractRef } from "@frame/sdk";
 import { RealmError } from "../error.js";
-import { isControlRefusal, type RealmSession, type Use } from "../index.js";
-import type { AcquireRequest, Execution, Snapshot, SnapshotRequest } from "../../protocol.generated.js";
+import type { RealmSession, Use } from "../index.js";
+import type { AcquireRequest, Execution, Snapshot } from "../../protocol.generated.js";
 
 export interface Query<T> {
-  readonly points: readonly string[];
+  readonly points: readonly ContractRef[];
   select(snapshot: Snapshot): AcquireRequest["selections"];
   call(use: Use): Promise<T>;
 }
 
+/** A task stays bound to the Host only by an acquisition of unknown outcome or by its open Use. */
 export class QueryTask<T> {
   readonly #operationId = crypto.randomUUID();
-  readonly #capture: SnapshotRequest;
   readonly #execution: Execution;
   readonly #query: Query<T>;
   #session?: RealmSession;
   #request?: AcquireRequest;
-  #captureDispatched = false;
   #acquiring?: Promise<Use>;
   #use?: Use;
   #result?: Promise<T>;
@@ -27,7 +27,6 @@ export class QueryTask<T> {
     this.#session = session;
     this.#execution = Object.freeze({ ...execution });
     this.#query = query;
-    this.#capture = Object.freeze({ operationId: crypto.randomUUID(), points: Object.freeze([...query.points]) });
     this.#onSettled = onSettled;
   }
 
@@ -56,66 +55,51 @@ export class QueryTask<T> {
 
   #acquire(): Promise<Use> {
     if (this.#use) return Promise.resolve(this.#use);
-    if (this.#acquiring) return this.#acquiring;
-    this.#acquiring = Promise.resolve()
-      .then(async () => {
-        if (!this.#request) {
-          if (this.#closing) throw new RealmError("closed", "query task is closing");
-          const previouslyDispatched = this.#captureDispatched;
-          this.#captureDispatched = true;
-          let snapshot: Snapshot;
-          try {
-            snapshot = await this.#session!.snapshot(this.#capture);
-          } catch (error) {
-            if (!previouslyDispatched && isControlRefusal(error)) this.#forget();
-            throw error;
-          }
-          if (this.#closing) throw new RealmError("closed", "query task is closing");
-          try {
-            this.#request = Object.freeze({
-              operationId: this.operationId,
-              snapshotId: snapshot.id,
-              execution: this.#execution,
-              selections: this.#query.select(snapshot),
-            });
-          } catch (error) {
-            this.#closing = true;
-            try {
-              await this.#session!.closeSnapshot(this.#capture.operationId);
-            } catch (closeFailure) {
-              throw new AggregateError([error, closeFailure], "snapshot selection and cleanup failed");
-            }
-            this.#forget();
-            throw error;
-          }
-        }
-        const use = await this.#session!.acquire(this.#request);
-        this.#use = use;
-        use.lifetime.observeExit((outcome) => {
-          if (outcome.status === "released" && !this.#closing) this.#forget();
-        });
-        return use;
-      })
-      .finally(() => {
-        this.#acquiring = undefined;
-      });
+    this.#acquiring ??= this.#dispatch(this.#session!).finally(() => {
+      this.#acquiring = undefined;
+    });
     return this.#acquiring;
+  }
+
+  async #dispatch(session: RealmSession): Promise<Use> {
+    try {
+      this.#request ??= await this.#choose(session);
+      const use = await session.acquire(this.#request);
+      this.#use = use;
+      use.lifetime.observeExit((outcome) => {
+        if (outcome.status === "released" && !this.#closing) this.#forget();
+      });
+      return use;
+    } catch (error) {
+      if (!session.hasPendingAcquisition(this.#operationId)) this.#forget();
+      throw error;
+    }
+  }
+
+  async #choose(session: RealmSession): Promise<AcquireRequest> {
+    const snapshot = await session.snapshot(this.#query.points);
+    if (this.#closing) throw new RealmError("closed", "query task is closing");
+    return Object.freeze({
+      operationId: this.#operationId,
+      execution: this.#execution,
+      reads: snapshot.reads,
+      selections: this.#query.select(snapshot),
+    });
   }
 
   async #release(): Promise<void> {
     const session = this.#session;
     if (!session) return;
-    if (!this.#use && this.#captureDispatched) await session.closeSnapshot(this.#capture.operationId);
     try {
       await this.#acquiring;
     } catch {
       // Closing resolves the same admission below; run already reports its error.
     }
-    if (!this.#use && this.#request && session.hasPendingAcquisition(this.operationId)) {
+    if (!this.#use && session.hasPendingAcquisition(this.#operationId)) {
       try {
         await this.#acquire();
       } catch (error) {
-        if (session.hasPendingAcquisition(this.operationId)) throw error;
+        if (session.hasPendingAcquisition(this.#operationId)) throw error;
       }
     }
     if (this.#use) {

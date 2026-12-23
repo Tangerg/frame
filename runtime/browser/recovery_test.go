@@ -455,11 +455,10 @@ func TestReconnectTransientFailurePreservesRealm(t *testing.T) {
 				testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 			}
 			result, err = e.bridge.Reconnect(e.ctx, e.credentials.Token, request)
-			_, snapshotErr := e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: "after-transient", Points: []string{e.first.Ref().Name}})
+			_, snapshotErr := e.bridge.Snapshot(e.ctx, e.credentials.Token, nil)
 			if err != nil || result.Mode != browser.Revalidated || snapshotErr != nil {
 				t.Fatalf("transient %s validation permanently sealed original realm: retry=%+v err=%v snapshot=%v", mode, result, err, snapshotErr)
 			}
-			testcheck.NoError(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, "after-transient"))
 		})
 	}
 }
@@ -473,64 +472,50 @@ func TestReconnectStaleAuthoritySealsRealm(t *testing.T) {
 	if err != nil || result.Mode != browser.CleanupOnly {
 		t.Fatalf("stale authority was not fenced: result=%+v err=%v", result, err)
 	}
-	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, browser.SnapshotRequest{OperationID: "after-stale", Points: []string{e.first.Ref().Name}})
+	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, nil)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "stale authority kept the realm live")
 }
 
-func TestSharedStoreReservesSnapshotForItsOriginalRealm(t *testing.T) {
-	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "receipt-identity.db"), true, func(config *browser.BridgeConfig) {
-		config.MaxPending = 1
-		config.Points = config.Points[:1]
-	})
-	other, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, Points: []frame.ContractRef{e.first.Ref()}, MaxPending: 1})
+func TestSharedStoreGivesOneOperationOneOwner(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "receipt-identity.db"), true)
+	_, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "shared", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	bridges := []*browser.Bridge{e.bridge, other}
-	credentials := make([]browser.Credentials, len(bridges))
-	for i, bridge := range bridges {
-		credentials[i], err = bridge.OpenRealm(e.ctx, fmt.Sprintf("open-realm-%d", i), "0123456789abcdef0123456789abcdef")
+	// Neither Bridge drives the unit, so the owner of an operation records its own
+	// refusal and the other Bridge conflicts with that identity instead.
+	bridges, credentials := make([]*browser.Bridge, 2), make([]browser.Credentials, 2)
+	for i := range bridges {
+		bridges[i], err = browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, MaxPending: 1})
 		testcheck.NoError(t, err)
-		t.Cleanup(func() { testcheck.Check(t, bridge.SealRealm(e.ctx, credentials[i].Token)) })
+		credentials[i], err = bridges[i].OpenRealm(e.ctx, fmt.Sprintf("open-realm-%d", i), "0123456789abcdef0123456789abcdef")
+		testcheck.NoError(t, err)
 	}
-	type result struct {
-		bridge   int
-		snapshot browser.Snapshot
-		err      error
-	}
+	root := frame.ExportRef{InstallationID: "shared", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
+	plan, err := e.host.PlanWith(e.ctx, credentials[0].Realm, nil, root)
+	testcheck.NoError(t, err)
 	for iteration := range 8 {
-		request := browser.SnapshotRequest{OperationID: fmt.Sprintf("shared-capture-%d", iteration), Points: []string{e.first.Ref().Name}}
 		start := make(chan struct{})
-		completed := make(chan result, len(bridges))
+		completed := make(chan error, len(bridges))
 		for i, bridge := range bridges {
 			go func() {
 				<-start
-				snapshot, err := bridge.Snapshot(e.ctx, credentials[i].Token, request)
-				completed <- result{bridge: i, snapshot: snapshot, err: err}
+				_, err := bridge.AcquirePlan(e.ctx, credentials[i].Token, fmt.Sprintf("shared-%d", iteration), plan, "")
+				completed <- err
 			}()
 		}
 		close(start)
-		var accepted []result
+		owners := 0
 		for range bridges {
-			outcome := testcheck.Await(t, e.ctx, completed, "completed")
-			if outcome.err == nil {
-				accepted = append(accepted, outcome)
-				continue
-			}
-			if errors.Is(outcome.err, sqlite.ErrIndeterminate) || !errors.Is(outcome.err, sqlite.ErrConflict) && !errors.Is(outcome.err, framehost.ErrFenced) {
-				t.Fatalf("another Realm was not refused before capture: %v", outcome.err)
+			err := testcheck.Await(t, e.ctx, completed, "completed")
+			if errors.Is(err, framehost.ErrUnavailable) {
+				owners++
+			} else if !errors.Is(err, sqlite.ErrConflict) || errors.Is(err, sqlite.ErrIndeterminate) {
+				t.Fatalf("another Realm was not refused by the original identity: %v", err)
 			}
 		}
-		if len(accepted) != 1 || accepted[0].snapshot.ID != request.OperationID {
-			t.Fatalf("one operation acquired %d snapshot owners: %+v", len(accepted), accepted)
-		}
-		winner := accepted[0]
-		testcheck.ErrorIs(t, bridges[winner.bridge].CloseSnapshot(e.ctx, credentials[winner.bridge].Token, winner.snapshot.ID), nil, "original snapshot could not close")
+		testcheck.Equal(t, owners, 1, "operation owners")
 		for i, bridge := range bridges {
-			fresh := snapshotRequest(e.first.Ref().Name)
-			snapshot, err := bridge.Snapshot(e.ctx, credentials[i].Token, fresh)
-			if err != nil || snapshot.ID != fresh.OperationID {
-				t.Fatalf("bridge %d retained a stranded operation or lease: %+v, %v", i, snapshot, err)
-			}
-			testcheck.NoError(t, bridge.CloseSnapshot(e.ctx, credentials[i].Token, snapshot.ID))
+			_, err := bridge.AcquirePlan(e.ctx, credentials[i].Token, fmt.Sprintf("fresh-%d-%d", iteration, i), plan, "")
+			testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "shared operation stranded its pending slot")
 		}
 	}
 }

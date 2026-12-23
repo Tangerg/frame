@@ -40,12 +40,12 @@ func TestArchiveRetryKeepsOneControlSlot(t *testing.T) {
 	}
 	const originalID = "original"
 	original, _, err := bridge.begin(ctx, originalID, controlRequestIdentity{
-		Kind: closeSnapshotOperation, Realm: framehost.RealmID("realm"),
+		Kind: acquireOperation, Realm: framehost.RealmID("realm"),
 	}, func(*controlOperation) error { return nil })
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, bridge.reserveReceipt(ctx, original))
 	// An interrupted archive leaves the original result and its durable reservation.
-	original.conclude(nil)
+	original.conclude(captureControlFailure(framehost.ErrUnavailable))
 	close(original.done)
 
 	locked, release := make(chan struct{}), make(chan struct{})
@@ -142,7 +142,7 @@ func TestReceiptRejectsContradictoryBusinessResults(t *testing.T) {
 		{"grant_and_publication", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: acquireOperation, Realm: realm}, Grant: &grant, Publication: &accepted}},
 		{"grant_from_other_operation", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: acquireOperation, Realm: realm}, Grant: &UseGrant{OperationID: "other", ID: "use", Realm: realm}}},
 		{"stored_approval_token", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: acquireOperation, Realm: realm}, Grant: &UseGrant{OperationID: "operation", ID: "use", Realm: realm, ApprovalToken: "competing-token"}}},
-		{"snapshot_with_grant", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: snapshotOperation, Realm: realm}, Grant: &grant}},
+		{"publication_with_grant", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Grant: &grant}},
 		{"publication_without_result", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}}},
 		{"publication_without_object", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Accepted}}},
 		{"publication_and_refusal", controlReceipt{controlRequestIdentity: controlRequestIdentity{Kind: publishOperation, Realm: realm}, Publication: &PublicationResult{Decision: Accepted, Publication: &publication, Problem: "refused"}}},
@@ -333,14 +333,14 @@ func TestReceiptLookupCancellationBelongsToTheObserver(t *testing.T) {
 			defer store.Close()
 			bridge := &Bridge{store: store, config: BridgeConfig{MaxPending: 1}, operations: make(map[string]*operationSlot)}
 			const id = "original"
-			identity := controlRequestIdentity{Kind: closeSnapshotOperation, Realm: framehost.RealmID("realm")}
+			identity := controlRequestIdentity{Kind: acquireOperation, Realm: framehost.RealmID("realm")}
 			original, _, err := bridge.begin(ctx, id, identity, func(*controlOperation) error { return nil })
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, bridge.reserveReceipt(ctx, original))
 			if scenario.archived {
-				testcheck.NoError(t, bridge.finish(ctx, original, nil))
+				testcheck.ErrorIs(t, bridge.finish(ctx, original, framehost.ErrUnavailable), framehost.ErrUnavailable, "archived refusal")
 			} else {
-				original.conclude(nil)
+				original.conclude(captureControlFailure(framehost.ErrUnavailable))
 				close(original.done)
 			}
 

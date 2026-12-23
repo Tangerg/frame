@@ -21,13 +21,12 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 	}
 	identity := controlRequestIdentity{Kind: acquireOperation, Realm: session.realm, Digest: digest}
 	var entry *browserExecution
-	var lease *snapshotLease
 	operation, replay, err := b.begin(ctx, request.OperationID, identity, func(operation *controlOperation) error {
-		entry, lease = session.executions[request.Execution.ID], session.snapshots[request.SnapshotID]
+		entry = session.executions[request.Execution.ID]
 		if session.sealed {
 			return errRealmSealed
 		}
-		if !entry.serves(request.Execution) || lease == nil {
+		if !entry.serves(request.Execution) {
 			return framehost.ErrStaleBinding
 		}
 		operation.execution = entry.plan.Execution.ID
@@ -44,26 +43,11 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 	if err := b.reserveReceipt(ctx, operation); err != nil {
 		return UseGrant{}, err
 	}
-	if err := b.takeLease(session, entry, request.SnapshotID, lease); err != nil {
-		return UseGrant{}, err
-	}
-	plan, err := lease.bind(request.Selections)
+	plan, err := b.capture(ctx, session.realm, request)
 	if err != nil {
 		return UseGrant{}, err
 	}
 	return b.acquireUse(ctx, session, entry, plan, operation)
-}
-
-// takeLease consumes the Snapshot lease exactly once, including for an
-// acquisition whose selection later fails.
-func (b *Bridge) takeLease(session *realmSession, entry *browserExecution, id string, lease *snapshotLease) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if session.sealed || entry.isFenced() || session.executions[entry.attempt.ID] != entry || session.snapshots[id] != lease {
-		return framehost.ErrStaleBinding
-	}
-	b.discardSnapshotLocked(session, id)
-	return nil
 }
 
 func (b *Bridge) acquireBinding(ctx context.Context, session *realmSession, entry *browserExecution, plan framehost.BindingPlan, parentID string) (framehost.Use, error) {

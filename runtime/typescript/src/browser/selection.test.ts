@@ -24,15 +24,10 @@ function fixture() {
       export: "entry",
       contract: point.ref,
     },
-    token: "original-token",
     metadataJson: '{"priority":1}',
   };
-  const snapshot: Snapshot = {
-    id: "snapshot",
-    authority: { id: "host", epoch: "1" },
-    points: [{ point: point.ref, revision: "1", candidates: [candidate] }],
-  };
-  return { point, candidate, snapshot };
+  const snapshot: Snapshot = { reads: [{ point: point.ref, revision: "1" }], candidates: [candidate] };
+  return { point, snapshot };
 }
 
 function decodePriority(value: unknown): Priority {
@@ -55,14 +50,14 @@ it("returns the exact choices admitted from a policy's single result traversal",
           reads++;
           return reads === 1
             ? choices[0]
-            : { ...choices[0], candidate: { ...choices[0]!.candidate, token: "unadmitted-token" } };
+            : { ...choices[0], candidate: { ...choices[0]!.candidate, publicationId: "unadmitted" } };
         },
       });
       return selected;
     },
     decodePriority,
   );
-  expect(selection.candidates).toEqual(["original-token"]);
+  expect(selection.publicationIds).toEqual(["publication"]);
   expect(reads).toBe(1);
 });
 
@@ -81,7 +76,7 @@ it("freezes a decoded metadata graph without treating a cycle as another value",
     },
     () => metadata,
   );
-  expect(selection.candidates).toEqual(["original-token"]);
+  expect(selection.publicationIds).toEqual(["publication"]);
 });
 
 it("freezes the children of an already frozen decoded parent", () => {

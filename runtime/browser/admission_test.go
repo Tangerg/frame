@@ -432,13 +432,8 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	}))
 	_, err = e.store.ReserveRealmReceipt(e.ctx, fillerID, fillerDigest, defaultHistoryBytes-used-int64(len(fillerID)+len(fillerDigest.String())))
 	testcheck.NoError(t, err)
-	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, snapshotRequest(e.first.Ref().Name))
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new capture escaped history capacity")
 	_, err = e.bridge.Acquire(e.ctx, e.credentials.Token, blocked)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Use escaped history capacity")
-	replay := browser.SnapshotRequest{OperationID: blocked.SnapshotID, Points: []string{e.first.Ref().Name, e.second.Ref().Name}}
-	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, replay)
-	testcheck.ErrorIs(t, err, nil, "refused admission consumed the original selection")
 	replayed, err := e.bridge.Acquire(e.ctx, e.credentials.Token, acquisition)
 	if err != nil || !reflect.DeepEqual(replayed, grant) {
 		t.Fatalf("full history prevented original admission observation: %+v, %v", replayed, err)
@@ -454,7 +449,6 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	if err != nil || resumed != e.credentials {
 		t.Fatalf("original Realm could not resume at capacity: %+v, %v", resumed, err)
 	}
-	testcheck.ErrorIs(t, e.bridge.CloseSnapshot(e.ctx, e.credentials.Token, blocked.SnapshotID), nil, "accepted snapshot could not close at capacity")
 	withdrawal := browser.Withdrawal{Authority: plan.Authority, OperationID: published.Publication.OperationID}
 	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("accepted publication could not withdraw at capacity: %+v, %v", result, err)

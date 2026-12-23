@@ -23,11 +23,11 @@ func connectedService(t *testing.T, implementation frame.Implementation) (frame.
 	testcheck.NoError(t, err)
 	bound := map[string]frame.Service{testHandle: service}
 	delivery := &Deliveries{}
-	left := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	left := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (value.JSON, error) {
 		return delivery.Receive(ctx, raw)
 	})
 	var right *Peer
-	right = NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	right = NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (value.JSON, error) {
 		return DispatchCall(ctx, right, bound, raw)
 	})
 	startTestPeers(t, left, right)

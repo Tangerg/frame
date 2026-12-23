@@ -18,30 +18,27 @@ import (
 	"github.com/samber/lo"
 )
 
-// answer settles one outbound request, independently of its caller's wait.
-type answer interface {
-	read(result any) error
+// answer settles one outbound request, independently of its caller's wait: a
+// failure, or the result it returned.
+type answer struct {
+	result  jsontext.Value
+	failure error
 }
 
-func (m resultMessage) read(result any) error {
-	if err := framevalue.DecodeValue(m.Result, result, "process reply"); err != nil {
+func (a answer) read(result any) error {
+	if a.failure != nil {
+		return a.failure
+	}
+	if err := framevalue.DecodeValue(a.result, result, "process reply"); err != nil {
 		return fmt.Errorf("%w: invalid reply: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return nil
 }
 
-func (m failureMessage) read(any) error { return new(m.Error) }
-
-func (m refusalMessage) read(any) error { return new(m.Refusal) }
-
-type lostReply struct{ cause error }
-
-func (r lostReply) read(any) error { return errors.Join(frame.ErrOutcomeUnknown, r.cause) }
-
 type cancelParams struct {
 	ID string `json:"id"`
 }
-type dispatch func(context.Context, string, jsontext.Value) (jsontext.Value, error)
+type dispatch func(context.Context, string, jsontext.Value) (framevalue.JSON, error)
 
 type pendingRequest struct {
 	method string
@@ -59,13 +56,14 @@ type Peer struct {
 	mu                sync.Mutex
 	maxFrame          int
 	partialFrameBytes int // Minimum complete size of the frame waiting for more input.
-	next              uint64
-	lastIn            uint64
-	pending           map[uint64]pendingRequest
-	running           map[string]context.CancelFunc
-	workers           sync.WaitGroup
-	once              sync.Once
-	closeErr          error
+	// A number names a request in each direction; its text belongs to the wire.
+	next     uint64
+	lastIn   uint64
+	pending  map[uint64]pendingRequest
+	running  map[uint64]context.CancelFunc
+	workers  sync.WaitGroup
+	once     sync.Once
+	closeErr error
 }
 
 func WriteCapacity() int {
@@ -78,7 +76,7 @@ func NewPeer(maxFrame int, handle dispatch) *Peer {
 	return &Peer{
 		handle: handle, ctx: ctx, stop: stop,
 		out: make(chan []byte, WriteCapacity()), maxFrame: maxFrame,
-		pending: make(map[uint64]pendingRequest), running: make(map[string]context.CancelFunc),
+		pending: make(map[uint64]pendingRequest), running: make(map[uint64]context.CancelFunc),
 	}
 }
 
@@ -116,7 +114,7 @@ func (p *Peer) End(err error) {
 	p.once.Do(func() {
 		p.mu.Lock()
 		p.stop(err)
-		lost := lostReply{cause: context.Cause(p.ctx)}
+		lost := answer{failure: errors.Join(frame.ErrOutcomeUnknown, context.Cause(p.ctx))}
 		for _, request := range p.pending {
 			request.reply <- lost
 		}
@@ -197,15 +195,15 @@ func (p *Peer) writeLoop() {
 func (p *Peer) readLoop() {
 	reader := bufio.NewReader(p.transport)
 	for {
-		line, err := boundedio.ReadLineChecked(reader, p.admitFramePrefix)
+		err := boundedio.BorrowLine(reader, p.admitFramePrefix, func(line []byte) error {
+			message, err := parseEnvelope(line)
+			if err != nil {
+				return err
+			}
+			return message.deliverTo(p)
+		})
 		if errors.Is(err, boundedio.ErrTooLarge) {
 			err = errIncomingFrameTooLarge
-		}
-		if err == nil {
-			var msg incoming
-			if msg, err = parseEnvelope(line[:len(line)-1]); err == nil {
-				err = msg.deliverTo(p)
-			}
 		}
 		if err != nil {
 			p.End(err)
@@ -224,16 +222,18 @@ type incoming interface {
 
 type (
 	incomingRequest struct {
-		requestMessage
 		number uint64
+		method string
+		params jsontext.Value
 	}
-	incomingCancel struct{ target string }
+	incomingCancel struct{ number uint64 }
 	incomingReply  struct {
 		number uint64
 		answer answer
 	}
 )
 
+// parseEnvelope copies every member it returns, so raw may be reused.
 func parseEnvelope(raw []byte) (incoming, error) {
 	var env envelope
 	if err := json.Unmarshal(raw, &env, json.RejectUnknownMembers(true)); err != nil {
@@ -242,27 +242,28 @@ func parseEnvelope(raw []byte) (incoming, error) {
 	shapes := currentWire().Shapes
 	switch names := env.names(); {
 	case shapes["request"].Admits(names):
-		msg := requestMessage{ID: env.text(env.ID), Method: env.text(env.Method), Params: env.Params}
-		number, ok := requestNumber(msg.ID)
-		if !ok || msg.Method == "" || msg.Method == spec.Methods.Cancel || msg.Params.Kind() != '{' {
+		number, ok := requestNumber(env.text(env.ID))
+		method := env.text(env.Method)
+		if !ok || method == "" || method == spec.Methods.Cancel || env.Params.Kind() != '{' {
 			return nil, errInvalidEnvelope
 		}
-		return incomingRequest{requestMessage: msg, number: number}, nil
+		return incomingRequest{number: number, method: method, params: env.Params}, nil
 	case shapes["cancel"].Admits(names):
 		var target cancelParams
 		if env.text(env.Method) != spec.Methods.Cancel || DecodeRequest(env.Params, &target) != nil {
 			return nil, errInvalidEnvelope
 		}
-		if _, ok := requestNumber(target.ID); !ok {
+		number, ok := requestNumber(target.ID)
+		if !ok {
 			return nil, errInvalidEnvelope
 		}
-		return incomingCancel{target: target.ID}, nil
+		return incomingCancel{number: number}, nil
 	case shapes["result"].Admits(names):
 		number, ok := requestNumber(env.text(env.ID))
 		if !ok {
 			return nil, errInvalidEnvelope
 		}
-		return incomingReply{number: number, answer: resultMessage{Result: env.Result}}, nil
+		return incomingReply{number: number, answer: answer{result: env.Result}}, nil
 	case shapes["failure"].Admits(names):
 		var problem wire.Problem
 		if err := framevalue.DecodeValue(env.Error, &problem, "failure error"); err != nil {
@@ -272,7 +273,7 @@ func parseEnvelope(raw []byte) (incoming, error) {
 		if !ok || !problem.Valid() {
 			return nil, errInvalidEnvelope
 		}
-		return incomingReply{number: number, answer: failureMessage{Error: problem}}, nil
+		return incomingReply{number: number, answer: answer{failure: &problem}}, nil
 	case shapes["refused"].Admits(names):
 		var refusal frame.Refusal
 		if err := framevalue.DecodeValue(env.Refusal, &refusal, "refusal"); err != nil {
@@ -282,7 +283,7 @@ func parseEnvelope(raw []byte) (incoming, error) {
 		if !ok || refusal.Validate() != nil {
 			return nil, errInvalidEnvelope
 		}
-		return incomingReply{number: number, answer: refusalMessage{Refusal: refusal}}, nil
+		return incomingReply{number: number, answer: answer{failure: &refusal}}, nil
 	default:
 		return nil, errInvalidEnvelope
 	}
@@ -325,12 +326,14 @@ func (envelope) text(member jsontext.Value) string {
 
 func requestNumber(id string) (uint64, bool) {
 	n, err := strconv.ParseUint(id, 10, 64)
-	return n, err == nil && n != 0 && strconv.FormatUint(n, 10) == id
+	return n, err == nil && n != 0 && requestText(n) == id
 }
+
+func requestText(number uint64) string { return strconv.FormatUint(number, 10) }
 
 func (c incomingCancel) deliverTo(p *Peer) error {
 	p.mu.Lock()
-	cancel := p.running[c.target]
+	cancel := p.running[c.number]
 	p.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -351,7 +354,7 @@ func (r incomingReply) deliverTo(p *Peer) error {
 	if !ok {
 		return errors.New("process: duplicate or unknown response")
 	}
-	if _, refused := r.answer.(refusalMessage); refused && request.method != spec.Methods.Call {
+	if _, refused := r.answer.failure.(*frame.Refusal); refused && request.method != spec.Methods.Call {
 		return errInvalidEnvelope
 	}
 	delete(p.pending, r.number)
@@ -371,39 +374,40 @@ func (r incomingRequest) deliverTo(p *Peer) error {
 	}
 	p.lastIn = r.number
 	if len(p.running) >= spec.MaxInFlight {
-		return p.sendLocked(failureMessage{ID: r.ID, Error: wire.Problem{Code: spec.Errors.Capacity, Message: "too many active calls"}})
+		return p.sendLocked(failureMessage{ID: requestText(r.number), Error: wire.Problem{Code: spec.Errors.Capacity, Message: "too many active calls"}})
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
-	p.running[r.ID] = cancel
+	p.running[r.number] = cancel
 	p.workers.Go(func() { p.respond(ctx, cancel, r) })
 	return nil
 }
 
 func (p *Peer) respond(ctx context.Context, cancel context.CancelFunc, request incomingRequest) {
 	defer cancel()
-	var reply any = failureMessage{ID: request.ID, Error: unknownProblem()}
+	id := requestText(request.number)
+	var reply any = failureMessage{ID: id, Error: unknownProblem()}
 	// A handler panic still answers the original request with an unknown
 	// outcome, so its call slot is released.
 	defer func() {
 		_ = recover()
 		p.mu.Lock()
-		delete(p.running, request.ID)
+		delete(p.running, request.number)
 		sendErr := p.sendLocked(reply)
 		p.mu.Unlock()
 		if sendErr != nil {
 			p.End(sendErr)
 		}
 	}()
-	result, err := p.handle(ctx, request.Method, request.Params)
-	if refusal, refused := frame.RefusalOf(err); refused && request.Method == spec.Methods.Call {
-		reply = refusalMessage{ID: request.ID, Refusal: *refusal}
+	result, err := p.handle(ctx, request.method, request.params)
+	if refusal, refused := frame.RefusalOf(err); refused && request.method == spec.Methods.Call {
+		reply = refusalMessage{ID: id, Refusal: *refusal}
 		return
 	}
 	if err != nil {
-		reply = failureMessage{ID: request.ID, Error: ResponseProblem(err)}
+		reply = failureMessage{ID: id, Error: ResponseProblem(err)}
 		return
 	}
-	reply = resultMessage{ID: request.ID, Result: result}
+	reply = resultMessage{ID: id, Result: result}
 }
 
 func unknownProblem() wire.Problem {
@@ -452,7 +456,7 @@ func (p *Peer) Request(ctx context.Context, method string, params, result any) e
 		return &wire.Problem{Code: spec.Errors.Capacity, Message: "request limit reached"}
 	}
 	number := p.next + 1
-	id := strconv.FormatUint(number, 10)
+	id := requestText(number)
 	if err := p.sendLocked(requestMessage{ID: id, Method: method, Params: data}); err != nil {
 		p.mu.Unlock()
 		return err

@@ -93,7 +93,7 @@ func TestPreparationRequiresTheDeclaredServiceBinding(t *testing.T) {
 		}}
 		ack, err := s.prepare(t.Context(), []byte(`{"imports":{}}`))
 		var problem *wire.Problem
-		if ack != nil || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.As(err, &problem) || problem.Code != spec.Errors.Contract {
+		if ack != (value.JSON{}) || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.As(err, &problem) || problem.Code != spec.Errors.Contract {
 			t.Fatalf("preparation with binding %q returned %s, %v", service.Capability().Reference(), ack, err)
 		}
 	}
@@ -120,8 +120,8 @@ func TestInvalidPreparationGrantLeavesTheOriginalUnitAdmissible(t *testing.T) {
 	if _, err := s.prepare(t.Context(), []byte(`{"imports":{"different":[]}}`)); err == nil || duplex.ResponseProblem(err).Code != spec.Errors.Contract || calls != 0 {
 		t.Fatalf("foreign grant entered preparation: calls=%d, %v", calls, err)
 	}
-	if result, err := s.prepare(t.Context(), []byte(`{"imports":{"original":[]}}`)); err != nil || string(result) != duplex.Acknowledged || calls != 1 {
-		t.Fatalf("the original unit refused valid preparation: calls=%d, result=%s, %v", calls, result, err)
+	if result, err := s.prepare(t.Context(), []byte(`{"imports":{"original":[]}}`)); err != nil || result != duplex.Acknowledged || calls != 1 {
+		t.Fatalf("the original unit refused valid preparation: calls=%d, result=%v, %v", calls, result, err)
 	}
 }
 

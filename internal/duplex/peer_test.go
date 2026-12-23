@@ -81,11 +81,11 @@ func TestCancellationTargetsOriginalCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	started, finished := make(chan struct{}), make(chan struct{})
 	left := NewPeer(spec.MaxFrameBytes, nil)
-	right := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (jsontext.Value, error) {
+	right := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (framevalue.JSON, error) {
 		close(started)
 		<-ctx.Done()
 		close(finished)
-		return nil, context.Cause(ctx)
+		return framevalue.JSON{}, context.Cause(ctx)
 	})
 	startTestPeers(t, left, right)
 	go func() { <-started; cancel() }()
@@ -139,9 +139,9 @@ func TestClosedPeerDoesNotAdmitBufferedRequest(t *testing.T) {
 	local, remote := net.Pipe()
 	defer remote.Close()
 	var ran bool
-	p := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+	p := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
 		ran = true
-		return nil, nil
+		return framevalue.JSON{}, nil
 	})
 	testcheck.NoError(t, p.Attach(local))
 	testcheck.NoError(t, p.Shutdown(frame.ErrClosed))
@@ -221,8 +221,7 @@ func TestProtocolDiscriminatorsCannotBeForgedWithNull(t *testing.T) {
 	}
 	valid, err := parseEnvelope([]byte(`{"id":"1","result":null}`))
 	reply, ok := valid.(incomingReply)
-	result, isResult := reply.answer.(resultMessage)
-	if err != nil || !ok || !isResult || string(result.Result) != "null" {
+	if err != nil || !ok || reply.answer.failure != nil || string(reply.answer.result) != "null" {
 		t.Fatalf("legitimate null lost: %#v %v", valid, err)
 	}
 	_, err = parseEnvelope([]byte(`{"id":"1","error":{"code":"unclassified","message":"forged"}}`))
@@ -373,17 +372,17 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON
 	contract, err := frame.NewCapability("test.interrupted-stream", method)
 	testcheck.NoError(t, err)
 	delivery := &Deliveries{}
-	left := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	left := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (framevalue.JSON, error) {
 		return delivery.Receive(ctx, raw)
 	})
 	var right *Peer
-	right = NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (jsontext.Value, error) {
+	right = NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (framevalue.JSON, error) {
 		var params callParams
 		if err := DecodeRequest(raw, &params); err != nil {
-			return nil, err
+			return framevalue.JSON{}, err
 		}
 		_ = right.Acknowledge(ctx, spec.Methods.Chunk, chunkParams{*params.Stream, params.Input})
-		return params.Input.Bytes(), nil
+		return params.Input, nil
 	})
 	startTestPeers(t, left, right)
 	service, err := RemoteService(left, "one", contract, delivery)
@@ -404,11 +403,11 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON
 
 func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {
 	client := NewPeer(spec.MaxFrameBytes, nil)
-	server := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (jsontext.Value, error) {
+	server := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (framevalue.JSON, error) {
 		_, err := frame.RunStream(ctx, func(ctx context.Context, send frame.Send[string]) (string, error) {
 			return "", send(ctx, "chunk")
 		}, func(context.Context, string) error { panic(context.Canceled) })
-		return nil, err
+		return framevalue.JSON{}, err
 	})
 	startTestPeers(t, client, server)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -424,7 +423,7 @@ func TestInterruptedReplyAfterDisconnectionReleasesOriginalSlot(t *testing.T) {
 	entered, released := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(released) })
 	client := NewPeer(spec.MaxFrameBytes, nil)
-	server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
+	server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
 		close(entered)
 		<-released
 		panic("handler interrupted after disconnection")
@@ -702,8 +701,8 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 	} {
 		t.Run(reply.name, func(t *testing.T) {
 			client := NewPeer(spec.MaxFrameBytes, nil)
-			server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
-				return reply.body, nil
+			server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
+				return framevalue.ParseJSON(reply.body)
 			})
 			startTestPeers(t, client, server)
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -725,8 +724,8 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 
 func TestFalseLifecycleAcknowledgementHasUnknownOutcome(t *testing.T) {
 	client := NewPeer(spec.MaxFrameBytes, nil)
-	server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (jsontext.Value, error) {
-		return jsontext.Value("false"), nil
+	server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
+		return framevalue.EncodeJSON(false)
 	})
 	startTestPeers(t, client, server)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/duplex"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 	"github.com/samber/lo"
 )
@@ -78,7 +79,7 @@ var (
 	startup = duplex.UnitStartup()
 )
 
-func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) (jsontext.Value, error) {
+func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) (value.JSON, error) {
 	switch method {
 	case spec.Methods.Hello:
 		return s.hello(ctx, raw)
@@ -93,33 +94,33 @@ func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) 
 	case spec.Methods.Close:
 		return s.close(ctx, raw)
 	default:
-		return nil, &wire.Problem{Code: spec.Errors.Invalid, Message: "unknown operation"}
+		return value.JSON{}, &wire.Problem{Code: spec.Errors.Invalid, Message: "unknown operation"}
 	}
 }
 
-func (s *server) hello(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
+func (s *server) hello(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
 	limit, err := duplex.DecodeHello(raw)
 	if err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	if err := s.transition(ctx, startup.Initial, startup.Prepare.Before); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	if err := s.peer.ReduceFrame(limit); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	return duplex.Describe(limit, s.unit.ID, s.unit.Exports, s.unit.Imports)
 }
 
-func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(context.Context) error) (jsontext.Value, error) {
+func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(context.Context) error) (value.JSON, error) {
 	work, err := s.life.Enter(ctx)
 	if err != nil {
-		return nil, duplex.AdmissionError(err)
+		return value.JSON{}, duplex.AdmissionError(err)
 	}
 	defer work.Finish()
 	ctx = work.Context()
 	if err := s.transition(ctx, stage.Before, stage.Running); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	defer s.retireIncomplete(stage.Running)
 	err = perform(ctx)
@@ -127,14 +128,14 @@ func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(c
 		err = s.transition(ctx, stage.Running, stage.Complete)
 	}
 	if err != nil {
-		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
+		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
-	return jsontext.Value(duplex.Acknowledged), nil
+	return duplex.Acknowledged, nil
 }
 
-func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
+func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
 	if err := duplex.DecodeRequest(raw, &struct{}{}); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	return s.advance(ctx, startup.Activate, func(ctx context.Context) error {
 		activate := s.activate
@@ -146,35 +147,35 @@ func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (jsontext
 	})
 }
 
-func (s *server) call(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
+func (s *server) call(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
 	s.mu.Lock()
 	ready := s.state == startup.Activate.Complete
 	s.mu.Unlock()
 	if !ready {
-		return nil, &wire.Problem{Code: spec.Errors.Closed, Message: "instance is not active"}
+		return value.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "instance is not active"}
 	}
 	work, err := s.life.Enter(ctx)
 	if err != nil {
-		return nil, duplex.AdmissionError(err)
+		return value.JSON{}, duplex.AdmissionError(err)
 	}
 	defer work.Finish()
 	return duplex.DispatchCall(work.Context(), s.peer, s.bound, raw)
 }
 
-func (s *server) close(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
+func (s *server) close(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
 	if err := duplex.DecodeRequest(raw, &struct{}{}); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	if _, err := s.life.Close(ctx); err != nil {
-		return nil, errors.Join(frame.ErrOutcomeUnknown, err)
+		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
 	}
-	return jsontext.Value(duplex.Acknowledged), nil
+	return duplex.Acknowledged, nil
 }
 
-func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
+func (s *server) prepare(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
 	slots, err := duplex.DecodeImports(raw, s.unit.Imports)
 	if err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	setup := Setup{Lifetime: s.life, Imports: make(map[string][]Import, len(slots))}
 	for name, grants := range slots {
@@ -182,7 +183,7 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (jsontext.Valu
 		for _, grant := range grants {
 			service, err := duplex.RemoteService(s.peer, grant.Handle, s.unit.Imports[name], &s.deliveries)
 			if err != nil {
-				return nil, err
+				return value.JSON{}, err
 			}
 			imports = append(imports, Import{grant.Source, service})
 		}

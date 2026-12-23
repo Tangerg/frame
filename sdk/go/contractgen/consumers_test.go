@@ -31,7 +31,9 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 			continue
 		}
 		method, _ := capability.Method(sample.name)
-		if err := method.ValidateOutput([]byte(sample.wire)); err != nil {
+		output, err := framevalue.ParseJSON([]byte(sample.wire))
+		testcheck.NoError(t, err)
+		if err := method.ValidateOutput(output); err != nil {
 			t.Fatalf("original %s rejects sample: %v", sample.name, err)
 		}
 	}
@@ -266,7 +268,9 @@ func TestEnums(t *testing.T) {
         {"{\"state\":\"invented\"}",false},
     } {
         decoded := ReviewOutput{State:ReviewOutputStateApproved}
-        for _, admission := range []error{review.ValidateOutput([]byte(sample.wire)), projected.Validate([]byte(sample.wire)), value.DecodeValue([]byte(sample.wire),&decoded,"review")} {
+        document, err := value.ParseJSON([]byte(sample.wire))
+        if err != nil { t.Fatal(err) }
+        for _, admission := range []error{review.ValidateOutput(document), projected.Validate([]byte(sample.wire)), value.DecodeValue([]byte(sample.wire),&decoded,"review")} {
             if (admission==nil)!=sample.admitted { t.Fatalf("admission of %s: %v",sample.wire,admission) }
         }
         if decoded.State!=ReviewOutputStateApproved { t.Fatal("refusal changed its destination") }

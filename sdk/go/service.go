@@ -160,7 +160,7 @@ func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit S
 	var send Send[value.JSON]
 	if emit != nil {
 		send = func(ctx context.Context, chunk value.JSON) error {
-			if err := method.ValidateChunk(chunk.Bytes()); err != nil {
+			if err := method.ValidateChunk(chunk); err != nil {
 				return errors.Join(ErrContractMismatch, err)
 			}
 			return emit(ctx, chunk)
@@ -170,7 +170,7 @@ func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit S
 	if err != nil {
 		return value.JSON{}, err
 	}
-	if err := method.ValidateOutput(result.Bytes()); err != nil {
+	if err := method.ValidateOutput(result); err != nil {
 		return value.JSON{}, errors.Join(ErrOutcomeUnknown, ErrContractMismatch, err)
 	}
 	return result, nil

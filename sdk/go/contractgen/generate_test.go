@@ -2,7 +2,6 @@ package contractgen
 
 import (
 	"bytes"
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -325,7 +324,7 @@ func TestGoStringEnumsOnlyPublishAdmittedStringLiterals(t *testing.T) {
 					continue
 				}
 				value := constant.StringVal(member.Val())
-				encoded, err := json.Marshal(value)
+				encoded, err := framevalue.EncodeJSON(value)
 				testcheck.NoError(t, err)
 				if err := method.ValidateOutput(encoded); err != nil {
 					t.Fatalf("generated member %s=%q violates its original contract: %v", name, value, err)

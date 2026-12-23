@@ -200,6 +200,14 @@ type schemaMismatch string
 
 func (e schemaMismatch) Error() string { return string(e) }
 
+// ValidateJSON checks a document that is already admitted.
+func (s Schema) ValidateJSON(document JSON) error {
+	if err := document.Validate(); err != nil {
+		return err
+	}
+	return s.Validate(document.view())
+}
+
 func (s Schema) Validate(raw []byte) error {
 	err := s.validate(raw)
 	if rejectedBySchema(err) {

@@ -4,7 +4,6 @@ package duplex
 import (
 	"context"
 	"encoding/json/jsontext"
-	json "encoding/json/v2"
 	"fmt"
 	"maps"
 
@@ -71,8 +70,8 @@ func DecodeHello(raw jsontext.Value) (int64, error) {
 	return min(terms.MaxFrameBytes, int64(spec.MaxFrameBytes)), nil
 }
 
-func Describe(limit int64, unit frame.UnitID, exports, imports map[string]frame.Capability) (jsontext.Value, error) {
-	return json.Marshal(description{
+func Describe(limit int64, unit frame.UnitID, exports, imports map[string]frame.Capability) (framevalue.JSON, error) {
+	return framevalue.EncodeJSON(description{
 		hello: hello{Protocol: currentWire().Protocol, MaxFrameBytes: limit}, Unit: string(unit),
 		Exports: identities(exports), Imports: identities(imports)})
 }
@@ -107,7 +106,8 @@ type preparation struct {
 	Imports map[string][]offered `json:"imports"`
 }
 
-const Acknowledged = "true"
+// Acknowledged is the reply of an operation that returns no value.
+var Acknowledged = lo.Must(framevalue.EncodeJSON(true))
 
 var spec = wire.Current()
 

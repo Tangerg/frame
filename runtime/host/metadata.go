@@ -38,9 +38,8 @@ func (c *registeredContract) validateMetadata(value framevalue.JSON) error {
 	if err := value.Validate(); err != nil {
 		return err
 	}
-	raw := value.Bytes()
 	if c.MetadataSchema != nil {
-		if err := c.MetadataSchema.Validate(raw); err != nil {
+		if err := c.MetadataSchema.ValidateJSON(value); err != nil {
 			return fmt.Errorf("point metadata: %w", err)
 		}
 	}
@@ -49,7 +48,7 @@ func (c *registeredContract) validateMetadata(value framevalue.JSON) error {
 		return nil
 	}
 	destination := reflect.New(metadataType)
-	return framevalue.DecodeValue(raw, destination.Interface(), "metadata")
+	return framevalue.DecodeValue(value.Bytes(), destination.Interface(), "metadata")
 }
 
 func (c *registeredContract) prepareMetadata(input any) (framevalue.JSON, error) {

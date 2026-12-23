@@ -25,8 +25,8 @@ type (
 		Params cancelParams `json:"params"`
 	}
 	resultMessage struct {
-		ID     string         `json:"id"`
-		Result jsontext.Value `json:"result"`
+		ID     string          `json:"id"`
+		Result framevalue.JSON `json:"result"`
 	}
 	failureMessage struct {
 		ID    string       `json:"id"`

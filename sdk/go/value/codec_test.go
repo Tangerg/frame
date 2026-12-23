@@ -872,8 +872,10 @@ func TestEncodingModelRequiresTheCodecThatOwnsIt(t *testing.T) {
 func TestNullableModelAdmitsMethodOutputsAndChunks(t *testing.T) {
 	method, err := frame.NewStreamingMethod[struct{}, streamingJSON, wrappedJSON](frame.MethodConfig{Name: "read", Kind: frame.Query})
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, method.ValidateOutput(jsontext.Value(`null`)))
-	testcheck.NoError(t, method.ValidateChunk(jsontext.Value(`null`)))
+	null, err := value.ParseJSON([]byte(value.Null))
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, method.ValidateOutput(null))
+	testcheck.NoError(t, method.ValidateChunk(null))
 }
 
 func rejectTypedNull[T any](t *testing.T) {

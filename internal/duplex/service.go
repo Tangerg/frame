@@ -57,21 +57,21 @@ func (d *Deliveries) open(send frame.Send[value.JSON]) (string, func()) {
 	}
 }
 
-func (d *Deliveries) Receive(ctx context.Context, raw jsontext.Value) (jsontext.Value, error) {
+func (d *Deliveries) Receive(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
 	var part chunkParams
 	if err := DecodeRequest(raw, &part); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	d.mu.Lock()
 	send := d.sinks[part.Stream]
 	d.mu.Unlock()
 	if send == nil {
-		return nil, Mismatch()
+		return value.JSON{}, Mismatch()
 	}
 	if err := send(ctx, part.Value); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
-	return jsontext.Value(Acknowledged), nil
+	return Acknowledged, nil
 }
 
 func RemoteService(p *Peer, handle string, contract frame.Capability, chunks *Deliveries) (frame.Service, error) {
@@ -95,28 +95,28 @@ func RemoteService(p *Peer, handle string, contract frame.Capability, chunks *De
 	return transport.Bind(contract)
 }
 
-func DispatchCall(ctx context.Context, conn *Peer, services map[string]frame.Service, raw jsontext.Value) (jsontext.Value, error) {
+func DispatchCall(ctx context.Context, conn *Peer, services map[string]frame.Service, raw jsontext.Value) (value.JSON, error) {
 	var params callParams
 	if err := DecodeRequest(raw, &params); err != nil {
-		return nil, err
+		return value.JSON{}, err
 	}
 	selected, ok := services[params.Handle]
 	if !ok {
-		return nil, Mismatch()
+		return value.JSON{}, Mismatch()
 	}
 	invocation, err := params.invocation()
 	if err != nil {
-		return nil, Mismatch()
+		return value.JSON{}, Mismatch()
 	}
 	if params.Invocation != nil {
 		if ctx, err = framecall.WithInvocation(ctx, *params.Invocation); err != nil {
-			return nil, &wire.Problem{Code: spec.Errors.Invalid, Message: "invalid calling-owner evidence"}
+			return value.JSON{}, &wire.Problem{Code: spec.Errors.Invalid, Message: "invalid calling-owner evidence"}
 		}
 	}
 	var result value.JSON
 	if params.Stream != nil {
 		if !frame.ValidName(*params.Stream) {
-			return nil, Mismatch()
+			return value.JSON{}, Mismatch()
 		}
 		result, err = selected.Stream(ctx, invocation, func(ctx context.Context, chunk value.JSON) error {
 			return conn.Acknowledge(ctx, spec.Methods.Chunk, chunkParams{*params.Stream, chunk})
@@ -124,8 +124,5 @@ func DispatchCall(ctx context.Context, conn *Peer, services map[string]frame.Ser
 	} else {
 		result, err = selected.Invoke(ctx, invocation)
 	}
-	if err != nil {
-		return nil, err
-	}
-	return result.Bytes(), nil
+	return result, err
 }

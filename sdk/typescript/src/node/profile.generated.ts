@@ -452,7 +452,7 @@ export const startup = {
 } as const;
 
 export const COMMAND_KIND = "command" satisfies MethodKind;
-export const PROCESS_PROTOCOL = "85d62b9b733f0f4c7f3e5770cad44c082567d03055e9b26b47a25a080f6b3c20";
+export const PROCESS_PROTOCOL = "e00e362d007f3fc147d65479f870b04d948a8c3d9beb5130ef2cb4c09eedd9c7";
 export const FRAME_DELIMITER = "\n";
 export const MAX_REQUEST_SEQUENCE = 18446744073709551615n;
 export const WRITE_CAPACITY = 256;
@@ -650,7 +650,7 @@ const matchesWirerequestMessage: (value: unknown) => value is requestMessage = w
 
 const matchesWireresultMessage: (value: unknown) => value is resultMessage = wireObject([
   ["id", (member) => typeof member === "string"],
-  ["result", (member) => matchesWireValue(member)],
+  ["result", (member) => matchesWireJSON(member)],
 ]);
 
 const wireValues = {
@@ -808,5 +808,5 @@ export interface requestMessage {
 
 export interface resultMessage {
   readonly id: string;
-  readonly result: Value;
+  readonly result: JSON;
 }

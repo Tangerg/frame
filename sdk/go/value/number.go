@@ -15,7 +15,7 @@ func ParseNumber(data []byte) (Number, error) {
 	if err != nil {
 		return Number{}, err
 	}
-	if document.Bytes().Kind() != '0' {
+	if document.view().Kind() != '0' {
 		return Number{}, errors.New("value: numeric value is required")
 	}
 	return Number{document: document}, nil

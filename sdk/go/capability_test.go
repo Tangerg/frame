@@ -168,10 +168,11 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, method.ValidateInput(input))
 	testcheck.Equal(t, string(input.Bytes()), `{"revision":9007199254740993}`, "structural admission changed received number")
-	testcheck.NoError(t, method.ValidateOutput([]byte(`"value"`)))
-	for _, raw := range []string{`null`, `7`, `{}`, `"unfinished`} {
-		if err := method.ValidateOutput([]byte(raw)); err == nil {
-			t.Fatalf("invalid output admitted: %s", raw)
+	output := parsedJSON(t, `"value"`)
+	testcheck.NoError(t, method.ValidateOutput(output))
+	for _, invalid := range []framevalue.JSON{parsedJSON(t, `null`), parsedJSON(t, `7`), parsedJSON(t, `{}`), {}} {
+		if err := method.ValidateOutput(invalid); err == nil {
+			t.Fatalf("invalid output admitted: %s", invalid)
 		}
 	}
 	// Descriptors may be rendered while the same admitted schemas serve calls.
@@ -185,7 +186,7 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 					t.Error("concurrent projection changed identity")
 				}
 				testcheck.Check(t, method.ValidateInput(input))
-				testcheck.Check(t, method.ValidateOutput([]byte(`"value"`)))
+				testcheck.Check(t, method.ValidateOutput(output))
 			}
 		})
 	}
@@ -222,9 +223,9 @@ func TestBooleanOutputContractRejectsIntegerEvidence(t *testing.T) {
 	descriptor.Output = []byte(`{"type":"boolean"}`)
 	method, err := frame.AdmitMethod(descriptor)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, method.ValidateOutput([]byte(`true`)))
+	testcheck.NoError(t, method.ValidateOutput(parsedJSON(t, `true`)))
 	for _, value := range []string{`1`, `18446744073709551615`, `-9223372036854775808`} {
-		if err := method.ValidateOutput([]byte(value)); err == nil {
+		if err := method.ValidateOutput(parsedJSON(t, value)); err == nil {
 			t.Fatalf("boolean contract admitted integer %s", value)
 		}
 	}
@@ -443,6 +444,13 @@ func TestPortableSchemaReferencesHaveFiniteAdmissionWork(t *testing.T) {
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "reference count")
 }
 
+func parsedJSON(t testing.TB, raw string) framevalue.JSON {
+	t.Helper()
+	document, err := framevalue.ParseJSON([]byte(raw))
+	testcheck.NoError(t, err)
+	return document
+}
+
 func nestedObject(depth int) []byte {
 	return []byte(strings.Repeat(`{"next":`, depth-1) + `{}` + strings.Repeat("}", depth-1))
 }
@@ -452,10 +460,8 @@ func TestPortableRecursiveSchemaBoundsQueryOutputAndStreamBeforeValidation(t *te
 	method, err := frame.AdmitMethod(frame.MethodDescriptor{Name: "tree/read", Kind: frame.Query, Target: "workspace", Input: shape, Output: shape, Stream: shape})
 	testcheck.NoError(t, err)
 	for _, depth := range []int{3, framevalue.PortableLimits().MaxJSONDepth, framevalue.PortableLimits().MaxJSONDepth + 1} {
-		raw := nestedObject(depth)
-		input, err := framevalue.ParseJSON(raw)
-		testcheck.NoError(t, err)
-		for name, err := range map[string]error{"input": method.ValidateInput(input), "output": method.ValidateOutput(raw), "chunk": method.ValidateChunk(raw)} {
+		document := parsedJSON(t, string(nestedObject(depth)))
+		for name, err := range map[string]error{"input": method.ValidateInput(document), "output": method.ValidateOutput(document), "chunk": method.ValidateChunk(document)} {
 			if depth <= framevalue.PortableLimits().MaxJSONDepth && err != nil {
 				t.Fatalf("%s depth %d: %v", name, depth, err)
 			}
@@ -478,15 +484,15 @@ func TestPortableNumericLimitsKeepWideEvidenceWithoutExpandingHostileExponents(t
 	contract, err := frame.AdmitMethod(method)
 	testcheck.NoError(t, err)
 	for _, raw := range numbers {
-		if err := contract.ValidateOutput([]byte(raw)); err != nil {
+		number := parsedJSON(t, raw)
+		if err := contract.ValidateOutput(number); err != nil {
 			t.Fatalf("normal exact number %s: %v", raw[:min(len(raw), 32)], err)
 		}
-		testcheck.NoError(t, contract.ValidateChunk([]byte(raw)))
+		testcheck.NoError(t, contract.ValidateChunk(number))
 	}
 	for _, raw := range []string{"1e1000000000", "1e-1000000000", "1e" + strconv.Itoa(limits.MaxAbsExponent+1), strings.Repeat("9", limits.MaxNumberBytes+1)} {
-		input, err := framevalue.ParseJSON([]byte(`{"revision":` + raw + `}`))
-		testcheck.NoError(t, err)
-		for name, err := range map[string]error{"input": contract.ValidateInput(input), "output": contract.ValidateOutput([]byte(raw)), "stream": contract.ValidateChunk([]byte(raw))} {
+		input, number := parsedJSON(t, `{"revision":`+raw+`}`), parsedJSON(t, raw)
+		for name, err := range map[string]error{"input": contract.ValidateInput(input), "output": contract.ValidateOutput(number), "stream": contract.ValidateChunk(number)} {
 			if !errors.Is(err, framevalue.ErrLimit) {
 				t.Fatalf("%s hostile number: %v", name, err)
 			}

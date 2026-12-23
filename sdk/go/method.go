@@ -157,26 +157,19 @@ func (m Method) Target() string               { return m.descriptor.Target }
 func (m Method) Descriptor() MethodDescriptor { return m.descriptorWithProse().clone() }
 func (m Method) Identity() framevalue.JSON    { return m.identity }
 
-func (m Method) ValidateInput(input framevalue.JSON) error {
-	if err := input.Validate(); err != nil {
-		return err
-	}
-	return m.input.Validate(input.Bytes())
-}
+func (m Method) ValidateInput(input framevalue.JSON) error { return m.input.ValidateJSON(input) }
 
-func (m Method) ValidateOutput(output jsontext.Value) error {
-	return m.output.Validate(output)
-}
+func (m Method) ValidateOutput(output framevalue.JSON) error { return m.output.ValidateJSON(output) }
 
 // Streaming reports whether the contract declares a chunk schema; callers pair
 // it with the presence of an emit callback before dispatch.
 func (m Method) Streaming() bool { return len(m.descriptor.Stream) != 0 }
 
-func (m Method) ValidateChunk(chunk jsontext.Value) error {
+func (m Method) ValidateChunk(chunk framevalue.JSON) error {
 	if !m.Streaming() {
 		return errors.New("frame: method does not support streaming")
 	}
-	return m.stream.Validate(chunk)
+	return m.stream.ValidateJSON(chunk)
 }
 
 type MethodConfig struct {

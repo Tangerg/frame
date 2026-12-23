@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
+	"unsafe"
 )
 
 // Null is the JSON null document; wire owners compare against this spelling
@@ -19,12 +20,20 @@ func ParseJSON(data []byte) (JSON, error) {
 	return formatJSON(nil, data)
 }
 
+// formatJSON adopts the formatted buffer as the document. No other owner can
+// reach dst, so the string is immutable without another copy of the payload.
 func formatJSON(dst, data []byte) (JSON, error) {
 	formatted, err := jsontext.AppendFormat(dst, data, jsontext.ReorderRawObjects(true))
 	if err != nil {
 		return JSON{}, err
 	}
-	return JSON{document: string(formatted)}, nil
+	return JSON{document: unsafe.String(unsafe.SliceData(formatted), len(formatted))}, nil
+}
+
+// view lends the immutable document to a reader that neither mutates nor
+// retains it. A foreign codec gives no such guarantee and receives Bytes.
+func (j JSON) view() jsontext.Value {
+	return unsafe.Slice(unsafe.StringData(j.document), len(j.document))
 }
 
 func EncodeJSON[T any](value T) (JSON, error) {
@@ -60,7 +69,7 @@ func (j JSON) Digest() Digest {
 	if j.document == "" {
 		return Digest{}
 	}
-	return Hash([]byte(j.document))
+	return Hash(j.view())
 }
 
 func (j JSON) MarshalJSON() ([]byte, error) {
@@ -80,10 +89,10 @@ func (j JSON) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	ints, _ := json.GetOption(options, jsontext.CanonicalizeRawInts)
 	floats, _ := json.GetOption(options, jsontext.CanonicalizeRawFloats)
 	if ints || floats {
-		return json.MarshalEncode(encoder, j.Bytes(), json.WithMarshalers(nil),
+		return json.MarshalEncode(encoder, j.view(), json.WithMarshalers(nil),
 			jsontext.CanonicalizeRawInts(false), jsontext.CanonicalizeRawFloats(false))
 	}
-	return encoder.WriteValue(j.Bytes())
+	return encoder.WriteValue(j.view())
 }
 
 func (j *JSON) UnmarshalJSON(data []byte) error {

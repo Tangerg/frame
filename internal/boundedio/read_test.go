@@ -76,36 +76,68 @@ func TestCopyKeepsTheProbeOutOfTheDestination(t *testing.T) {
 	}
 }
 
+// A borrowed line is copied here because its buffer returns to the reader.
+func borrowLine(reader *bufio.Reader, limit int) ([]byte, error) {
+	var line []byte
+	err := boundedio.BorrowLine(reader, func(size int, _ bool) bool { return size <= limit }, func(borrowed []byte) error {
+		line = bytes.Clone(borrowed)
+		return nil
+	})
+	return line, err
+}
+
 func TestReadLinePreservesTheBufferedTail(t *testing.T) {
-	first := strings.Repeat("x", 40) + "\r\n"
-	reader := bufio.NewReaderSize(strings.NewReader(first+"payload\nunterminated"), 16)
-	line, err := boundedio.ReadLine(reader, len(first))
-	if err != nil || string(line) != first {
-		t.Fatalf("exact fragmented line: %q, %v", line, err)
+	for name, readLine := range map[string]func(*bufio.Reader, int) ([]byte, error){"owned": boundedio.ReadLine, "borrowed": borrowLine} {
+		t.Run(name, func(t *testing.T) {
+			first := strings.Repeat("x", 40) + "\r\n"
+			reader := bufio.NewReaderSize(strings.NewReader(first+"payload\nunterminated"), 16)
+			line, err := readLine(reader, len(first))
+			if err != nil || string(line) != first {
+				t.Fatalf("exact fragmented line: %q, %v", line, err)
+			}
+			next, err := readLine(reader, len("payload\n"))
+			if err != nil || string(next) != "payload\n" || string(line) != first {
+				t.Fatalf("buffered tail or original line changed: %q, %q, %v", next, line, err)
+			}
+			if partial, err := readLine(reader, 20); err != io.ErrUnexpectedEOF || partial != nil {
+				t.Fatalf("unterminated tail: %q, %v", partial, err)
+			}
+			if empty, err := readLine(reader, 20); err != io.EOF || empty != nil {
+				t.Fatalf("clean end after the tail: %q, %v", empty, err)
+			}
+		})
 	}
-	next, err := boundedio.ReadLine(reader, len("payload\n"))
-	if err != nil || string(next) != "payload\n" || string(line) != first {
-		t.Fatalf("buffered tail or original line changed: %q, %q, %v", next, line, err)
-	}
-	if partial, err := boundedio.ReadLine(reader, 20); err != io.ErrUnexpectedEOF || partial != nil {
-		t.Fatalf("unterminated tail: %q, %v", partial, err)
-	}
-	if empty, err := boundedio.ReadLine(reader, 20); err != io.EOF || empty != nil {
-		t.Fatalf("clean end after the tail: %q, %v", empty, err)
+}
+
+func TestBorrowedLineEndsWithItsUse(t *testing.T) {
+	refusal := errors.New("line refused")
+	for _, size := range []int{4, 64} {
+		reader := bufio.NewReaderSize(strings.NewReader(strings.Repeat("x", size)+"\nnext\n"), 16)
+		admit := func(int, bool) bool { return true }
+		if err := boundedio.BorrowLine(reader, admit, func([]byte) error { return refusal }); err != refusal {
+			t.Fatalf("%d-byte line lost its consumer's failure: %v", size, err)
+		}
+		if next, err := borrowLine(reader, 5); err != nil || string(next) != "next\n" {
+			t.Fatalf("refused %d-byte line was read again: %q, %v", size, next, err)
+		}
 	}
 }
 
 func TestReadLineReservesTheTerminatorBeforeReadingAgain(t *testing.T) {
-	cause := errors.New("unexpected additional read")
-	for _, size := range []int{3, 16, 21} {
-		input := io.MultiReader(strings.NewReader(strings.Repeat("x", size)), iotest.ErrReader(cause))
-		line, err := boundedio.ReadLine(bufio.NewReaderSize(input, 16), size)
-		if err != boundedio.ErrTooLarge || line != nil {
-			t.Fatalf("unterminated %d-byte budget: %q, %v", size, line, err)
-		}
-	}
-	reader := bufio.NewReader(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(cause)))
-	if line, err := boundedio.ReadLine(reader, 10); err != cause || line != nil {
-		t.Fatalf("source failure: %q, %v", line, err)
+	for name, readLine := range map[string]func(*bufio.Reader, int) ([]byte, error){"owned": boundedio.ReadLine, "borrowed": borrowLine} {
+		t.Run(name, func(t *testing.T) {
+			cause := errors.New("unexpected additional read")
+			for _, size := range []int{3, 16, 21} {
+				input := io.MultiReader(strings.NewReader(strings.Repeat("x", size)), iotest.ErrReader(cause))
+				line, err := readLine(bufio.NewReaderSize(input, 16), size)
+				if err != boundedio.ErrTooLarge || line != nil {
+					t.Fatalf("unterminated %d-byte budget: %q, %v", size, line, err)
+				}
+			}
+			reader := bufio.NewReader(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(cause)))
+			if line, err := readLine(reader, 10); err != cause || line != nil {
+				t.Fatalf("source failure: %q, %v", line, err)
+			}
+		})
 	}
 }

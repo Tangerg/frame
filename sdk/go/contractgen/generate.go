@@ -1,6 +1,5 @@
-// Package contractgen publishes Go, TypeScript and JSON Schema projections of a
-// portable capability descriptor. It is a publisher tool, never a runtime
-// dependency of a Host.
+// Package contractgen publishes Go, TypeScript and JSON Schema projections of
+// a portable capability descriptor.
 package contractgen
 
 import (
@@ -19,9 +18,9 @@ import (
 
 type GoOutput struct{ Path, Package, Prefix string }
 
-// Publication separates callable methods from the descriptor and identity
-// published by their host. Metadata contains the host's TypeScript fields;
-// the contract digest always comes from Identity.
+// Publication is an admitted descriptor. Metadata adds fields to the
+// generated TypeScript constant. Its "contract" field is reserved for the
+// digest of Identity.
 type Publication struct {
 	Service    frame.Capability
 	Descriptor framevalue.JSON
@@ -43,19 +42,19 @@ func portablePublication(data []byte) (Publication, error) {
 		Metadata: map[string]string{"protocol": descriptor.Protocol, "reference": descriptor.Reference}}, nil
 }
 
-// GenerateConfig selects the projections of one published capability
-// descriptor. An empty directory requests none of that directory's files.
+// GenerateConfig selects the projections to write. An empty directory writes
+// none of its files.
 type GenerateConfig struct {
-	// Source is a regular descriptor file or StandardInput for a stream.
+	// Source is a regular file or StandardInput.
 	Source string
-	// Decode admits a host-owned descriptor. Nil selects the portable Frame format.
+	// Decode admits a descriptor in another format. Nil admits the portable
+	// Frame format.
 	Decode              func([]byte) (Publication, error)
 	ArtifactDirectory   string
 	TypeScriptDirectory string
 	Go                  []GoOutput
 }
 
-// StandardInput names the process's standard input as the descriptor source.
 const StandardInput = "-"
 
 const (
@@ -65,8 +64,8 @@ const (
 	typeScriptFile = "methods.generated.ts"
 )
 
-// Callers own the selected destinations for the duration of generation. Files in
-// different directories cannot form a single filesystem transaction for readers.
+// Generate restores the files it has already replaced when a later one fails.
+// Until it returns, a reader can see old and new files together.
 func Generate(config GenerateConfig) error {
 	if config.Source == "" {
 		return fmt.Errorf("%w: descriptor source is required", frame.ErrInvalid)
@@ -146,7 +145,6 @@ type artifact struct {
 	body []byte
 }
 
-// A stage directory holds the next file and a link to the original one.
 const (
 	stagePattern      = ".frame-contract-"
 	nextStageName     = "next"
@@ -159,8 +157,6 @@ type stagedArtifact struct {
 	stage    *localfile.TemporaryDirectory
 }
 
-// Generated files can span filesystems. Stage beside each destination and retain
-// its original inode until all renames succeed, so an ordinary failure is reversible.
 func publishArtifacts(source string, input os.FileInfo, outputs []artifact) (err error) {
 	stages, err := planStages(source, input, outputs)
 	if err != nil {
@@ -181,8 +177,6 @@ func publishArtifacts(source string, input os.FileInfo, outputs []artifact) (err
 	return commitArtifacts(stages)
 }
 
-// planStages resolves each output to a distinct regular file that is neither
-// the descriptor input, another output, nor the parent of another output.
 func planStages(source string, input os.FileInfo, outputs []artifact) ([]stagedArtifact, error) {
 	targets := make(map[string]bool, len(outputs))
 	stages := make([]stagedArtifact, 0, len(outputs))
@@ -230,8 +224,6 @@ func resolveStage(path string) (stagedArtifact, error) {
 	return stagedArtifact{target: target, original: info}, nil
 }
 
-// checkDistinct refuses an existing output that aliases the input or an
-// earlier output through a hard link.
 func (s stagedArtifact) checkDistinct(source string, input os.FileInfo, earlier []stagedArtifact) error {
 	if s.original == nil {
 		return nil
@@ -265,7 +257,6 @@ func (s *stagedArtifact) restore() error {
 		return os.Remove(s.target)
 	}
 	if err := os.Rename(filepath.Join(s.stage.Path(), originalStageName), s.target); err != nil {
-		// Preserve the backup when the filesystem refuses rollback as well.
 		backup := s.stage.Path()
 		s.stage = nil
 		return fmt.Errorf("contractgen: restore %s from %s: %w", s.target, backup, err)
@@ -281,7 +272,6 @@ func canonicalParent(directory string) (string, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	// Preserve not-yet-created suffixes while resolving aliases in the existing prefix.
 	if _, e := os.Lstat(directory); e == nil || filepath.Dir(directory) == directory {
 		return "", err
 	}

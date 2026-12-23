@@ -114,7 +114,6 @@ func (t *typeScript) keyword(kind, contextKind framevalue.SchemaType, node *proj
 	case framevalue.SchemaTypeNull:
 		return "null"
 	case framevalue.SchemaTypeArray:
-		// Generic array syntax owns its grouping even for unions and intersections.
 		return typeScriptArray + "<" + t.TypeOf(node.items) + ">"
 	case framevalue.SchemaTypeObject:
 		return t.object(node)
@@ -123,8 +122,8 @@ func (t *typeScript) keyword(kind, contextKind framevalue.SchemaType, node *proj
 			return tsUnknown
 		}
 		var parts []string
-		// Applicator keywords constrain only their instance kind. A nullable or
-		// unresolved reference must retain both that constraint and the other kinds.
+		// JSON Schema applies object and array keywords only to that kind of
+		// value. Every other kind stays valid.
 		if node.object.constrained() {
 			parts = append(parts, unionOf([]string{"string", t.numberType(), "boolean", "null", typeScriptArray + "<unknown>", t.object(node)}))
 		}
@@ -167,8 +166,7 @@ func (t *typeScript) object(node *projectionNode) string {
 
 func (t *typeScript) propertyType(node *projectionNode, name string) string {
 	typ := t.TypeOf(node.object.property(name))
-	// A required constraint can narrow an optional field declared in another
-	// branch. Intersecting it with unknown would leave undefined in the type.
+	// unknown also admits undefined. This is unknown without it.
 	if typ == tsUnknown && node.required(name) {
 		return "{} | null"
 	}
@@ -206,8 +204,6 @@ func (t *typeScript) literalType(raw jsontext.Value) string {
 	}
 }
 
-// The TypeScript top and bottom types absorb or vanish in unions and
-// intersections.
 const (
 	tsUnknown = "unknown"
 	tsNever   = "never"

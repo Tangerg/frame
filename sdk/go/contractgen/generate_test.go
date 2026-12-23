@@ -214,6 +214,21 @@ func TestCommitFailureRestoresPreviouslyPublishedProjections(t *testing.T) {
 	}
 }
 
+func TestRefusedRollbackKeepsTheOriginalFile(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "first.go")
+	testcheck.NoError(t, os.WriteFile(target, []byte("original"), 0600))
+	stage, err := resolveStage(target)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, stage.prepare([]byte("next")))
+	backup := filepath.Join(stage.stage.Path(), originalStageName)
+	testcheck.NoError(t, os.Remove(target))
+	testcheck.NoError(t, os.Mkdir(target, 0700))
+	testcheck.Error(t, stage.restore(), "a directory accepted the original file")
+	if original, err := os.ReadFile(backup); stage.stage != nil || err != nil || string(original) != "original" {
+		t.Fatalf("refused rollback leaves its backup to cleanup: %q, %v", original, err)
+	}
+}
+
 func TestGeneratedNamespacesPreserveLegalContractNames(t *testing.T) {
 	t.Parallel()
 	definitions := map[string]jsontext.Value{
@@ -447,8 +462,11 @@ func TestFeatureGoProjectionPublishesTheCanonicalCapability(t *testing.T) {
 	testcheck.NoError(t, err)
 	generated, err := artifacts.goProjection(GoOutput{Package: "consumer", Prefix: "Example"})
 	testcheck.NoError(t, err)
-	file, err := parser.ParseFile(token.NewFileSet(), "generated.go", generated, parser.AllErrors)
+	file, err := parser.ParseFile(token.NewFileSet(), "generated.go", generated, parser.AllErrors|parser.ParseComments)
 	testcheck.NoError(t, err)
+	if !ast.IsGenerated(file) || file.Doc != nil {
+		t.Fatal("generated marker is missing or became the package documentation")
+	}
 	published := false
 	ast.Inspect(file, func(node ast.Node) bool {
 		if declared, ok := node.(*ast.ValueSpec); ok && len(declared.Names) == 1 && declared.Names[0].Name == "ExampleCapabilityJSON" {

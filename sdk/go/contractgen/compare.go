@@ -68,8 +68,8 @@ func readCapability(source string) (frame.Capability, error) {
 	return capability, nil
 }
 
-// Compare judges declared value shapes from the old caller's perspective.
-// Identity, admission and the behavioral meaning of a method remain separate.
+// Compare reports whether a caller written against before can use after. It
+// compares declared shapes, never behavior.
 func Compare(before, after frame.Capability) (ContractDiff, error) {
 	if !before.Valid() || !after.Valid() {
 		return ContractDiff{}, frame.ErrInvalid
@@ -212,8 +212,6 @@ func schemaCompatibility(source, destination jsontext.Value) Compatibility {
 		}
 		return conclusion
 	}
-	// The flat fragment excludes applicators and references, whose meaning can
-	// change when another schema member changes. Leave those to the reviewer.
 	if source.Kind() == '{' && destination.Kind() == '{' && flatSubset(left, right) {
 		return ShapeCompatible
 	}

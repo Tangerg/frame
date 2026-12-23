@@ -32,8 +32,6 @@ type objectProjection struct {
 	patterns   bool
 }
 
-// One admitted schema graph supplies both renderers. Missing additionalProperties
-// is open; boolean schemas and reference targets never share a primitive sentinel.
 type projectionNode struct {
 	definitionName string
 	kind           framevalue.SchemaType
@@ -164,8 +162,6 @@ func (p *projection) parse(raw jsontext.Value, path jsontext.Pointer) (*projecti
 	return n, nil
 }
 
-// parseMembers parses the named subschemas; only properties become members
-// of the projected object.
 func (p *projection) parseMembers(n *projectionNode, wire schemaDocument, path jsontext.Pointer) error {
 	n.object.properties = make(map[string]*projectionNode, len(wire.Properties))
 	for _, entry := range []struct {
@@ -187,8 +183,6 @@ func (p *projection) parseMembers(n *projectionNode, wire schemaDocument, path j
 	return nil
 }
 
-// parseSubschemas parses the single-schema keywords. Only additional
-// properties and items shape the projection; the others are still admitted.
 func (p *projection) parseSubschemas(n *projectionNode, wire schemaDocument, path jsontext.Pointer) error {
 	for _, entry := range []struct {
 		keyword string
@@ -219,8 +213,6 @@ func (p *projection) parseSubschemas(n *projectionNode, wire schemaDocument, pat
 	return nil
 }
 
-// parseCombinators parses allOf, anyOf and oneOf. A oneOf beside an anyOf is
-// a further constraint, so it joins allOf rather than widening anyOf.
 func (p *projection) parseCombinators(n *projectionNode, wire schemaDocument, path jsontext.Pointer) error {
 	for _, entry := range []struct {
 		keyword  string
@@ -247,7 +239,6 @@ func (p *projection) parseCombinators(n *projectionNode, wire schemaDocument, pa
 	return nil
 }
 
-// jsonTrue and jsonFalse are the boolean schemas: accept or refuse everything.
 const (
 	jsonTrue  = "true"
 	jsonFalse = "false"

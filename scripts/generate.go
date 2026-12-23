@@ -58,7 +58,7 @@ func generate(root string) error {
 		{"runtime/typescript/src/protocol.generated.ts", types.Bytes()},
 		{"sdk/typescript/src/node/profile.generated.ts", node.Bytes()},
 		{"cmd/frame/version.generated.go", fmt.Appendf(nil,
-			"// Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n",
+			"// Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.\n\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n",
 			"v"+version, module.Go.Version, module.Module.Mod.Path)},
 	}
 	for _, projection := range projections {

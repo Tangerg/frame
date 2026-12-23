@@ -1,4 +1,5 @@
 // Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.
+
 package main
 
 const artifactVersion = "v0.30.0"

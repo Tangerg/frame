@@ -37,9 +37,8 @@ func (s *symbolTable) claimFamily(preferred string, members ...string) string {
 	}
 }
 
-// labelTypeName is the Go type name a Scope definition label ends with. Scope
-// qualifies a label with leading package elements only where one document
-// needs it, and spells a generic instantiation after an underscore.
+// Scope qualifies a definition label with package elements when a document
+// needs them, and appends generic arguments after an underscore.
 func labelTypeName(label string) string {
 	prefix, _, _ := strings.Cut(label, "_")
 	return label[strings.LastIndexByte(prefix, '.')+1:]

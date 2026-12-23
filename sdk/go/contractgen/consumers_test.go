@@ -103,10 +103,11 @@ func TestGeneratedTypeScriptConsumersPreserveShapeConstraints(t *testing.T) {
 		{"nullableObject", `{"$defs":{"OptionalRecord":{"type":["object","null"],"properties":{"id":{"type":"string"}}}},"$ref":"#/$defs/OptionalRecord","required":["id"]}`, `null`},
 		{"requiredAdditional", `{"type":"object","additionalProperties":{"type":"string"},"required":["id"]}`, `{"id":"id-1"}`},
 		{"applicator", `{"properties":{"id":{"type":"string"}},"required":["id"]}`, `42`},
+		{"bothUnions", `{"anyOf":[{"type":"string"},{"type":"number"}],"oneOf":[{"type":"string"},{"type":"boolean"}]}`, `"kept"`},
 	}
 	directory := t.TempDir()
 	service := generateConsumer(t, directory, samples)
-	source := `import type {ArrayOutput,UnionOutput,OpenOutput,OpenInput,NestedOutput,ExactUnionOutput,ImpossibleOutput,ContradictoryLiteralOutput,ForbiddenOutput,NullableObjectOutput,RequiredAdditionalOutput,ApplicatorOutput} from "./methods.generated.js";
+	source := `import type {ArrayOutput,UnionOutput,OpenOutput,OpenInput,NestedOutput,ExactUnionOutput,ImpossibleOutput,ContradictoryLiteralOutput,ForbiddenOutput,NullableObjectOutput,RequiredAdditionalOutput,ApplicatorOutput,BothUnionsOutput} from "./methods.generated.js";
 const array: ArrayOutput = ["x"];
 const union: UnionOutput = {id:"id-1",kind:"a"};
 const open: OpenOutput = {memo:"kept"};
@@ -122,6 +123,9 @@ const nullable: NullableObjectOutput = null;
 const nullableRecord: NullableObjectOutput = {id:"id-1"};
 const requiredAdditional: RequiredAdditionalOutput = {id:"id-1"};
 const applicator: ApplicatorOutput = 42;
+const bothUnions: BothUnionsOutput = "kept";
+// @ts-expect-error A value must satisfy anyOf and oneOf together.
+const oneUnion: BothUnionsOutput = 42;
 // @ts-expect-error The base required property survives each union branch.
 const missingId: UnionOutput = {kind:"a"};
 // @ts-expect-error An open JSON object still excludes scalar values.
@@ -140,7 +144,7 @@ const missingNullableId: NullableObjectOutput = {};
 const invalidAdditional: RequiredAdditionalOutput = {id:42};
 // @ts-expect-error Applicators without type still constrain object instances.
 const missingApplicatorId: ApplicatorOutput = {};
-void [array,union,open,input,nested,exact,invalidNumber,nullable,nullableRecord,requiredAdditional,applicator,missingId,scalar,missingDetail,impossible,contradictory,forbidden,missingNullableId,invalidAdditional,missingApplicatorId];
+void [array,union,open,input,nested,exact,invalidNumber,nullable,nullableRecord,requiredAdditional,applicator,missingId,scalar,missingDetail,impossible,contradictory,forbidden,missingNullableId,invalidAdditional,missingApplicatorId,bothUnions,oneUnion];
 `
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600))
 	declarations, err := TypeScriptDeclarations(service)
@@ -523,15 +527,20 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 				"example.first":{"$ref":"#/$defs/example.second"},
 				"example.second":{"$ref":"#/$defs/example.third"},
 				"example.third":{"$ref":"#/$defs/example.text"},
-				"example.text":{"type":"string"}
+				"example.text":{"type":"string"},
+				"example.Left":{"$ref":"#/$defs/example.shared"},
+				"example.Right":{"$ref":"#/$defs/example.shared"},
+				"example.shared":{"type":"boolean"}
 			},
 			"type":"object",
 			"properties":{
 				"head":{"$ref":"#/$defs/example.Public"},
 				"middle":{"$ref":"#/$defs/example.second"},
-				"tail":{"$ref":"#/$defs/example.text"}
+				"tail":{"$ref":"#/$defs/example.text"},
+				"left":{"$ref":"#/$defs/example.Left"},
+				"right":{"$ref":"#/$defs/example.Right"}
 			},
-			"required":["head","middle","tail"],
+			"required":["head","middle","tail","left","right"],
 			"additionalProperties":false
 		}`
 	directory := t.TempDir()
@@ -557,7 +566,7 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}
 	testcheck.NoError(t, json.Unmarshal(original["schema/schema.json"], &bundle))
-	if len(bundle.Defs) != 3 || !sameJSON(bundle.Defs["Public"], []byte(`{"type":"string"}`)) {
+	if len(bundle.Defs) != 6 || !sameJSON(bundle.Defs["Public"], []byte(`{"type":"string"}`)) || !sameJSON(bundle.Defs["Shared"], []byte(`{"type":"boolean"}`)) {
 		t.Fatalf("unexpected alias definitions: %v", bundle.Defs)
 	}
 	if !sameJSON(read("capability.json"), read("schema/capability.generated.json")) {
@@ -566,11 +575,12 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 	for name, data := range map[string][]byte{
 		"consumer_test.go": []byte(`package consumer
 const text Public = "kept"
-var _ = ReadOutput{Head:text, Middle:text, Tail:text}
+const shared Shared = true
+var _ = ReadOutput{Head:text, Middle:text, Tail:text, Left:shared, Right:shared}
 `),
 		"consumer.ts": []byte(`import type {Public,ReadOutput} from "./methods.generated.js";
 const text: Public = "kept";
-const output: ReadOutput = {head:text,middle:text,tail:text};
+const output: ReadOutput = {head:text,middle:text,tail:text,left:true,right:true};
 // @ts-expect-error Every alias retains the canonical string shape.
 const wrong: ReadOutput["middle"] = 42;
 void [output,wrong];
@@ -628,8 +638,6 @@ func TestGeneratedReferenceSiblingsRetainTheirSchema(t *testing.T) {
 			}
 		}
 	}
-	// A sibling changes only the retained schema. Every row projects the same
-	// string type, so one consumer compilation proves that projection.
 	for name, source := range map[string]string{
 		"consumer_test.go": "package consumer\nvar _ B = \"ok\"\n",
 		"consumer.ts": `import type {ReadOutput} from "./methods.generated.js";

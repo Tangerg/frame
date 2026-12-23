@@ -18,8 +18,8 @@ interface Evaluation {
 
 let blobModules: Promise<boolean> | undefined;
 
-// A browser fetches a Blob module off the calling task, but parses a data URL on
-// it. Node imports only data URLs, so each Realm is asked once which it accepts.
+// Node imports data URLs but no Blob URLs. A browser parses a data URL on the
+// calling task.
 function importsBlobModules(): Promise<boolean> {
   blobModules ??= (async () => {
     const url = URL.createObjectURL(new Blob(["export {}"], { type: "text/javascript" }));
@@ -35,8 +35,6 @@ function importsBlobModules(): Promise<boolean> {
   return blobModules;
 }
 
-// Hash and evaluation consume the same detached bytes. Native import must never
-// fetch a mutable URL after a different response was verified.
 function moduleURL(bytes: Uint8Array<ArrayBuffer>, blob: boolean): string {
   if (blob) return URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
   let binary = "";
@@ -44,7 +42,6 @@ function moduleURL(bytes: Uint8Array<ArrayBuffer>, blob: boolean): string {
   return `data:text/javascript;base64,${btoa(binary)}`;
 }
 
-/** One instance belongs to the actual Realm, independently of individual plans. */
 export class RealmModules {
   readonly #open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
   readonly #evaluated = new Map<string, Evaluation>();
@@ -125,11 +122,10 @@ export class RealmModules {
       throw new RealmError("reload_required", "evaluated module cannot be revived through another artifact identity");
     if (!evaluation) {
       const url = moduleURL(bytes, blob);
-      // The browser owns ESM evaluation. An attempted evaluation is never made
-      // retryable by deleting a Promise or importing the bytes again.
       const imported = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
       const promise = blob ? imported.finally(() => URL.revokeObjectURL(url)) : imported;
-      evaluation = { digest: digest, promise, leases: 0, retired: false };
+      // A new Blob URL for the same bytes evaluates them again, so a failure stays here too.
+      evaluation = { digest, promise, leases: 0, retired: false };
       this.#evaluated.set(digest, evaluation);
     }
     this.#releases.set(installation, release);
@@ -137,8 +133,7 @@ export class RealmModules {
     evaluation.leases++;
     let exports: Record<string, unknown>;
     try {
-      // Native ESM cannot be cancelled or unloaded. Only this execution's
-      // observation ends; the Realm retains its evaluation identity.
+      // An import cannot be cancelled.
       exports = await observePromise(evaluation.promise, owner.signal);
     } catch (cause) {
       owner.signal.throwIfAborted();

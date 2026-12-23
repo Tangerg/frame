@@ -46,8 +46,7 @@ const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({
   children: 256,
 });
 const maximumLifetimeTextCodeUnits = 1024;
-// An AbortSignal keeps its reason after release. A fresh Error at Close would
-// also keep engine-specific call sites and their receivers alive indefinitely.
+// V8 keeps the call sites of an Error alive, and an AbortSignal keeps its reason.
 const CLOSED_REASON = Object.freeze(new FrameError("closed", "lifetime is closing"));
 
 function boundedLifetimeText(value: string, label: string): string {
@@ -57,7 +56,6 @@ function boundedLifetimeText(value: string, label: string): string {
 }
 
 function failure(phase: Failure["phase"], error: unknown): Failure {
-  // Long-lived reports never retain thrown values, messages, or plugin closures.
   return Object.freeze({ phase, category: failureCategory(error) });
 }
 
@@ -79,12 +77,8 @@ export interface Exit {
 
 type ExitObserver = (outcome: CloseOutcome) => unknown;
 
-function ignoreExitObserverFailure(): void {
-  // Observation cannot delay or alter the original resource's release evidence.
-}
+function ignoreExitObserverFailure(): void {}
 
-// Owner observers and detached exit observers have separate lifetimes.
-// A retained unsubscribe must lose both references with its membership.
 class ExitObservers {
   readonly #members = new Map<ExitObserver, () => void>();
 
@@ -117,7 +111,6 @@ const UNSETTLED: CloseOutcome = Object.freeze({
   omittedFailures: 0,
 });
 
-/** An exit observation has no reference back to the resource owner. */
 class ExitRecord {
   readonly view: Exit;
   #outcome = UNSETTLED;
@@ -171,7 +164,6 @@ class ExitRecord {
     return this.#observers.subscribe(observer);
   }
 
-  /** @internal Only the original Lifetime advances its exit observation. */
   publish(outcome: CloseOutcome): void {
     if (this.#outcome.status === "released") return;
     this.#outcome = outcome;
@@ -199,7 +191,6 @@ class OwnedResource {
     return this.#state.status === "released";
   }
 
-  /** Runs cleanup at most once; a failure is recorded, never thrown. */
   async attempt(record: (error: unknown) => void): Promise<void> {
     if (this.#state.status !== "pending") return;
     const { cleanup, resume } = this.#state;
@@ -224,7 +215,10 @@ class OwnedResource {
 }
 
 export interface Cleanup {
-  /** Only the adapter that owns the actual resource can supply this evidence. */
+  /**
+   * Confirms a release that the cleanup itself could not confirm. Throws before the
+   * cleanup has run.
+   */
   confirmReleased(evidence: string): void;
 }
 
@@ -284,7 +278,7 @@ export class Lifetime {
     return this.#startWork(task, (error) => this.#record("task", error));
   }
 
-  // The caller owns the result. Close must join the work without reporting it again.
+  /** Close waits for this work. Unlike run, a failure is not part of the close outcome. */
   withWork<T>(work: (signal: AbortSignal) => Awaitable<T>): Promise<T> {
     return this.#startWork(work);
   }
@@ -292,7 +286,6 @@ export class Lifetime {
   #startWork<T>(work: (signal: AbortSignal) => Awaitable<T>, onFailure?: (error: unknown) => void): Promise<T> {
     this.assertOpen();
     if (this.#tasks.size >= this.#limits.tasks) throw new FrameError("capacity", "lifetime task capacity reached");
-    // Register before invoking user code: reentrant Close must see this work.
     const { promise: owned, resolve, reject } = Promise.withResolvers<T>();
     this.#tasks.add(owned);
     owned.then(
@@ -322,7 +315,7 @@ export class Lifetime {
     return resource.handle;
   }
 
-  // The creator transfers ownership only on success; it owns rollback on failure.
+  /** If create fails, it must have released what it created. */
   async acquire<T>(
     label: string,
     create: (signal: AbortSignal, cleanup: Cleanup) => Awaitable<T>,
@@ -374,12 +367,10 @@ export class Lifetime {
     return child;
   }
 
-  /** Records an already approved resource edge; it does not resolve a provider. */
+  /** The provider cannot finish closing before this lifetime does. */
   dependsOn(provider: Lifetime): void {
     this.assertOpen();
     provider.assertOpen();
-    // Parent exit joins its children just as provider exit joins its consumers.
-    // Admission must consider both edges before introducing another wait.
     const reachable = new Set<Lifetime>([this]);
     for (const current of reachable) {
       if (current === provider) throw new FrameError("invalid", "resource dependency cycle");
@@ -401,8 +392,6 @@ export class Lifetime {
       sealed.push(owner);
       pending.push(...owner.#children);
     }
-    // Abort handlers can reenter siblings. Seal every admission before invoking
-    // any handler; the original owners still join their actual work afterward.
     for (const owner of sealed) owner.#controller.abort(CLOSED_REASON);
     for (const owner of sealed) owner.#resume();
     return this.#exit!.view;
@@ -432,8 +421,6 @@ export class Lifetime {
     await Promise.all(
       [...this.#dependents].filter((dependent) => dependent.closing).map((dependent) => dependent.close()),
     );
-    // Admission is sealed. Recheck the graph after each await, then publish
-    // without yielding so a proof cannot fall between the check and settlement.
     while (this.#children.size === 0 && this.#dependents.size === 0 && this.#resources.length) {
       const resource = this.#resources.at(-1)!;
       await resource.attempt((error) => this.#record("cleanup", error));

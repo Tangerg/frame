@@ -22,19 +22,10 @@ export class SchemaMismatch extends Error {
   }
 }
 
-const maximumNumberMagnitude = PORTABLE_LIMITS.maxAbsExponent + PORTABLE_LIMITS.maxNumberBytes;
-// The admitted profile bounds every coefficient and exponent before arithmetic.
-// A private constructor keeps unrelated Decimal configuration from changing a verdict.
-const ProfileDecimal = Decimal.clone({
-  precision: 2 * maximumNumberMagnitude + 1,
-  minE: -maximumNumberMagnitude,
-  maxE: maximumNumberMagnitude,
-  rounding: Decimal.ROUND_DOWN,
-  modulo: Decimal.ROUND_DOWN,
-});
+const PrivateDecimal = Decimal.clone({ defaults: true });
 
 function multipleOf(value: JSONNumber, divisor: JSONNumber): boolean {
-  return new ProfileDecimal(jsonNumberLiteral(value)).mod(jsonNumberLiteral(divisor)).isZero();
+  return new PrivateDecimal(jsonNumberLiteral(value)).mod(jsonNumberLiteral(divisor)).isZero();
 }
 
 type Keyword = (typeof profile.schema.keywords)[number][1];
@@ -247,8 +238,6 @@ function compileGraph(document: unknown) {
   };
 }
 
-// A schema chain and a JSON document can both reach their depth limits.
-// Only descent into another value uses the call stack.
 function evaluate(nodes: SchemaNode[], local: Predicate[], root: number, value: JSONValue): boolean {
   const results = new Map<number, boolean>();
   const pending = [root];
@@ -394,14 +383,11 @@ function constraint(
   }
 }
 
-/** Capture one bounded portable schema. The returned function admits and
- * copies each value under the same profile as a method input or result. */
+/** The returned function checks a value and returns a copy of it. */
 export function compileSchema(source: unknown): (value: unknown) => JSONValue {
   return compileGraph(captureDescriptor(source)).admit;
 }
 
-// One capability has already captured all its schemas under a single budget.
-// Only the compiled predicates survive construction, never the lookup table.
 export class MethodSchemas {
   readonly #rules = new Map<string, ReturnType<typeof compileGraph>>();
 
@@ -416,8 +402,6 @@ export class MethodSchemas {
   }
 }
 
-// This bound measures graph traversal without evaluating a predicate. The Go
-// profile uses the same bound even when evaluation shares node verdicts.
 function schemaWork(nodes: SchemaNode[]): { work: Uint32Array; unique: boolean } {
   const state = new Uint8Array(nodes.length);
   const expansion = new Uint32Array(nodes.length);

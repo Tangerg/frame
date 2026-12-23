@@ -22,7 +22,6 @@ const read = (value: { read(): string }) => value.read();
 
 const request = (owner: ExitScope) => ({ owner, reads: [], selections: [] });
 
-/** A Runtime in which "reader" provides one object. */
 async function readerFixture() {
   const f = fixture({ reader });
   await f.runtime.prepare(readerPlan("reader"));

@@ -23,7 +23,6 @@ interface ApplicationRequest<T> {
   decode(value: unknown): T;
 }
 
-// Each author Host generates these two commands along with its application operations.
 interface AuthorProtocol {
   readonly controlPath: string;
   readonly maximumModuleBytes: number;
@@ -113,7 +112,7 @@ export function connectAuthor(
     get omittedFailures() {
       return failures.omitted;
     },
-    /** Prepares a Unit and names the execution that did, which can own queries. */
+    /** Prepares a Unit and returns its execution, which can own queries. */
     activate(unit: string): Promise<ExitScope> {
       return request(protocol.httpRequest("activate", { unit }));
     },
@@ -121,7 +120,7 @@ export function connectAuthor(
     query<T>(owner: ExitScope, query: Query<T>): QueryTask<T> {
       return new QueryTask(session, owner, query);
     },
-    /** Refuses further requests at once and settles with the Realm, whose exit releases every query. */
+    /** Closing the Realm also releases every query. A close that failed can be repeated. */
     close: retryable(async () => {
       const cancelled = requests.close();
       await session.close();

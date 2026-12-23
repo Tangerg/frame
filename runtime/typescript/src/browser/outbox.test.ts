@@ -26,10 +26,11 @@ it("holds the place of a scope until its exit is acknowledged", async () => {
   const { scope, settled, lifetime } = owe("original");
   const open = vi.fn(() => new Lifetime("excess"));
   const refused = () => outbox.owe({ executionId: "excess" }, open, () => {});
-  expect(refused).toThrow(expect.objectContaining({ code: "capacity" }));
+  const full = expect.objectContaining({ name: "FrameError", code: "capacity" });
+  expect(refused).toThrow(full);
   await lifetime.close();
   expect(outbox.proofs).toEqual([scope]);
-  expect(refused).toThrow(expect.objectContaining({ code: "capacity" }));
+  expect(refused).toThrow(full);
   expect(open).not.toHaveBeenCalled();
   expect(settled).not.toHaveBeenCalled();
   await outbox.flush(() => channelTo(async () => {}));
@@ -82,7 +83,6 @@ it("never joins a delivery that has ended", async () => {
   const channel = channelTo(prove);
   const flush = () => void outbox.flush(() => channel);
   const lifetime = new Lifetime("original");
-  // A delivery with nothing to state ends in the turn in which the exit is recorded.
   lifetime.observeExit(flush);
   outbox.owe(
     { executionId: "original" },

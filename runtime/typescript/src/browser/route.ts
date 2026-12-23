@@ -1,7 +1,6 @@
 import type { Awaitable, Lifetime } from "@frame/sdk";
 import { whileOpen } from "./scope.js";
 
-/** Delivers a native event for as long as the Use that carries it is open. */
 export interface EventRoute<T> {
   dispatch(payload: T): Promise<void>;
 }

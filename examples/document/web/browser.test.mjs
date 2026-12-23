@@ -12,7 +12,6 @@ const directory = fileURLToPath(new URL(".", import.meta.url));
 test("real browser preview, original proofs, Host recovery and publication", { timeout: 60000 }, async (t) => {
   const web = join(directory, "dist");
   const executablePath = process.env.FRAME_CHROME_EXECUTABLE;
-  const reportPath = process.env.FRAME_BROWSER_EVIDENCE;
   const state = await mkdtemp(join(tmpdir(), "frame-chrome-"));
   const documents = join(state, "documents");
   await mkdir(documents);
@@ -22,7 +21,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
   const errors = [];
   const observedPages = [];
   const failedRequests = [];
-  const report = { startedAt: new Date().toISOString(), scenarios: {} };
   async function openWorkbench(page, navigate = true) {
     observedPages.push(page);
     page.on("pageerror", (error) => errors.push(error.message));
@@ -91,7 +89,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
       headless: true,
       args: ["--no-sandbox", "--disable-dev-shm-usage", "--no-proxy-server"],
     });
-    report.browser = await browser.version();
     const context = await browser.newContext();
     const page = await context.newPage();
     await openWorkbench(page);
@@ -120,7 +117,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.deepEqual(releaseRequests, []);
     await Promise.all([page.waitForEvent("load"), page.locator("#reload").click()]);
     await tokenInput.fill(originalToken);
-    report.scenarios.initialCredentialRefusalLeavesNoRealm = "passed";
     await page.route("**/frame/artifacts/*/preview.js", (route) => route.fulfill({ status: 503 }), { times: 1 });
     const originalExit = Promise.withResolvers();
     const observeOriginalExit = async (route) => {
@@ -130,8 +126,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
         return;
       }
       try {
-        // The browser can retire its observation before the server reply body
-        // reaches it. Read the original acknowledgement before delivering it.
         const response = await recordExitProof(route);
         await route.fulfill({ response });
         originalExit.resolve();
@@ -149,7 +143,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.equal(await page.locator("#error").textContent(), "");
     assert.equal(await page.locator("#connection-state").textContent(), "Original Realm: connected");
     await preview(page, "browser-original");
-    report.scenarios.previewRecoversAfterModuleDownloadFailure = "passed";
     assert.match(await page.locator("iframe.document-preview").getAttribute("srcdoc"), /<h1>Frame browser<\/h1>/);
     const original = await task("browser-original");
 
@@ -165,7 +158,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.equal(await page.locator("#binding").textContent(), "No binding captured");
     assert.equal((await previewRelease).status(), 200);
     await page.locator("iframe.document-preview").waitFor({ state: "detached" });
-    report.scenarios.taskSelectionReleasesOriginalPreview = "passed";
     await page.getByRole("button", { name: "Queue", exact: true }).click();
     await page.waitForFunction((id) => document.querySelector("#status").textContent === id + ": queued", blocker);
     const updatePanel = page.locator("details.converter-update");
@@ -213,14 +205,12 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.match(await details.textContent(), /Original task browser-update-blocker settled · cancelled/);
     assert.match(await details.textContent(), /Retired original instance/);
     assert.match(await details.textContent(), /Readiness confirmed by conversion of hello\.md · Frame browser/);
-    report.scenarios.originalConverterUpdate = "passed";
     await page.locator("#task").fill("browser-original");
 
     await writeFile(join(documents, "hello.md"), "# Changed source\nThe completed result must not change.\n");
     await page.locator("#run").click();
     await page.waitForFunction(() => !document.querySelector("#run").disabled);
     assert.deepEqual(await task("browser-original"), original);
-    report.scenarios.originalTaskAndRealNativePreview = "passed";
     await page.evaluate(() => {
       globalThis.removedPreviewCount = 0;
       const observer = new MutationObserver((records) => {
@@ -269,7 +259,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await released(page);
     assert.equal(repeated, true, "the original durable proof must be retransmitted unchanged");
     assert.equal(await page.evaluate(() => globalThis.removedPreviewCount), 1, "ack loss must not rerun DOM cleanup");
-    report.scenarios.committedProofAckLossAndOriginalRetry = "passed";
     await page.unroute("**/frame/control");
     await page.close();
     const survivor = await context.newPage();
@@ -290,7 +279,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     );
     await survivor.locator("#close").click();
     await released(survivor);
-    report.scenarios.hostSigkillOriginalRealmCleanupOnlyAndDurableRelease = "passed";
     assert.equal(await survivor.locator("#connect").isDisabled(), true);
     await survivor.evaluate(() => {
       globalThis.originalRealmMarker = true;
@@ -306,7 +294,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.equal(await fresh.locator("iframe.document-preview").count(), 1);
     await fresh.locator("#close").click();
     await released(fresh);
-    report.scenarios.freshApprovalAfterOriginalExit = "passed";
     await fresh.close();
     await stopHost();
     origin = await host.start(address, join(state, "publications"));
@@ -340,22 +327,13 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.equal(await downloadButton.count(), 0);
     assert.equal(await publication.locator("#error").textContent(), "");
     await publication.close();
-    report.scenarios.authenticatedLargePublicationDownload = "passed";
     await context.close();
     await browser.close();
     browser = undefined;
     await stopHost();
     assert.deepEqual(errors, []);
-    report.completedAt = new Date().toISOString();
-    report.status = "passed";
-    if (reportPath) await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
-    t.diagnostic(JSON.stringify(report));
   } catch (error) {
-    report.status = "failed";
-    report.error = error.stack;
-    report.pageErrors = errors;
-    report.failedRequests = failedRequests;
-    report.pages = await Promise.all(
+    const pages = await Promise.all(
       observedPages
         .filter((page) => !page.isClosed())
         .map((page) =>
@@ -368,8 +346,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
             .catch((error) => ({ error: String(error) })),
         ),
     );
-    if (reportPath) await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
-    t.diagnostic(JSON.stringify(report));
+    t.diagnostic(JSON.stringify({ pageErrors: errors, failedRequests, pages }));
     t.diagnostic(host.diagnostics);
     throw error;
   } finally {

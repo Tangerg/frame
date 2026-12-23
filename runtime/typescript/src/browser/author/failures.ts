@@ -9,7 +9,7 @@ const maximumFailures = 32;
 const maximumFailureTextLength = 512;
 
 function failureText(text: string): string {
-  // Copy through bounded bytes so a sliced string cannot retain its original large allocation.
+  // In V8 a slice keeps the whole original string alive.
   const bytes = new TextEncoder().encode(text.slice(0, maximumFailureTextLength));
   return new TextDecoder().decode(bytes);
 }

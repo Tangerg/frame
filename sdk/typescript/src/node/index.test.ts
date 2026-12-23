@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { describe, it, expect } from "vitest";
@@ -553,6 +554,7 @@ describe("calling-owner evidence", () => {
     await client.read(1, { invocation: inherited });
     await client.read(1, { invocation: { ...owner, parent: "" } });
     expect(relayed).toStrictEqual([owner, undefined, { id, origin, target }, { id, origin, target }]);
+    expect(Object.isFrozen(owner.target)).toBe(false);
   });
 
   it("hands received evidence to the handler and refuses malformed evidence before it", async () => {
@@ -838,6 +840,49 @@ describe("stream delivery ownership", () => {
         new AbortController().signal,
       ),
     ).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+  });
+
+  it("settles a producer that drops a failed delivery and denies its late emit", async () => {
+    let late!: Promise<void>;
+    const { host } = await connectUnit(
+      {
+        id: "producer",
+        imports: {},
+        exports: { numbers },
+        setup() {
+          return {
+            numbers: numbers.implement({
+              async count(value, ctx) {
+                if (value === 1) {
+                  void ctx.emit(value);
+                  await once(ctx.signal, "abort");
+                } else {
+                  const emitLate = () => {
+                    late = ctx.emit(value);
+                  };
+                  ctx.signal.addEventListener("abort", emitLate, { once: true });
+                }
+                throw new Error("producer stopped");
+              },
+            }),
+          };
+        },
+      },
+      {},
+      async () => {
+        throw new ProcessError(wire.errors.contract, "consumer rejected the chunk");
+      },
+    );
+    for (const input of [1, 2]) {
+      await expect(
+        host.request(
+          wire.methods.call,
+          { handle: "numbers", member: "count", input, stream: "original-stream" },
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    }
+    await expect(late).rejects.toMatchObject({ code: wire.errors.closed, outcomeUnknown: false });
   });
 
   it("joins an unawaited producer delivery and denies escaped emitters", async () => {

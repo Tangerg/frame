@@ -10,14 +10,12 @@ export const collection = <C extends ServiceContract>(contract: C) =>
 export type Import =
   ServiceContract | { readonly contract: ServiceContract; readonly cardinality: "optional" | "many" };
 export type Imports = Readonly<Record<string, Import>>;
-// Members of a collection are told apart only by their source.
 export interface Provider<C extends ServiceContract> {
   readonly source: ExportRef;
   readonly client: Client<C>;
 }
 export type Exports = Readonly<Record<string, ServiceContract>>;
-// Distribute over the declaration itself. An indexed access to a dynamic
-// slot would otherwise collapse a union of cardinalities to one binding.
+// A conditional type distributes only over a naked type parameter.
 type Binding<S extends Import> = S extends ServiceContract
   ? Client<S>
   : S extends { contract: infer C extends ServiceContract; cardinality: infer K extends "optional" | "many" }
@@ -51,8 +49,6 @@ interface ImportSlot {
   readonly cardinality: "one" | "optional" | "many";
 }
 
-// The author can use a bare required capability. The session only sees
-// frozen slots with an explicit cardinality.
 export type CapturedUnit<I extends Imports, E extends Exports> = Omit<ProcessUnit<I, E>, "imports"> & {
   readonly imports: Readonly<Record<string, ImportSlot>>;
 };

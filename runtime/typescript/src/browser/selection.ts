@@ -9,8 +9,6 @@ export interface Choice<M> {
   readonly metadata: M;
 }
 
-// A decoder may return a graph that is already partly frozen or cyclic, so
-// isFrozen cannot stand in for "already visited".
 function freezeGraph<T>(value: T): T {
   const visited = new Set<object>();
   const freeze = (node: unknown): void => {
@@ -23,7 +21,10 @@ function freezeGraph<T>(value: T): T {
   return value;
 }
 
-/** Policy runs in the consumer; only Host admission can turn this data into Use. */
+/**
+ * The selection keeps the order that choose returns. It grants nothing until the
+ * Host admits it.
+ */
 export function select<M, V>(
   snapshot: Snapshot,
   point: Point<M, V>,

@@ -1,7 +1,6 @@
 import { registerHooks } from "node:module";
 
-// Go projection tests run before npm builds dist. Resolve only SDK source
-// modules and their emitted sibling names through Node's type stripping.
+// Node strips types but does not resolve a .js name to its .ts source.
 const source = new URL("../../sdk/typescript/src/", import.meta.url);
 registerHooks({
   resolve(specifier, context, nextResolve) {

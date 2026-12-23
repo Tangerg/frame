@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { Lifetime } from "./lifetime";
 import { expectCollected } from "../../../scripts/testdata/retention.test.fixture.js";
@@ -53,7 +54,7 @@ describe("structured lifetime", () => {
       return finished.promise;
     });
     expect(() => owner.run(() => 2)).toThrow("no longer accepts");
-    await Promise.resolve();
+    await setImmediate();
     expect(order).toEqual(["task"]);
     finished.resolve(3);
     expect(await task).toBe(3);

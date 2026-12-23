@@ -6,7 +6,6 @@ import { additions, fixture, plan } from "./runtime.test.fixture.js";
 
 const read = (value: { value: string }) => value.value;
 
-/** A running execution to which a second member is being added. */
 async function publicationFixture() {
   const f = fixture({
     author: defineUnit({
@@ -32,7 +31,6 @@ async function publicationFixture() {
       objectId,
       metadataJson: '{"title":"added"}',
     },
-    /** A Use of the added member, which the Host can select as soon as it has it. */
     borrow: () => f.use("author", { objects: [objectId] }),
   };
 }
@@ -67,7 +65,6 @@ it("keeps a withdrawn member for the Use that still borrows it", async () => {
   const use = await f.borrow();
   f.host.withdraw.mockRejectedValueOnce(new RealmError("outcome_unknown", "withdrawal acknowledgement lost"));
   await expect(f.publication.withdraw()).rejects.toMatchObject({ code: "outcome_unknown" });
-  // Until the Host has answered, it may still select the member.
   await (await f.borrow()).close();
   await f.publication.withdraw();
   await f.publication.withdraw();

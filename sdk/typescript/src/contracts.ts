@@ -20,8 +20,7 @@ function checked(ref: ContractRef, kind: ContractRef["kind"]): ContractRef {
   return captured;
 }
 
-// Declaration emit strips private field types. A protected, module-local
-// symbol preserves each class's nominal identity and its type arguments.
+// A declaration file omits the type of a private field, so this symbol carries it.
 declare const contractType: unique symbol;
 
 export class Service<T> {

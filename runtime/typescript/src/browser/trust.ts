@@ -3,8 +3,6 @@ const loopbackIPv6 = "[::1]";
 const localhostName = "localhost";
 const localhostSuffix = ".localhost";
 
-// The realm credential needs trustworthy transport even though module evaluation
-// independently verifies the approved digest against its captured bytes.
 export function potentiallyTrustworthy(url: URL): boolean {
   switch (url.protocol) {
     case "https:":
@@ -18,8 +16,7 @@ export function potentiallyTrustworthy(url: URL): boolean {
   }
 }
 
-// The URL parser has already canonicalized the host, so equivalent spellings
-// such as "127.1" or "LOCALHOST" arrive in the forms compared here.
+// The URL parser has already rewritten forms such as "127.1" and "LOCALHOST".
 function loopback(hostname: string): boolean {
   return (
     hostname === localhostName ||

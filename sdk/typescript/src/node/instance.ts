@@ -26,8 +26,6 @@ function mismatchedReceiver(): TypeError {
   return new TypeError("stream receiver differs from the declared method");
 }
 
-// Only decoding the peer's payload can establish non-dispatch. Author callbacks
-// and their results must stay outside this boundary.
 function decodeRequest<T>(read: () => T): T {
   try {
     return read();
@@ -36,8 +34,6 @@ function decodeRequest<T>(read: () => T): T {
   }
 }
 
-// Only the handler can refuse a call. Reading its result can still fail
-// after an effect has taken place.
 function admitReply(method: Method, result: unknown): unknown {
   try {
     return method.admitOutput(result);
@@ -194,7 +190,6 @@ export class Instance<I extends Imports, E extends Exports> {
     const { protocol, maxFrameBytes: offered } = decodeRequest(() => decodeMessage("hello", params));
     if (protocol !== PROCESS_PROTOCOL || compareJSONNumbers(offered, 0) <= 0)
       throw new ProcessError(wire.errors.contract, "incompatible process profile");
-    // The Go offer is an int64. Negotiate before projecting into a JavaScript number.
     const maxFrameBytes =
       compareJSONNumbers(offered, wire.maxFrameBytes) > 0 ? wire.maxFrameBytes : projectNumber(offered);
     this.#transition(startup.initial, startup.prepare.before);
@@ -209,7 +204,6 @@ export class Instance<I extends Imports, E extends Exports> {
   }
 
   #withWork<T>(work: (signal: AbortSignal) => Awaitable<T>): Promise<T> {
-    // Lifetime refuses entry synchronously. Callback failures belong to the returned promise.
     try {
       return this.lifetime.withWork(work);
     } catch (cause) {

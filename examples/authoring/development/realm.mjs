@@ -1,7 +1,5 @@
 import { maximumRealmReplyBytes, maximumRealmRequestBytes, realmMethods } from "./contracts.generated.ts";
 
-// This is the application Realm, not a process-profile plugin or a second Host.
-// The author client owns its query, original proofs and Runtime shutdown.
 async function openSession(bootstrap, executable) {
   const clientURL = new URL(bootstrap.clientPath, bootstrap.origin).href;
   if (executable) {
@@ -82,7 +80,6 @@ async function serve() {
   const session = await openSession(bootstrap, executable);
   for await (const line of input) {
     const request = JSON.parse(line);
-    // Close joins the original client while an admitted query may still be running.
     if (request.method === realmMethods.close) {
       if (await dispatch(session, request)) return;
     } else {

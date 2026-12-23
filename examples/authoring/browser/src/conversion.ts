@@ -46,7 +46,6 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
 }
 
 function convert(use: Use, received: DocumentRef): Promise<Acquired<RenderedDocument>> {
-  // Closing the approved Use joins every conversion and late resource acquisition.
   return use.lifetime.run(async () => {
     const reference = decodeWireValue("DocumentRef", received);
     const converter = use.objects.find((object) => sameContract(object.contract, converters.ref));

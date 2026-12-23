@@ -13,9 +13,8 @@ export class FrameError extends Error {
 }
 
 /**
- * A business owner's definite answer that it did not perform a request.
- * Transports deliver it unchanged; every other handler failure leaves the
- * outcome unknown.
+ * Thrown by a handler that did not perform the request. The caller receives it
+ * unchanged. After any other failure the caller cannot know the outcome.
  */
 export class Refusal extends Error {
   readonly code: string;

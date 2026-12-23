@@ -136,7 +136,7 @@ describe("captured JSON values", () => {
   it("uses the date instant even when presentation methods are replaced", () => {
     const date = new Date(0);
     const instant = date.toISOString();
-    Object.assign(date, { toJSON: () => undefined, toISOString: () => "changed" });
+    Object.assign(date, { toJSON: () => undefined, toISOString: () => "changed", getTime: () => NaN });
     expect(stringifyJSON(date)).toBe(JSON.stringify(instant));
     expect(canonicalJSON(date)).toBe(JSON.stringify(instant));
     expect(captureJSONInput(date)).toBe(instant);

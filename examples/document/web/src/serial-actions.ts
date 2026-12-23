@@ -15,7 +15,6 @@ export class SerialActions {
       signal.throwIfAborted();
       return work(signal);
     });
-    // A caller observes its own failure; the next admitted action still runs.
     this.#tail = completion.then(
       () => {},
       () => {},

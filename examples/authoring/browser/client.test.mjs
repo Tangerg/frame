@@ -39,7 +39,6 @@ function fixture(t, application, control) {
       if (response !== undefined) return response;
       switch (method) {
         case "poll":
-          // The Host holds an observed projection until it changes.
           if (input.after !== undefined) await heldPoll(options.signal);
           return json({ realm, revision: "0", sealed: false, plans: [], fences: [] });
         case "admit":

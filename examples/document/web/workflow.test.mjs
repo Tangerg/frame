@@ -11,8 +11,6 @@ import { build } from "vite";
 
 const directory = fileURLToPath(new URL(".", import.meta.url));
 
-// This is a real HTTP/Go-process integration using a DOM implementation. It
-// does not claim browser-engine coverage or make browser unload an exit proof.
 test("document CLI, Host control, actual JS preview and durable exit", async (t) => {
   const state = await mkdtemp(join(tmpdir(), "frame-document-workflow-"));
   const documents = join(state, "documents");
@@ -33,7 +31,6 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   t.after(async () => {
     try {
       if (initialized && !completed) {
-        // Keep the original Host and DOM alive until their resident session exits.
         const element = (id) => window.document.getElementById(id);
         element("close").click();
         await until(

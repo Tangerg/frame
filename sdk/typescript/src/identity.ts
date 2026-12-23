@@ -2,7 +2,6 @@ import { DIGEST_PATTERN, MAX_NAME_BYTES } from "./author.generated.js";
 
 const digestPattern = new RegExp(DIGEST_PATTERN);
 
-/** Frame's single name rule, projected from Go's `frame.ValidName`. */
 export function validName(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -13,7 +12,6 @@ export function validName(value: unknown): value is string {
   );
 }
 
-/** A content digest in Go's canonical `value.Digest` spelling. */
 export function validDigest(value: unknown): value is string {
   return typeof value === "string" && digestPattern.test(value);
 }

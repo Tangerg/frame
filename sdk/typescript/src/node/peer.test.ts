@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { PassThrough, Writable } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { Peer } from "./peer.js";
 import { MAX_REQUEST_SEQUENCE, wire, type Messages } from "./profile.generated.js";
@@ -138,6 +140,26 @@ describe("process request admission", () => {
     );
     await running;
     expect(handled).toEqual([{ label: "first" }]);
+  });
+
+  it("frees the slot of a request before its reply has drained", async () => {
+    const input = new PassThrough();
+    const replied = Promise.withResolvers<void>();
+    const peer = new Peer(input, new Writable({ write: () => replied.resolve() }));
+    let dispatched = 0;
+    const running = peer.run(async (_method, _params, signal) => {
+      if (++dispatched > 1) await once(signal, "abort");
+      return true;
+    });
+    const send = (id: number) =>
+      input.write(JSON.stringify({ id: String(id), method: wire.methods.call, params: {} }) + "\n");
+    for (let id = 1; id <= wire.maxInFlight; id++) send(id);
+    await replied.promise;
+    send(wire.maxInFlight + 1);
+    await setImmediate();
+    expect(dispatched).toBe(wire.maxInFlight + 1);
+    peer.stop();
+    await running;
   });
 
   it("retains cancelled dispatched slots until their original replies arrive", async () => {

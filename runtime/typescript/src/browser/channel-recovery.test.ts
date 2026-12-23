@@ -24,21 +24,18 @@ const sends = (method: Request["method"]) => (request: Request) => request.metho
 const admits = (useId?: string) => (request: Request) =>
   request.method === "admit" && (request.input as ExitScope).useId === useId;
 
-/** Requests that are repeated until they are answered, and what a Runtime that closes meanwhile states. */
 const lasting = [
   { name: "a read", is: sends("poll"), exits: [], withdrawals: [] },
   { name: "the admission of an execution", is: admits(), exits: [execution], withdrawals: [] },
   { name: "a ready report", is: sends("ready"), exits: [execution], withdrawals: [] },
   { name: "an exit", is: sends("prove"), exits: [use, use, execution], withdrawals: [] },
 ] as const;
-/** Requests of an acquisition, which is given up instead. */
 const acquiring = [
   { name: "an acquisition", is: sends("acquire"), exits: [execution], withdrawals: [{ slot: 0, turn: 1 }] },
   { name: "the admission of a Use", is: admits(use.useId), exits: [use, execution], withdrawals: [] },
 ] as const;
 type Suspended = (typeof lasting | typeof acquiring)[number];
 
-/** One Host behind two endpoints. The original one never answers the first of the suspended requests. */
 async function recoveryFixture({ name, is }: Suspended) {
   const received: Request[] = [];
   const suspended = Promise.withResolvers<void>();
@@ -114,7 +111,6 @@ async function recoveryFixture({ name, is }: Suspended) {
     runtime,
     pump,
     replacement: controls[1],
-    /** How the work ended that waited for the suspended request. */
     outcome,
     again: start,
     disconnected: disconnected.promise,
@@ -129,9 +125,8 @@ describe("an unanswered control request", () => {
     const f = await recoveryFixture(suspended);
     await f.runtime.reconnect(f.replacement);
     await f.disconnected;
-    const own = suspended.name === "a read" || suspended.name === "an exit";
-    // Only the Runtime's own requests move by themselves. Other work reports that it can be asked for again.
-    expect(await f.outcome).toBe(own ? "completed" : "outcome_unknown");
+    const repeatedByRuntime = suspended.name === "a read" || suspended.name === "an exit";
+    expect(await f.outcome).toBe(repeatedByRuntime ? "completed" : "outcome_unknown");
     await f.again();
     const [original, repeated] = f.received(suspended.is);
     expect(repeated).toEqual(original);
@@ -148,7 +143,6 @@ describe("an unanswered control request", () => {
     await f.again();
     await f.runtime.flushProofs();
     expect(f.received(sends("withdraw"))).toEqual(suspended.withdrawals);
-    // The execution still runs.
     expect(f.received(sends("prove"))).toEqual(suspended.exits.slice(0, -1));
     expect(f.setup).toHaveBeenCalledOnce();
     await f.pump.close();

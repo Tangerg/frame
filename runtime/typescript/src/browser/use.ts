@@ -5,9 +5,9 @@ import type { ObjectRef, RealmObjects } from "./objects.js";
 import { whileOpen, type RealmScope } from "./scope.js";
 
 export interface Use {
-  /** Names this Use as the owner of a delegated one. */
+  /** The owner to name when this Use acquires another Use. */
   readonly scope: ExitScope;
-  /** What this Use borrows, in the order in which it was selected. */
+  /** In the order of the selections. */
   readonly objects: readonly ObjectRef[];
   readonly lifetime: Lifetime;
   with<T, R>(
@@ -19,7 +19,6 @@ export interface Use {
   wait(signal?: AbortSignal): Promise<CloseOutcome>;
 }
 
-/** Lends the acquired objects within a scope that the Host has admitted. They stay provided until it has exited. */
 export function openUse(
   { name, lifetime }: RealmScope,
   acquired: readonly string[],

@@ -20,7 +20,6 @@ export async function openChromium(executablePath, clientURL, bootstrap) {
       prepare: () => page.evaluate(() => globalThis.frameDevelopment.prepare()),
       query: () => page.evaluate(() => globalThis.frameDevelopment.query()),
       async close() {
-        // Preserve the page and its original proofs if release must be retried.
         await page.evaluate(() => globalThis.frameDevelopment.close());
         await browser.close();
       },

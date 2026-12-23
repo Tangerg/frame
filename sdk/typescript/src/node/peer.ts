@@ -97,8 +97,6 @@ export class Peer {
     const failure = new ProcessError(wire.errors.unknown, "process channel closed before the original reply", {
       cause: reason,
     });
-    // Closing the unit can synchronously abort callers. Their original calls
-    // already lost the channel and must settle before those observers run.
     for (const call of this.#pending.values()) {
       call.dispose();
       call.reject(failure);
@@ -106,8 +104,7 @@ export class Peer {
     this.#pending.clear();
     this.#ended.abort(reason);
     for (const controller of this.#incoming.values()) controller.abort(reason);
-    // A blocked write may never invoke its callback after peer EOF. Neither the
-    // original handler nor process retirement may wait for remote consumption.
+    // Node does not call back a write that is blocked when the peer closes.
     for (const reject of this.#writing) reject(reason);
     this.#writing.clear();
     this.input.destroy();
@@ -139,7 +136,6 @@ export class Peer {
     }
   }
 
-  // The unit has already captured the input or chunk before it reaches the wire.
   request(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     if (signal.aborted)
       throw new ProcessError(wire.errors.cancelled, "request cancelled before dispatch", { cause: signal.reason });
@@ -153,8 +149,6 @@ export class Peer {
     this.#next = next;
     return new Promise((resolve, reject) => {
       const abort = () => {
-        // Retain the slot until the original reply or EOF. A cancelled waiter
-        // cannot reuse capacity while its remote operation is still running.
         reject(ProcessError.cancelledAfterDispatch(signal.reason));
         void this.#send({ method: wire.methods.cancel, params: { id } }).catch((err) => this.stop(err));
       };
@@ -183,7 +177,6 @@ export class Peer {
     sequence(reply.id);
     const call = this.#pending.get(reply.id);
     if (!call) throw new TypeError("unknown response");
-    // Decode before releasing the slot. An invalid reply leaves the original outcome unknown.
     let failure: ProcessError | Refusal | undefined;
     if ("error" in reply) failure = ProcessError.fromReply(reply.error.code, reply.error.message);
     else if ("refusal" in reply) {
@@ -231,8 +224,6 @@ export class Peer {
         reply = { id, error: { code: reason.code, message: reason.message } };
       }
     } finally {
-      // Once the peer observes the reply it can immediately reuse the slot.
-      // Queued writes have a separate bound from active request handlers.
       this.#incoming.delete(id);
     }
     await this.#send(reply);
@@ -241,7 +232,6 @@ export class Peer {
   async run(dispatch: Dispatch): Promise<void> {
     const interrupted = (error: Error) => this.stop(error);
     this.output.on("error", interrupted);
-    // The negotiated limit bounds a frame; memory follows the frames that arrive.
     const parts: Buffer[] = [];
     let size = 0;
     try {
@@ -269,8 +259,6 @@ export class Peer {
       await Promise.allSettled(this.#active);
       this.output.off("error", interrupted);
     }
-    // Destroying the input may interrupt its reader after another action ends
-    // the peer. All observers still receive the original terminal reason.
     if (this.signal.reason !== disconnected) throw this.signal.reason;
   }
 }

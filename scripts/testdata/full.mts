@@ -18,8 +18,6 @@ import {
   type Provider,
 } from "@frame/sdk/node";
 
-// An external author takes the protocol from its own descriptor, not from
-// files inside the installed package.
 const { protocol } = JSON.parse(await readFile(new URL("./service.json", import.meta.url), "utf8"));
 const publishedShape = { b: 2, a: 1 };
 exactFields(publishedShape, ["a"], ["b"]);

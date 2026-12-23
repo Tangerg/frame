@@ -1,8 +1,7 @@
 import { isIPv6 } from "node:net";
 import { profile } from "./profile.generated.js";
 
-// MIME tokens follow RFC 2045. The web MIME parser accepts broken
-// parameters and discards duplicates that the retained declaration keeps.
+// RFC 2045. The MIMEType class also accepts malformed parameters.
 const mimeToken = /[!#$%&'*+.^_`{|}~\w-]+/.source;
 const mimeEssence = new RegExp(String.raw`^\p{White_Space}*${mimeToken}/${mimeToken}\p{White_Space}*$`, "u");
 const quotedParameter = /"(?:[^"\\\r\n]|\\[^\r\n])*"/.source;
@@ -70,7 +69,7 @@ function date(value: string): boolean {
   const month = Number(match[2]);
   const day = Number(match[3]);
   const instant = new Date(0);
-  // Date.UTC treats years below 100 as 1900-based, unlike the schema compiler.
+  // Date.UTC maps years below 100 to the twentieth century.
   instant.setUTCFullYear(year, month - 1, day);
   return instant.getUTCFullYear() === year && instant.getUTCMonth() === month - 1 && instant.getUTCDate() === day;
 }
@@ -100,7 +99,6 @@ function clock(value: string): Clock | undefined {
     : undefined;
 }
 
-/** Reads a zone designator as minutes to add to reach UTC. */
 function zoneOffset(zone: string): number | undefined {
   if (zone === "Z" || zone === "z") return 0;
   if (zone.length !== 6 || (zone[0] !== "+" && zone[0] !== "-") || zone[3] !== ":") return undefined;
@@ -111,7 +109,7 @@ function zoneOffset(zone: string): number | undefined {
   return zone[0] === "-" ? offset : -offset;
 }
 
-/** A leap second is valid only in the last minute of the UTC day. */
+/** RFC 3339 allows a leap second only in the last minute of a UTC day. */
 function time(value: string): boolean {
   const parts = clock(value);
   if (!parts) return false;

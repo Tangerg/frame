@@ -31,7 +31,6 @@ function approvedContract({ local, remote, absent }: Import, providers: Provider
   return absent ?? remote!.source.contract;
 }
 
-// The Host approved the bytes of a module, not what those bytes declare.
 function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, imports, exports }: Unit): void {
   if (id !== unit.source.unitId) throw mismatch("module does not declare the approved unit");
   const slots = unit.imports.map(({ slot }) => slot);
@@ -49,7 +48,6 @@ function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, impor
     throw mismatch("module exports differ from the approved declaration");
 }
 
-/** What setup returned for one export: the value to provide and, for a Point, its metadata. */
 function preparedExport({ kind }: ContractRef, exported: unknown): { value: unknown; metadataJson?: string } {
   if (kind !== "point") {
     if (kind === "service" && exported == null) throw mismatch("service implementation is missing");
@@ -60,10 +58,6 @@ function preparedExport({ kind }: ContractRef, exported: unknown): { value: unkn
   return { value, metadataJson: canonicalJSON(metadata) };
 }
 
-/**
- * One approved preparation of a Unit. Its Host or a failure ends it. Losing the
- * channel does not: the one in charge afterwards reports the same result.
- */
 export class BrowserExecution {
   readonly plan: LocalPlan;
   readonly scope: RealmScope;
@@ -78,7 +72,6 @@ export class BrowserExecution {
     this.#objects = objects;
   }
 
-  /** Repeating this prepares nothing twice. It asks again what the Host has yet to answer. */
   async prepare(channel: () => ControlChannel): Promise<void> {
     await this.scope.admit(channel());
     this.#report ??= this.#prepareOnce();
@@ -99,7 +92,6 @@ export class BrowserExecution {
     const { plan } = this;
     const { lifetime } = this.scope;
     const { imports, configurationJson } = plan.unit;
-    // The providers stay as long as this execution, so they are borrowed before any of it runs.
     const providers = new Map(
       imports.flatMap(({ local }) => (local === undefined ? [] : [[local, this.#objects.borrow(local, lifetime)]])),
     );

@@ -12,8 +12,6 @@ export function observePromise<T>(work: Promise<T>, signal?: AbortSignal): Promi
     const current = take();
     current?.completion.reject(current.signal.reason);
   };
-  // Only the detachable cell is captured by the pending operation. Capturing a
-  // Promise executor's enclosing signal would retain an already departed waiter.
   work.then(
     (value) => take()?.completion.resolve(value),
     (error: unknown) => take()?.completion.reject(error),

@@ -30,7 +30,6 @@ export function validCommandID(value: unknown): value is string {
   );
 }
 
-/** Capture the canonical text and the digest of those exact UTF-8 bytes together. */
 export function identifyJSON(value: unknown): Readonly<{ canonical: string; digest: string }> {
   const canonical = canonicalJSON(value);
   return Object.freeze({ canonical, digest: createHash("sha256").update(canonical).digest("hex") });
@@ -41,7 +40,6 @@ export function digestJSON(value: unknown): string {
 }
 
 export function compareTokens(left: string, right: string): number {
-  // Go orders protocol tokens by UTF-8 bytes, independently of JSON key order.
   return Buffer.compare(Buffer.from(left), Buffer.from(right));
 }
 
@@ -70,11 +68,9 @@ class Method {
   readonly admitOutput: ReturnType<typeof compileSchema>;
   readonly admitChunk?: ReturnType<typeof compileSchema>;
 
-  // Capability owns the bounded, frozen descriptor shared with this member.
   constructor(descriptor: MethodDescriptor, schemas: MethodSchemas) {
     if (!validName(descriptor.name) || (descriptor.target && !validName(descriptor.target)))
       throw new Error("plugin: invalid method contract");
-    // Go omits the zero target from both the descriptor and callable identity.
     if (descriptor.target === "") {
       const { target: _, ...untargeted } = descriptor;
       this.descriptor = Object.freeze(untargeted);
@@ -84,7 +80,6 @@ class Method {
     this.admitInput = input.admit;
     this.admitOutput = schemas.compile(descriptor.output).admit;
     if (Object.hasOwn(descriptor, "stream")) this.admitChunk = schemas.compile(descriptor.stream).admit;
-    // Presentation prose does not change callable identity. Exact schemas do.
     this.identityModel = Object.freeze({ ...this.descriptor, description: "" });
     this.identity = digestJSON(this.identityModel);
     Object.freeze(this);
@@ -168,7 +163,6 @@ function snapshot(value: unknown): Record<string, unknown> {
   return { ...value };
 }
 
-/** Capture own fields before validation so getters cannot replace admitted evidence. */
 export function admitCallerInvocation(value: unknown): Invocation {
   const captured = snapshot(value);
   captured.target = snapshot(captured.target);
@@ -199,13 +193,12 @@ export interface RequestOptions<C = unknown> {
   signal?: AbortSignal;
   onChunk?: (value: C) => Awaitable<void>;
   commandID?: string;
-  /** Relays the evidence of the call this request serves. */
+  /** Passes on the invocation that this call serves. */
   invocation?: Invocation;
 }
 export interface CallContext<C, K extends MethodKind = MethodKind> {
   readonly signal: AbortSignal;
   readonly commandID: K extends typeof COMMAND_KIND ? string : undefined;
-  /** The caller's evidence, when it sent any. */
   readonly invocation: Invocation | undefined;
   emit(value: C): Promise<void>;
 }

@@ -11,8 +11,6 @@ import { promisify } from "node:util";
 export const root = fileURLToPath(new URL("../../../", import.meta.url));
 export const execute = promisify(execFile);
 
-// A test timeout can leave the body suspended in an await. Teardown joins the
-// original CLI before its state directory is removed, even in that case.
 export async function developmentWorkspace(t, prefix, stopSignal) {
   const directory = mkdtemp(join(tmpdir(), prefix));
   let host, exited;

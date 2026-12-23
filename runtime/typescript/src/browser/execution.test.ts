@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import { contribution, defineUnit, optional, Service, type Cleanup, type Lifetime } from "@frame/sdk";
+import { contribution, defineUnit, optional, Service, type Cleanup, type Lifetime, type Unit } from "@frame/sdk";
 import type { LocalPlan, PlannedUnit, RemoteImport } from "../protocol.generated.js";
 import { RealmError } from "./error.js";
 import { Runtime, type RuntimeOptions } from "./runtime.js";
@@ -50,7 +50,6 @@ describe("admission of an approved plan", () => {
     f.host.admit.mockRejectedValueOnce(new RealmError("outcome_unknown", "admission acknowledgement lost"));
     await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "outcome_unknown" });
     expect(setup).not.toHaveBeenCalled();
-    // The Host may have withdrawn the plan since, and then lists it no longer.
     expect(await f.runtime.poll()).toEqual([original]);
     await f.runtime.prepare(original);
     expect(setup).toHaveBeenCalledOnce();
@@ -251,7 +250,6 @@ describe("preparation of an admitted plan", () => {
       throw new RealmError("outcome_unknown", "ready acknowledgement lost");
     });
     await expect(f.runtime.prepare(readerPlan("reader"))).rejects.toMatchObject({ code: "outcome_unknown" });
-    // The Host had committed it, so it may hand out the objects before it is asked again.
     const use = await f.use("reader");
     await f.runtime.prepare(readerPlan("reader"));
     expect(f.reports).toEqual([f.reports[0], f.reports[0]]);
@@ -388,15 +386,15 @@ describe("exit of an execution", () => {
     end();
     await setImmediate();
     expect(f.runtime.pendingProofs).toEqual([{ executionId: "ending" }]);
-    // The Host lists it until it learns the exit.
     f.listed.plans = [original];
     expect(await f.runtime.poll()).toEqual([]);
     await f.runtime.close();
   });
 
-  it("starts no consumer of a provider that ended meanwhile", async () => {
-    const setup = vi.fn();
-    const f = fixture({ reader, consumer: passthrough(setup) });
+  it("loads no consumer of a provider that ended meanwhile", async () => {
+    const units: Record<string, Unit> = { reader, consumer: passthrough() };
+    const load = vi.fn(({ unit }: LocalPlan) => units[unit.module.path]!);
+    const f = fixture({}, { load });
     await f.runtime.prepare(readerPlan("provider"));
     const admission = Promise.withResolvers<void>();
     f.host.admit.mockReturnValueOnce(admission.promise);
@@ -406,7 +404,7 @@ describe("exit of an execution", () => {
     await f.runtime.prepare(readerPlan("replacement"));
     admission.resolve();
     await refused;
-    expect(setup).not.toHaveBeenCalled();
+    expect(load.mock.calls.map(([{ executionId }]) => executionId)).toEqual(["provider", "replacement"]);
     expect(f.runtime.pendingProofs).toEqual([{ executionId: "provider" }, { executionId: "consumer" }]);
     await f.runtime.close();
   });

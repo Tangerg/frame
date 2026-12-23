@@ -52,8 +52,8 @@ describe("Go-owned portable profile budgets", () => {
       reference: "limits",
       methods: [{ name: "read", kind: "query", description: "", input: { type: "string" }, output }],
     } as const;
-    // The descriptor and its empty default array contain twelve JSON nodes.
-    output.default = Array(PORTABLE_LIMITS.maxDescriptorNodes - 12).fill(0);
+    const nodesOutsideDefault = 12;
+    output.default = Array(PORTABLE_LIMITS.maxDescriptorNodes - nodesOutsideDefault).fill(0);
     expect(() => new Capability(descriptor)).not.toThrow();
     output.default.push(0);
     expect(() => new Capability(descriptor)).toThrow(/JSON value nodes/);
@@ -105,8 +105,6 @@ describe("Go-owned portable profile budgets", () => {
   });
 
   it("propagates validation limits when checking that method input excludes null", () => {
-    // Twelve doublings stay within the expansion budget but take the
-    // original literal just beyond the work budget, even for one null.
     const depth = 13;
     const literal = "x".repeat(PORTABLE_LIMITS.maxValidationWork / 2 ** (depth - 1));
     const input = referenceChain(depth, true, { const: literal });

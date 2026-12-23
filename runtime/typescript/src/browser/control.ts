@@ -5,34 +5,28 @@ import { CONTROL_REFUSAL_CODES } from "../protocol.generated.js";
 import { observePromise } from "../promise-observation.js";
 
 /**
- * A Runtime's relation to its Host: connected admits new work, paused awaits the
- * next projection, cleanupOnly may only settle existing work, closed admits none.
+ * - connected: admits new work.
+ * - paused: waits for the next projection from the Host.
+ * - cleanupOnly: the Host sealed this Realm, so only cleanup continues.
+ * - closed: admits no work.
  */
 export type ConnectionState = "connected" | "paused" | "cleanupOnly" | "closed";
 
-/**
- * The authenticated transport to the single Go Host owns reply admission: a
- * resolved value is a decoded, frozen protocol message, and a malformed reply
- * rejects as outcome_unknown for a mutation or unavailable for an observation.
- */
 export interface HostControl {
   request<K extends keyof ControlInputs>(
     method: K,
     input: ControlInputs[K],
     signal?: AbortSignal,
   ): Promise<ControlOutputs[K]>;
-  /** Cancels and joins what this transport still has in flight. */
   close(): Promise<unknown>;
 }
 
-// Request signals can outlive their channel; their reason must not retain its stack receivers.
+// V8 keeps the call sites of an Error alive, and an AbortSignal keeps its reason.
 const RETIRED_OBSERVATION = Object.freeze(new RealmError("outcome_unknown", "control channel observation was retired"));
 
-/** Retiring a channel ends its observations; its transport still owns dispatched requests. */
 export class ControlChannel {
   readonly control: HostControl;
-  /** The Host revision of the last projection whose plans were scheduled over this channel. */
-  projection?: string;
+  revision?: string;
   readonly #retired = new AbortController();
   #acquisitions: Promise<void> = Promise.resolve();
 
@@ -52,8 +46,7 @@ export class ControlChannel {
     return this.#observe((signal) => this.control.request(method, input, signal), owner);
   }
 
-  // Acquire waits for a browser plan on another connection. One outstanding
-  // request leaves the control pump and unrelated RPCs room on HTTP/1.1.
+  // Browsers allow few HTTP/1.1 connections per origin, and an acquire holds one.
   acquire<T>(select: (signal: AbortSignal) => Promise<T>, owner?: AbortSignal): Promise<T> {
     return this.#observe((signal) => {
       const turn = this.#acquisitions.then(() => {
@@ -81,11 +74,6 @@ export class ControlChannel {
   }
 }
 
-/**
- * Asks the Host about something that owner holds. A refusal is final, so the
- * owner is released before it is reported. Every other failure leaves open what
- * the Host did, and asking again under the same name settles that.
- */
 export async function askHost<K extends keyof ControlInputs>(
   owner: Lifetime,
   channel: ControlChannel,
@@ -100,7 +88,6 @@ export async function askHost<K extends keyof ControlInputs>(
   }
 }
 
-/** Whether the Host decided against a request, which then had no effect and has none when it is repeated. */
 function isControlRefusal(error: unknown): boolean {
   return error instanceof RealmError && CONTROL_REFUSAL_CODES.some((code) => code === error.code);
 }

@@ -41,7 +41,6 @@ export async function mount<P extends object>(
   const { container, props, onError, wrap } = options;
   const owner = binding.owner.branch("mounted component");
   try {
-    // Root release can unmount effects before their parent-owned work drains.
     const root = await owner.acquire(
       "react root",
       () =>

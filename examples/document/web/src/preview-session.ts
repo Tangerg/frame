@@ -22,7 +22,6 @@ export class PreviewSession {
   readonly #point: Point<PreviewMetadata, Preview>;
   readonly #previews: SerialActions;
   #credentials: Credentials;
-  // The execution that the Host named as the owner of every Use of the preview.
   #owner?: ExitScope;
   #preview?: Use;
 
@@ -56,7 +55,6 @@ export class PreviewSession {
   }
 
   async activate(signal: AbortSignal): Promise<void> {
-    // Host activation joins the original execution after a lost reply.
     this.#owner = await this.#server.request("activatePreview", { token: this.#credentials.token }, signal);
   }
 

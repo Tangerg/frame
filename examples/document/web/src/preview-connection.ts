@@ -60,7 +60,6 @@ export class PreviewConnection {
     if (this.#state.status === "resident" && !this.closing) await this.#state.session.releasePreview();
   }
 
-  /** Joins an attempt in progress. One that failed can be repeated. */
   close(): Promise<void> {
     this.#closing ??= this.#close().catch((error) => {
       this.#closing = undefined;
@@ -107,8 +106,6 @@ export class PreviewConnection {
   }
 
   async #close(): Promise<void> {
-    // Seal admission before joining activation or mounting work that needs its
-    // original Runtime to close. A lost open reply retains the same operation.
     const exit = this.#actions.beginClose();
     const state = this.#state;
     const settled = await Promise.allSettled([

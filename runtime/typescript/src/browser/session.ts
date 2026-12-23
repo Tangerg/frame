@@ -15,9 +15,9 @@ type OpenModule = (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLeas
 export interface RealmOptions extends Pick<RuntimeOptions, "proofCapacity" | "remote">, PumpOptions {
   readonly transport: RealmTransport;
   readonly modules: { readonly maximumBytes: number } | OpenModule;
-  /** An acknowledged Host seal and local release must both precede transport retirement. */
+  /** Asks the Host to seal this Realm. Close calls it. */
   seal?(): Promise<void>;
-  /** Refresh the original Realm credential when a previous shutdown still needs acknowledgement. */
+  /** Returns a new credential for the same Realm. A repeated close calls it. */
   resume?(): Promise<RealmTransport>;
   load?(plan: LocalPlan, owner: Lifetime, modules: Pick<RealmModules, "load" | "evaluate">): Awaitable<Unit>;
 }
@@ -37,7 +37,6 @@ function moduleSource(transport: RealmTransport, source: RealmOptions["modules"]
   };
 }
 
-/** One session owns module evaluation, control polling and exit evidence for its original Realm. */
 export function connectRealm(options: RealmOptions) {
   const modules = new RealmModules(moduleSource(options.transport, options.modules));
   const transports = new Lifetime("browser realm control transports");
@@ -76,13 +75,9 @@ export function connectRealm(options: RealmOptions) {
     route: runtime.route.bind(runtime),
     publication: runtime.publication.bind(runtime),
     flushProofs: runtime.flushProofs.bind(runtime),
-    disconnect: runtime.disconnect.bind(runtime),
     reconnect,
     close: retryable(async () => {
-      // An earlier attempt has already closed the Runtime and may have lost its Host since.
       if (runtime.connection === "closed" && options.resume) await reconnect(await options.resume());
-      // Local exit and Host sealing have independent evidence. A rejected seal
-      // cannot keep an already mounted unit alive or release its proof channel.
       const settled = await Promise.allSettled([(async () => options.seal?.())(), pump.close()]);
       const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
       if (failures.length === 1) throw failures[0];

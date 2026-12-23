@@ -83,7 +83,6 @@ test(
     const original = await readFile(sourcePath, "utf8");
     const stagedSave = join(work, "editor-save");
     async function save(path, content) {
-      // Each scenario supplies one complete save to the input watcher.
       await writeFile(stagedSave, content);
       await rename(stagedSave, path);
     }

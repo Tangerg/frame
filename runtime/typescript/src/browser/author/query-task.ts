@@ -10,9 +10,8 @@ export interface Query<T> {
   call(use: Use): Promise<T>;
 }
 
-/** Calls one query within one Use. */
 export class QueryTask<T> {
-  /** Releases the Use, once a run that is still to acquire it has ended. */
+  /** Rejects while the Use is not released. A later call tries again. */
   readonly close = retryable(() => this.#close());
   readonly #session: RealmSession;
   readonly #owner: ExitScope;
@@ -27,7 +26,10 @@ export class QueryTask<T> {
     this.#query = query;
   }
 
-  /** Joins the original call. Only a failure to acquire its Use can be run again. */
+  /**
+   * Repeated calls return the first result. Only a failure to acquire the Use lets a
+   * later call try again.
+   */
   run(): Promise<T> {
     if (this.#closing) return Promise.reject(new RealmError("closed", "query task is closing"));
     this.#call ??= this.#start();

@@ -74,7 +74,6 @@ export class HTTPControl implements HostControl {
         this.#send(method, body, signal ? AbortSignal.any([owner, signal]) : owner),
       );
     } catch (cause) {
-      // Only the Host can refuse a request. This one never left, so it can be asked again.
       throw new RealmError("unavailable", "control transport accepts no request", { cause });
     }
     return reply;

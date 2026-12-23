@@ -28,7 +28,6 @@ export const ref = (name: string, kind: ContractRef["kind"] = "service"): Contra
 export const files = new Service<{ read(): string }>(ref("documents.files"));
 export const additions = new Point<{ title: string }, { value: string }>(ref("documents.additions", "point"));
 
-/** Provides its configuration as the content that `files` reads. */
 export const reader = defineUnit({
   id: "reader",
   imports: {},
@@ -42,7 +41,6 @@ interface UnitPlan {
   readonly configuration?: unknown;
 }
 
-/** One execution of the unit that a fixture loads under this name. */
 export function plan(
   executionId: string,
   unitId: string,
@@ -68,7 +66,6 @@ export type HostMethods = {
   [K in keyof ControlInputs]: (input: ControlInputs[K], signal?: AbortSignal) => Promise<ControlOutputs[K]>;
 };
 
-/** The control of a Host that answers every method with a function of its own. */
 export function hostControl(methods: HostMethods): HostControl {
   return {
     request: <K extends keyof ControlInputs>(method: K, input: ControlInputs[K], signal?: AbortSignal) =>
@@ -77,7 +74,6 @@ export function hostControl(methods: HostMethods): HostControl {
   };
 }
 
-/** Rejects once the signal is aborted, as a request that observes it does. */
 export function aborted(signal: AbortSignal): Promise<never> {
   return new Promise((_resolve, reject) => {
     const abort = () => reject(signal.reason);
@@ -86,7 +82,6 @@ export function aborted(signal: AbortSignal): Promise<never> {
   });
 }
 
-/** A Runtime and the Host whose answers a test programs. */
 export function fixture(
   units: Readonly<Record<string, Unit>>,
   { proofCapacity = 128, ...adapters }: Partial<Omit<RuntimeOptions, "control">> = {},
@@ -99,7 +94,6 @@ export function fixture(
     listed.plans = listed.plans.filter((plan) => plan.executionId !== executionId);
   };
   const host = {
-    // A waiting read is held for as long as the projection that it has seen stays the same.
     poll: vi.fn<HostMethods["poll"]>(async ({ after }, signal) =>
       after === undefined ? { ...idle, ...listed } : aborted(signal!),
     ),
@@ -132,7 +126,6 @@ export function fixture(
   const objects = (executionId: string) =>
     reports.find((report) => report.executionId === executionId)!.objects.map(({ objectId }) => objectId);
   let uses = 0;
-  /** A Use that the Host acquired, by default of all that the execution has reported. */
   const acquired = (
     executionId: string,
     {
@@ -151,10 +144,8 @@ export function fixture(
     withdrawn,
     objects,
     acquired,
-    /** Opens such a Use, which the application's own endpoint acquired. */
     use: (executionId: string, changes?: Partial<AcquiredUse>) =>
       runtime.acquireFrom(async () => acquired(executionId, changes)),
-    /** Ends what the Host no longer approves. What nothing holds any more has exited afterwards. */
     async fence(...fences: ExitScope[]): Promise<void> {
       listed.fences = fences;
       await runtime.poll();

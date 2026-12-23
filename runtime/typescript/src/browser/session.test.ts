@@ -9,7 +9,6 @@ afterEach(() => {
 
 type Answer = (method: keyof ControlInputs, input: { after?: string }, signal: AbortSignal) => unknown;
 
-/** The control endpoint of a Host that holds a waiting read, unless the test answers instead. */
 function transport(answer: Answer = () => undefined): RealmTransport {
   return {
     endpoint: "http://localhost/frame/control",
@@ -81,4 +80,17 @@ test("resumes reading over a replacement without waiting out the failed transpor
   expect(session.connection).toBe("connected");
   await held.promise;
   await session.close();
+});
+
+test("releases the Realm when its seal fails and seals it again over the credential of a repeated close", async () => {
+  const seal = vi.fn(async () => {});
+  seal.mockRejectedValueOnce(new Error("seal was refused"));
+  const resume = vi.fn(async () => transport());
+  const session = connect(transport(), { seal, resume });
+  await expect(session.close()).rejects.toThrow("seal was refused");
+  expect(session.connection).toBe("closed");
+  expect(resume).not.toHaveBeenCalled();
+  await session.close();
+  expect(resume).toHaveBeenCalledOnce();
+  expect(seal).toHaveBeenCalledTimes(2);
 });

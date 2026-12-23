@@ -29,7 +29,6 @@ describe("replacement of the control channel", () => {
     expect(f.runtime.channel.control).toBe(f.control);
     expect(f.runtime.connection).toBe("connected");
     projection.resolve(idle);
-    // The caller closes the control that is left without a channel.
     expect(await reconnecting).toBe(f.control);
     const failure = new RealmError("unavailable", "replacement cannot read this Realm");
     await expect(f.runtime.reconnect(hostControl({ ...f.host, poll: () => Promise.reject(failure) }))).rejects.toBe(
@@ -55,15 +54,21 @@ describe("replacement of the control channel", () => {
 
   it("keeps the replacement that an ending poll's abort handler started", async () => {
     const f = fixture({});
+    const connections: string[] = [];
     const replacement = hostControl(f.host);
     let reconnecting: Promise<HostControl> | undefined;
     f.host.poll.mockImplementationOnce((_request, signal) => {
-      signal!.addEventListener("abort", () => (reconnecting = f.runtime.reconnect(replacement)), { once: true });
+      const reenter = () => {
+        connections.push(f.runtime.connection);
+        reconnecting = f.runtime.reconnect(replacement);
+      };
+      signal!.addEventListener("abort", reenter, { once: true });
       return aborted(signal!);
     });
     const polling = f.runtime.poll();
     f.runtime.disconnect();
     expect(await polling).toEqual([]);
+    expect(connections).toEqual(["paused"]);
     await reconnecting;
     expect(f.runtime.channel.control).toBe(replacement);
     expect(f.runtime.connection).toBe("connected");
@@ -208,7 +213,7 @@ async function closedHandles() {
   };
   const acknowledge = async () => {};
   let objects: readonly string[] = [];
-  // Vitest retains what its mocks have received, so this Host answers with plain functions.
+  // Vitest mocks keep every argument that they receive alive.
   const runtime = new Runtime({
     control: hostControl({
       poll: unexpected,

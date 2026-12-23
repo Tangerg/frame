@@ -8,8 +8,6 @@ import {
   type ValidatorMetadata,
 } from "./contracts.generated";
 
-// These are native JavaScript projections of the document consumer's contracts.
-// Functions remain in this Realm. No Go function is serialized across a wire.
 export type FileReader = (reference: DocumentRef, signal: AbortSignal) => Promise<string>;
 export type Converter = (reference: DocumentRef, signal: AbortSignal) => Promise<Converted>;
 export type Validator = (document: Converted, signal: AbortSignal) => Promise<readonly Diagnostic[]>;

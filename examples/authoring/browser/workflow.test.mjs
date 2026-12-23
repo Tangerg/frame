@@ -10,8 +10,6 @@ import test from "node:test";
 
 const directory = fileURLToPath(new URL(".", import.meta.url));
 
-// This author exercise executes native JavaScript in Node, the real Go Host,
-// SQLite and HTTP. The separate document workflow tests an actual browser engine.
 test("public TS author tasks use the real Host and original resource owners", { timeout: 30000 }, async (t) => {
   const binary = process.env.FRAME_AUTHOR_HOST_BINARY;
   assert.ok(binary, "build authorhost and set FRAME_AUTHOR_HOST_BINARY");

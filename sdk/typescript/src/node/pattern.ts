@@ -3,10 +3,6 @@ import { exceeded, PORTABLE_LIMITS } from "./limits.js";
 
 const syntax = profile.pattern;
 
-/**
- * Translates an admitted portable pattern into an equivalent Unicode
- * JavaScript expression. Every atom's meaning comes from the Go profile.
- */
 export function compilePattern(source: string): RegExp {
   if (Buffer.byteLength(source) > PORTABLE_LIMITS.maxPatternBytes)
     exceeded("pattern bytes", PORTABLE_LIMITS.maxPatternBytes);
@@ -91,7 +87,6 @@ class PatternTranslator {
     this.#expression += "]";
   }
 
-  /** A leading negation is not an atom of the class. */
   #classCharacter(char: string): void {
     const negation = char === "^" && this.#source[this.#index - 2] === "[";
     if (!negation) this.#classAtoms++;

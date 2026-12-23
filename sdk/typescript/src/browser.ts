@@ -12,7 +12,6 @@ export async function readResponseBytes(response: Response, maximumBytes: number
       const required = length + next.value.byteLength;
       if (required > maximumBytes) throw new Error("response exceeds its configured byte limit");
       if (required > bytes.length) {
-        // Bound allocation by consumed bytes even for a stream of tiny chunks.
         const expanded = new Uint8Array(Math.min(maximumBytes, Math.max(required, 2 * bytes.length)));
         expanded.set(bytes);
         bytes = expanded;

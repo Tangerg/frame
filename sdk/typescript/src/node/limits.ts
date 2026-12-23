@@ -2,7 +2,6 @@ import { jsonNumberLiteral, isJSONNumber, type FrozenJSONValue, type JSONValue }
 import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, jsonNumber } from "../json-input.js";
 import { profile } from "./profile.generated.js";
 
-// This is a generated Go profile, not a second configurable SDK policy.
 export const PORTABLE_LIMITS = Object.freeze({ ...profile.limits });
 
 export function exceeded(name: string, maximum: number): never {
@@ -49,8 +48,6 @@ const FALSE_BYTES = 5;
 const BRACKET_BYTES = 2;
 const SEPARATOR_BYTES = 1;
 
-// Meter while capturing so getters cannot replace an admitted value before
-// cloning, compilation or validation. Payload bytes belong to the transport.
 class JSONCapture {
   readonly size: JSONSize = { nodes: 0, depth: 0, keys: 0, equality: 0, weight: 0 };
   readonly #ancestors = new Set<object>();
@@ -84,7 +81,6 @@ class JSONCapture {
   #number(lexeme: string): void {
     checkNumber(lexeme);
     this.size.weight += lexeme.length;
-    // Number lexemes are ASCII; encoding the caller object would reread its text.
     this.#bytes?.add(lexeme.length);
   }
 

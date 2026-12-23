@@ -8,7 +8,6 @@ import { fixture, hostControl, idle, plan } from "./runtime.test.fixture.js";
 
 type SetupResult = Record<string, never>;
 
-/** A Host that lists one plan for each unit until its execution has settled. */
 function pumpFixture(units: readonly Unit[] = [], options: Partial<PumpOptions> = {}) {
   const f = fixture(Object.fromEntries(units.map((unit) => [unit.id, unit])));
   f.listed.plans = units.map(({ id }) => plan(id, id));
@@ -16,7 +15,6 @@ function pumpFixture(units: readonly Unit[] = [], options: Partial<PumpOptions> 
   return { ...f, onError, pump: new ControlPump(f.runtime, { preparationCapacity: 2, onError, ...options }) };
 }
 
-/** A unit whose setup lasts until the test finishes it. */
 function slowUnit(id: string) {
   const started = Promise.withResolvers<AbortSignal>();
   const finish = Promise.withResolvers<SetupResult>();

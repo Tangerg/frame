@@ -10,14 +10,11 @@ export interface PumpOptions {
 const RETRY_BASE_MILLISECONDS = 100;
 const RETRY_LIMIT_MILLISECONDS = 10_000;
 
-/** Drives one Runtime from its Host's projection. A plan stays at the Host until its execution settles. */
 export class ControlPump {
   readonly #runtime: Runtime;
   readonly #options: PumpOptions;
   readonly #stopping = new AbortController();
   readonly #preparing = new Set<string>();
-  // Plans left at the Host for lack of capacity do not advance its projection,
-  // so a released slot must wake the pump to read them again.
   #deferred = false;
   #waking = new AbortController();
   #delivery?: Promise<void>;
@@ -31,7 +28,6 @@ export class ControlPump {
     runtime.observeOutbox(() => this.#flushProofs(), this.#stopping.signal);
   }
 
-  /** Reads the Host until the pump closes. */
   async run(): Promise<void> {
     let failures = 0;
     while (!this.#stopping.signal.aborted) {
@@ -42,13 +38,11 @@ export class ControlPump {
         failures = 0;
       } catch (error) {
         this.#report(error);
-        // Nothing but a replacement channel announces that the Host is reachable again.
         await delay(Math.min(RETRY_BASE_MILLISECONDS * 2 ** failures++, RETRY_LIMIT_MILLISECONDS), this.#idle);
       }
     }
   }
 
-  /** Reads the projection once and starts what it adds. A waiting read ends when it changes or the pump wakes. */
   async synchronize(wait = false): Promise<void> {
     const plans = await this.#runtime.poll(wait, wait ? this.#idle : this.#stopping.signal);
     if (this.#stopping.signal.aborted) return;
@@ -79,7 +73,6 @@ export class ControlPump {
     return AbortSignal.any([this.#stopping.signal, this.#waking.signal]);
   }
 
-  /** Reads the Host again now, ending a held poll or a retry delay. */
   wake(): void {
     this.#waking.abort();
   }
@@ -94,7 +87,6 @@ export class ControlPump {
 
   #report(error: unknown): void {
     if (this.#stopping.signal.aborted) return;
-    // A failing observer has nobody left to tell but the platform.
     observeCallback(
       (error: unknown) => this.#options.onError(error),
       error,
@@ -102,7 +94,6 @@ export class ControlPump {
     );
   }
 
-  /** Stops reading the Host and settles with the Runtime, which joins what the pump has started. */
   close(): Promise<void> {
     this.#stopping.abort();
     return this.#runtime.close();

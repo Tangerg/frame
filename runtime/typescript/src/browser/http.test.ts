@@ -66,9 +66,10 @@ describe("an authenticated control request", () => {
     const fetch = vi.fn<Fetch>();
     const { control } = transport(fetch, { maximumMessageBytes: 64 });
     const execution = new Lifetime("execution");
+    execution.cleanup(() => setImmediate());
     const asking = askHost(execution, new ControlChannel(control), "ready", report);
     await expect(asking).rejects.toMatchObject({ code: "capacity" });
-    expect(execution.closing).toBe(true);
+    expect(execution.exit?.outcome.status).toBe("released");
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -91,7 +92,6 @@ describe("an authenticated control request", () => {
     exited.resolve();
     await requested;
     await closing;
-    // The Host has not answered this one, so it is not a refusal.
     const execution = new Lifetime("execution");
     const late = askHost(execution, new ControlChannel(control), "ready", report);
     await expect(late).rejects.toMatchObject({ code: "unavailable", cause: expect.any(FrameError) });

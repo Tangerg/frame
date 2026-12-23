@@ -80,7 +80,6 @@ async function withApplication(t, intercept, inspect) {
           return Response.json(taskView("original-task"));
         case "/frame/control":
           if (body.method === "poll") {
-            // The Host holds an observed projection until it changes.
             if (body.input.after !== undefined)
               await new Promise((_resolve, reject) =>
                 init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),

@@ -6,12 +6,14 @@ import { askHost, type ControlChannel } from "./control.js";
 import type { ObjectRef, RealmObjects } from "./objects.js";
 import { onRelease, whileOpen, type RealmScope } from "./scope.js";
 
-/** One member that a running execution adds to a Point its Unit declares. */
 export interface Publication {
   readonly object: ObjectRef;
-  /** Settles once the Host has answered. A refusal ends the object; any other failure can be published again. */
+  /**
+   * If the Host refuses, the object ends. After any other failure the caller can
+   * publish again.
+   */
   publish(): Promise<void>;
-  /** Takes the member off its Point for good. A Use that already borrows the object keeps it. */
+  /** Permanent. A Use that already borrows the object keeps it. */
   withdraw(): Promise<void>;
 }
 
@@ -27,7 +29,6 @@ export function openPublication<M, V>(
   const metadataJson = canonicalJSON(metadata);
   const command = commands.take();
   const lifetime = execution.lifetime.branch(`publication:${name}`);
-  // By then the Host has refused or withdrawn it, or the exit of the execution covers it.
   onRelease(lifetime, () => commands.release(command));
   const object = objects.provide(name, point.ref, value, lifetime);
   const request: PublicationRequest = {

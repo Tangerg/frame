@@ -467,7 +467,8 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 		declaration := frame.UnitDeclaration{ID: "backend", Profile: frame.LocalProcess, Exports: []frame.ExportDeclaration{{Name: "native", Contract: native.Ref()}}}
 		if direction == "import" {
 			declaration.Exports = []frame.ExportDeclaration{{Name: "echo", Contract: e.ref.Contract}}
-			declaration.Imports = []frame.ImportDeclaration{{Slot: "shared", Contract: native.Ref(), Optional: true}}
+			// Bound to the other installation, this unit would fail with its provider.
+			declaration.Imports = []frame.ImportDeclaration{{Slot: "shared", Contract: native.Ref(), Optional: true, Fixed: []frame.ExportRef{}}}
 		}
 		plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(direction)), Units: []frame.Unit{{Declaration: declaration}}})
 		testcheck.NoError(t, err)

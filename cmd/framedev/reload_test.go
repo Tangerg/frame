@@ -189,7 +189,7 @@ func TestRealmCloseRetainsAcknowledgedExit(t *testing.T) {
 	code := `read -r bootstrap
 printf '%s\n' '{"documentInProcess":true}'
 read -r request
-printf '%s\n' '{"id":1,"method":"close"}'
+printf '%s\n' '{"id":1}'
 exit 7
 `
 	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
@@ -216,7 +216,7 @@ func TestRealmCloseRetainsOriginalRequestFailureAfterDocumentExit(t *testing.T) 
 	code := `read -r bootstrap
 printf '%s\n' '{"documentInProcess":true}'
 read -r request
-printf '%s\n' '{"id":2,"method":"close"}'
+printf '%s\n' '{"id":2}'
 `
 	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
 	var witnessed atomic.Int32
@@ -242,7 +242,7 @@ func TestOriginalDocumentExitCanSettleARefusedClose(t *testing.T) {
 	code := `read -r bootstrap
 printf '%s\n' '{"documentInProcess":true}'
 read -r request
-printf '%s\n' '{"id":1,"method":"close","error":"runtime needs retry"}'
+printf '%s\n' '{"id":1,"error":"runtime needs retry"}'
 read -r retry
 exit 7
 `

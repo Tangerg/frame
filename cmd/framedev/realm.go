@@ -54,7 +54,6 @@ type realmLocation struct {
 
 type realmReply struct {
 	ID     uint32      `json:"id"`
-	Method realmMethod `json:"method"`
 	Result *value.JSON `json:"result,omitempty"`
 	Error  string      `json:"error,omitempty"`
 }
@@ -192,14 +191,14 @@ func (p *realmProcess) deliver(data []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	pending, ok := p.pending[reply.ID]
-	if !ok || pending.method != reply.Method {
-		return errors.New("development Realm replied to another request")
+	if !ok {
+		return errors.New("development Realm replied to an unknown request")
 	}
-	needsResult := reply.Error == "" && reply.Method != closeRealm
+	needsResult := reply.Error == "" && pending.method != closeRealm
 	if needsResult != (reply.Result != nil) {
 		return errors.New("development Realm reply has an invalid result shape")
 	}
-	if reply.Method == prepareRealm && needsResult {
+	if pending.method == prepareRealm && needsResult {
 		p.prepared = true
 	}
 	delete(p.pending, reply.ID)
@@ -237,9 +236,6 @@ func (p *realmProcess) send(method realmMethod) (<-chan realmResult, error) {
 	}
 	if method != closeRealm && len(p.pending) != 0 {
 		return nil, errors.New("development query already in progress")
-	}
-	if p.sequence == ^uint32(0) {
-		return nil, errors.New("development Realm exhausted its request identities")
 	}
 	p.sequence++
 	id := p.sequence

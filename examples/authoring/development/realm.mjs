@@ -35,23 +35,22 @@ function writeReply(data) {
 }
 
 async function dispatch(session, request) {
-  const identity = { id: request.id, method: request.method };
+  const { id } = request;
   let data;
   try {
-    if (!Number.isInteger(request.id) || request.id < 1) throw new Error("development request requires an identity");
-    let result = identity;
+    let result;
     if (request.method === realmMethods.close) {
       await session.close();
     } else if (request.method === realmMethods.prepare) {
-      result = { ...identity, result: await session.prepare() };
+      result = await session.prepare();
     } else if (request.method === realmMethods.query) {
-      result = { ...identity, result: await session.query() };
+      result = await session.query();
     } else {
       throw new Error("unknown development request");
     }
-    data = encodeReply(result);
+    data = encodeReply({ id, result });
   } catch (error) {
-    await writeReply(encodeReply({ ...identity, error: String(error) }));
+    await writeReply(encodeReply({ id, error: String(error) }));
     return false;
   }
   await writeReply(data);

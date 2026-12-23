@@ -33,7 +33,6 @@ export type realmMethod = (typeof realmMethodValues)[number];
 
 export interface realmReply {
   readonly id: number;
-  readonly method: realmMethod;
   readonly result?: JSON;
   readonly error?: string;
 }

@@ -54,18 +54,18 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 			var err error
 			switch boundary {
 			case "activate":
-				plan, err = host.Plan(ctx, root)
+				plan, err = host.Plan(ctx, exportRoots(root))
 			case "acquire unit":
-				plan, err = host.PlanUnit(ctx, "", root.UnitRef, nil)
+				plan, err = host.Plan(ctx, unitRoot(root.UnitRef))
 			case "business commit":
-				plan, err = host.PlanWith(ctx, "", nil, root)
+				plan, err = host.Plan(ctx, exportRoots(root))
 			}
 			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "late")
 			committed := false
 			switch boundary {
 			case "activate":
-				_, err = host.ActivatePlan(ctx, "", plan)
+				_, err = host.Activate(ctx, plan)
 			case "acquire unit":
 				owner, scope := ownerAndScope(t, host)
 				var use framehost.Use
@@ -85,7 +85,7 @@ func TestDeclarationPlanRechecksOptionalAbsenceAtAdmission(t *testing.T) {
 			if !errors.Is(err, framehost.ErrStaleBinding) || setups.Load() != 0 || committed {
 				t.Fatalf("preparation absence escaped revalidation: %v; setups=%d; committed=%v", err, setups.Load(), committed)
 			}
-			fresh, err := host.Plan(ctx, root)
+			fresh, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, host)
 			use, err := host.Acquire(ctx, fresh, framehost.UseConfig{Owner: owner, Scope: scope})
@@ -128,7 +128,7 @@ func TestExplicitBindingDoesNotReadUnchosenProviders(t *testing.T) {
 				},
 			})
 			root := source("consumer", consumer, "main", "result", contract.Ref())
-			plan, err := h.PlanWith(ctx, "", []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "input", Providers: providers}}, root)
+			plan, err := h.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}, Choices: []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "input", Providers: providers}}})
 			testcheck.NoError(t, err)
 			optionalExport(t, h, contract, "unrelated")
 			owner, scope := ownerAndScope(t, h)
@@ -191,15 +191,15 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 			root := source("consumer", consumer, "main", "value", output.Ref())
 			finished := make(chan error, 1)
 			go func() {
-				_, err := host.Activate(ctx, root)
+				_, err := activate(ctx, host, exportRoots(root))
 				finished <- err
 			}()
 			testcheck.Await(t, ctx, entered, "preparation did not reach its controlled boundary")
 			// Another request that sees Preparing must retain the same premise.
-			pending, err := host.Plan(ctx, root)
+			pending, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "late")
-			_, err = host.ActivatePlan(ctx, "", pending)
+			_, err = host.Activate(ctx, pending)
 			testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "preparing instance froze absence before approval")
 			close(resume)
 			testcheck.ErrorIs(t, <-finished, framehost.ErrStaleBinding, "late preparation became public")
@@ -210,7 +210,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 				t.Fatal("activation boundary was not exercised")
 			}
 			testcheck.Await(t, ctx, released, "rejected preparation did not close its original resource")
-			snapshot, err := host.Snapshot(ctx, output.Ref())
+			snapshot, err := host.Snapshot(ctx, "", output.Ref())
 			testcheck.NoError(t, err)
 			values, err := snapshot.Candidates(output.Ref())
 			if err != nil || len(values) != 0 {
@@ -240,7 +240,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 		},
 	})
 	root := source("consumer", consumer, "main", "value", output.Ref())
-	plan, err := original.Plan(ctx, root)
+	plan, err := original.Plan(ctx, exportRoots(root))
 	testcheck.NoError(t, err)
 	var retained value.JSON
 	testcheck.NoError(t, original.Admission().Admit(ctx, func(admitted context.Context) error {
@@ -279,7 +279,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, restored.Retire(ctx, "consumer"))
 	testcheck.NoError(t, restored.WaitRetired(ctx, "consumer"))
-	fresh, err := restored.Plan(ctx, root)
+	fresh, err := restored.Plan(ctx, exportRoots(root))
 	testcheck.NoError(t, err)
 	rebuilt, err := restored.Acquire(ctx, fresh, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
@@ -319,10 +319,10 @@ func TestFixedDeclarationBindingsDoNotReadOtherProviders(t *testing.T) {
 				},
 			})
 			root := source("consumer", consumer, "main", "value", output.Ref())
-			plan, err := host.Plan(ctx, root)
+			plan, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "unselected")
-			_, err = host.ActivatePlan(ctx, "", plan)
+			_, err = host.Activate(ctx, plan)
 			testcheck.ErrorIs(t, err, nil, "unread candidate invalidated a fixed declaration")
 		})
 	}
@@ -347,16 +347,16 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 		},
 	})
 	root := source("consumer", consumer, "main", "value", output.Ref())
-	firstPlan, err := host.PlanWith(ctx, "", []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "dependency", Providers: []frame.ExportRef{first}}}, root)
+	firstPlan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}, Choices: []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "dependency", Providers: []frame.ExportRef{first}}}})
 	testcheck.NoError(t, err)
 	secondChoice := []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "dependency", Providers: []frame.ExportRef{second}}}
-	secondPlan, err := host.PlanWith(ctx, "", secondChoice, root)
+	secondPlan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}, Choices: secondChoice})
 	testcheck.NoError(t, err)
-	prepared, err := host.ActivatePlan(ctx, "", secondPlan)
+	prepared, err := host.Activate(ctx, secondPlan)
 	testcheck.NoError(t, err)
 	accepted, err := prepared.Snapshot()
 	testcheck.NoError(t, err)
-	_, err = host.PlanWith(ctx, "", secondChoice, root)
+	_, err = host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}, Choices: secondChoice})
 	testcheck.ErrorIs(t, err, nil, "plan did not accept the original setup choice")
 	committed := false
 	err = host.Admission().Admit(ctx, func(admitted context.Context) error {
@@ -369,7 +369,7 @@ func TestFreshPlanCannotCommitAfterAnotherSetupOwnsItsUnit(t *testing.T) {
 	if !errors.Is(err, framehost.ErrStaleBinding) || committed {
 		t.Fatalf("fresh business commit bypassed the actual setup owner: %v, committed=%v", err, committed)
 	}
-	_, err = host.ActivatePlan(ctx, "", firstPlan)
+	_, err = host.Activate(ctx, firstPlan)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "activation and business admission disagreed")
 	testcheck.ErrorIs(t, host.Admission().Admit(ctx, func(admitted context.Context) error {
 		return host.ValidateBindingUnder(admitted, accepted)
@@ -398,7 +398,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 					return []frame.ExportValue{frame.Export("value", contract).Value("original")}, nil
 				},
 			})
-			plan, err := h.Plan(ctx, source("provider", plugin, "main", "value", contract.Ref()))
+			plan, err := h.Plan(ctx, exportRoots(source("provider", plugin, "main", "value", contract.Ref())))
 			testcheck.NoError(t, err)
 			original, err = plan.Snapshot()
 			testcheck.NoError(t, err)
@@ -459,11 +459,11 @@ func TestConsumerChoiceCannotOverrideFixedProviders(t *testing.T) {
 	choose := func(provider frame.ExportRef) []framehost.BindingChoice {
 		return []framehost.BindingChoice{{Unit: root.UnitRef, Slot: "input", Providers: []frame.ExportRef{provider}}}
 	}
-	_, err := host.PlanWith(ctx, "", choose(other), root)
+	_, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}, Choices: choose(other)})
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "consumer choice replaced a fixed provider")
-	_, err = host.PlanWith(ctx, "", choose(fixed), root)
+	_, err = host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}, Choices: choose(fixed)})
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "fixed slot accepted a second choice")
-	plan, err := host.Plan(ctx, root)
+	plan, err := host.Plan(ctx, exportRoots(root))
 	testcheck.ErrorIs(t, err, nil, "fixed provider was refused")
 	binding, err := plan.Snapshot()
 	if err != nil || len(binding.Units) != 2 {
@@ -491,9 +491,9 @@ func TestPlanRejectsChoicesOutsideItsDependencyGraph(t *testing.T) {
 	unreached := root
 	unreached.UnitID = "unreached"
 	choice := []framehost.BindingChoice{{Unit: unreached, Slot: "input"}}
-	_, err := host.PlanUnit(ctx, "", unreached, choice)
+	_, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{unreached}, Choices: choice})
 	testcheck.ErrorIs(t, err, nil, "choice for a reachable slot was rejected")
-	if plan, err := host.PlanUnit(ctx, "", root, choice); plan.Valid() || !errors.Is(err, frame.ErrInvalid) {
+	if plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{root}, Choices: choice}); plan.Valid() || !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("plan silently accepted an unused choice: %v", err)
 	}
 }
@@ -545,9 +545,9 @@ func TestPreparedPlanRechecksOpenSelectionAtUseHandoff(t *testing.T) {
 		Setup:       func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil },
 	})
 	root := frame.UnitRef{InstallationID: "consumer", Release: plugin.Revision(), UnitID: "index"}
-	declared, err := h.PlanUnit(ctx, "", root, nil)
+	declared, err := h.Plan(ctx, unitRoot(root))
 	testcheck.NoError(t, err)
-	prepared, err := h.ActivatePlan(ctx, "", declared)
+	prepared, err := h.Activate(ctx, declared)
 	testcheck.NoError(t, err)
 	optionalExport(t, h, input, "late")
 	owner, scope := ownerAndScope(t, h)
@@ -586,7 +586,7 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 				},
 			})
 			fast := source("roots", plugin, "fast", "value", output.Ref())
-			plan, err := h.Plan(ctx, fast, source("roots", plugin, "slow", "value", output.Ref()))
+			plan, err := h.Plan(ctx, exportRoots(fast, source("roots", plugin, "slow", "value", output.Ref())))
 			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, h)
 			finished := make(chan error, 1)
@@ -595,12 +595,12 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 				if entry == "acquire" {
 					_, err = h.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 				} else {
-					_, err = h.ActivatePlan(ctx, "", plan)
+					_, err = h.Activate(ctx, plan)
 				}
 				finished <- err
 			}()
 			testcheck.Await(t, ctx, entered, "entered")
-			_, err = h.Activate(ctx, fast)
+			_, err = activate(ctx, h, exportRoots(fast))
 			testcheck.NoError(t, err)
 			optionalExport(t, h, optional, "late")
 			close(resume)
@@ -634,7 +634,7 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 		Setup:       setup,
 	})
 	root := frame.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
-	_, failure := host.PlanUnit(ctx, "", root, nil)
+	_, failure := host.Plan(ctx, unitRoot(root))
 	var detail framehost.ImportFailure
 	if !errors.Is(failure, framehost.ErrAmbiguous) || !errors.As(failure, &detail) {
 		t.Fatalf("ambiguous plan did not expose its original import: %v", failure)
@@ -660,7 +660,7 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	returned[0] = frame.ExportRef{}
 	detail = framehost.ImportFailure{}
 	testcheck.NoError(t, host.Disable(ctx, "first", nil))
-	_, err = host.PlanUnit(ctx, "", root, nil)
+	_, err = host.Plan(ctx, unitRoot(root))
 	testcheck.ErrorIs(t, err, nil, "remaining provider did not resolve a fresh plan")
 	if !errors.As(failure, &detail) {
 		t.Fatal("replacing the read handle changed the original failure")
@@ -704,7 +704,7 @@ func TestPlanImportFailureDistinguishesExplicitCardinalityFromCollections(t *tes
 	)
 	single := frame.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "single"}
 	choices := []framehost.BindingChoice{{Unit: single, Slot: "input", Providers: slices.Clone(services)}}
-	_, failure := host.PlanUnit(ctx, "", single, choices)
+	_, failure := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{single}, Choices: choices})
 	var detail framehost.ImportFailure
 	if !errors.Is(failure, frame.ErrInvalid) || errors.Is(failure, framehost.ErrAmbiguous) || !errors.As(failure, &detail) {
 		t.Fatalf("explicit service cardinality was misclassified: %v", failure)
@@ -714,7 +714,7 @@ func TestPlanImportFailureDistinguishesExplicitCardinalityFromCollections(t *tes
 		t.Fatalf("explicit refusal did not capture its original choice: %+v", detail.Providers())
 	}
 	choices[0].Providers = nil
-	_, failure = host.PlanUnit(ctx, "", single, choices)
+	_, failure = host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{single}, Choices: choices})
 	if !errors.Is(failure, framehost.ErrUnavailable) || !errors.As(failure, &detail) || len(detail.Providers()) != 0 {
 		t.Fatalf("explicit required absence lost its refusal: %v", failure)
 	}
@@ -726,7 +726,7 @@ func TestPlanImportFailureDistinguishesExplicitCardinalityFromCollections(t *tes
 			choices = []framehost.BindingChoice{{Unit: collection, Slot: "input", Providers: chosen}}
 			want = chosen
 		}
-		plan, err := host.PlanUnit(ctx, "", collection, choices)
+		plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{collection}, Choices: choices})
 		testcheck.ErrorIs(t, err, nil, "point collection was rejected as an ambiguous service")
 		binding, err := plan.Snapshot()
 		testcheck.NoError(t, err)

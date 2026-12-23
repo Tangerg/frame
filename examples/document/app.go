@@ -285,7 +285,11 @@ func (a App) currentScope() framehost.ScopeGrant { a.mu.Lock(); defer a.mu.Unloc
 
 func (a App) activateDocumentProviders(ctx context.Context) error {
 	roots := append(a.host.DeclaredExports(a.contracts.Converters.Ref()), a.host.DeclaredExports(a.contracts.Validators.Ref())...)
-	_, err := a.host.Activate(ctx, roots...)
+	plan, err := a.host.Plan(ctx, framehost.PlanRequest{Roots: roots})
+	if err != nil {
+		return err
+	}
+	_, err = a.host.Activate(ctx, plan)
 	return err
 }
 
@@ -293,7 +297,7 @@ func (a App) plan(ctx context.Context) (framehost.BindingPlan, error) {
 	if err := a.activateDocumentProviders(ctx); err != nil {
 		return framehost.BindingPlan{}, err
 	}
-	snapshot, err := a.host.Snapshot(ctx, a.contracts.Converters.Ref(), a.contracts.Validators.Ref())
+	snapshot, err := a.host.Snapshot(ctx, "", a.contracts.Converters.Ref(), a.contracts.Validators.Ref())
 	if err != nil {
 		return framehost.BindingPlan{}, err
 	}
@@ -322,7 +326,7 @@ func (a App) Theme(ctx context.Context) (string, error) {
 		return "", err
 	}
 	root := preview.Unit(themeUnitID).Export(themeExportName, a.contracts.Theme.Ref())
-	plan, err := a.host.Plan(ctx, root)
+	plan, err := a.host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	if err != nil {
 		return "", err
 	}

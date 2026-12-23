@@ -178,7 +178,7 @@ func (e *bridgeEnvironment) beginUnitActivation(id string) (context.Context, <-c
 		e.t.Fatal(err)
 	}
 	return e.startActivation(func() error {
-		_, err := e.host.ActivateUnit(e.ctx, e.credentials.Realm, frame.UnitRef{InstallationID: frame.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view"})
+		_, err := activate(e.ctx, e.host, framehost.PlanRequest{Realm: e.credentials.Realm, UnitRoots: []frame.UnitRef{{InstallationID: frame.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view"}}})
 		return err
 	})
 }
@@ -329,7 +329,7 @@ func TestLostProviderEndsOnlyTheUsesThatBorrowIt(t *testing.T) {
 	})
 	consumer, provider := e.start("consumer"), e.start("provider")
 	_, own := e.acquire(consumer, "own")
-	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, provider.Unit.Source.Export("preview", e.first.Ref()))
+	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{provider.Unit.Source.Export("preview", e.first.Ref())}})
 	testcheck.NoError(t, err)
 	borrow := func(operation string) browser.ExitScope {
 		t.Helper()

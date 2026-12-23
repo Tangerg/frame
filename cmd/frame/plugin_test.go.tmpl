@@ -35,7 +35,7 @@ func TestCountWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := installed.Unit("words").Export("count", contract.Ref())
-	plan, err := h.Plan(ctx, root)
+	plan, err := h.Plan(ctx, host.PlanRequest{Roots: []frame.ExportRef{root}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -656,9 +656,9 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	record, err := lease.Install(ctx, host, config)
 	testcheck.NoError(t, err)
 	testcheck.Equal(t, driver.prepared, 0, "inspection or installation executed code")
-	plan, err := host.PlanUnit(ctx, "", frame.UnitRef{InstallationID: record.ID, Release: record.Release, UnitID: "check"}, nil)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{{InstallationID: record.ID, Release: record.Release, UnitID: "check"}}})
 	testcheck.NoError(t, err)
-	_, err = host.ActivatePlan(ctx, "", plan)
+	_, err = host.Activate(ctx, plan)
 	testcheck.NoError(t, err)
 	testcheck.Equal(t, driver.prepared, 1, "execution count")
 }
@@ -695,10 +695,10 @@ func TestResourceDriverReservesCleanupBeforeOpeningContent(t *testing.T) {
 	record, err := lease.Install(ctx, host, Installation{ID: "theme", Enabled: true})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, lease.Close())
-	plan, err := host.PlanUnit(ctx, "", frame.UnitRef{InstallationID: record.ID, Release: record.Release, UnitID: "theme"}, nil)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{{InstallationID: record.ID, Release: record.Release, UnitID: "theme"}}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, store.Close(ctx))
-	_, err = host.ActivatePlan(ctx, "", plan)
+	_, err = host.Activate(ctx, plan)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "content was opened before release capacity was reserved")
 }
 
@@ -728,9 +728,11 @@ func TestStaticPointPublishesItsArchivedExportMetadata(t *testing.T) {
 	record, err := lease.Install(ctx, host, Installation{ID: "colors", Enabled: true})
 	testcheck.NoError(t, err)
 	root := frame.UnitRef{ReleaseRef: frame.ReleaseRef{InstallationID: record.ID, Release: record.Release}, UnitID: "theme"}.Export("theme", point.Ref())
-	_, err = host.Activate(ctx, root)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	_, err = host.Activate(ctx, plan)
+	testcheck.NoError(t, err)
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 || candidates[0].Source() != root || candidates[0].Metadata != metadata {

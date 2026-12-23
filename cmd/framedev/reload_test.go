@@ -89,7 +89,9 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	testcheck.NoError(t, err)
 	scope, err := host.Admission().OpenScope(t.Context(), "shared-consumer")
 	testcheck.NoError(t, err)
-	running, err := host.StartUnit(t.Context(), scope, providerRecord.Unit("shared"))
+	plan, err := host.Plan(t.Context(), framehost.PlanRequest{UnitRoots: []frame.UnitRef{providerRecord.Unit("shared")}})
+	testcheck.NoError(t, err)
+	running, err := host.Start(t.Context(), scope, plan)
 	testcheck.NoError(t, err)
 	gate := &buildOutputGate{entered: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(gate.release) })

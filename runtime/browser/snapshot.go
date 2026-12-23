@@ -39,7 +39,7 @@ func (b *Bridge) readCatalog(ctx context.Context, realm framehost.RealmID, point
 			return framehost.Snapshot{}, frame.ErrContractMismatch
 		}
 	}
-	return b.config.Host.SnapshotIn(ctx, realm, points...)
+	return b.config.Host.Snapshot(ctx, realm, points...)
 }
 
 func readPoint(catalog framehost.Snapshot, point frame.ContractRef) (PointRead, []framehost.CandidateRef, error) {

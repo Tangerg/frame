@@ -29,9 +29,9 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 				return []frame.ExportValue{frame.Offer("primary", point).Value("primary", value), frame.Offer("other", other).Value("other", value)}, nil
 			},
 		})
-		_, err := host.Activate(ctx, source("provider", plugin, "main", "primary", point.Ref()))
+		_, err := activate(ctx, host, exportRoots(source("provider", plugin, "main", "primary", point.Ref())))
 		testcheck.NoError(t, err)
-		snapshot, err := host.Snapshot(ctx, point.Ref(), other.Ref())
+		snapshot, err := host.Snapshot(ctx, "", point.Ref(), other.Ref())
 		testcheck.NoError(t, err)
 		return host, snapshot
 	}
@@ -69,7 +69,7 @@ func TestCandidateProvenanceCannotCrossCaptureBoundaries(t *testing.T) {
 		t.Fatalf("another Host admitted the original plan: %v, %v", use, err)
 	}
 	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
-	fresh, err := host.Snapshot(ctx, point.Ref())
+	fresh, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	_, err = framehost.Select(fresh, point, "consumer.first/1", candidates[0])
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "old publication crossed into a fresh snapshot")
@@ -89,10 +89,10 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("value", point).Value("old", func() string { return "old implementation" })}, nil
 		},
 	})
-	_, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref()))
+	_, err := activate(ctx, host, exportRoots(source("provider", plugin, "main", "value", point.Ref())))
 	testcheck.NoError(t, err)
 	capture := func() (framehost.Candidate[string, func() string], framehost.Selection[string, func() string], framehost.BindingPlan) {
-		snapshot, err := host.Snapshot(ctx, point.Ref())
+		snapshot, err := host.Snapshot(ctx, "", point.Ref())
 		testcheck.NoError(t, err)
 		candidates, err := framehost.Candidates(snapshot, point)
 		if err != nil || len(candidates) != 1 {
@@ -171,7 +171,7 @@ func TestUnresolvableGraphsDoNotStartOrPublishPartialInstances(t *testing.T) {
 				units = append(units, frame.Unit{Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.NativeGo, Imports: []frame.ImportDeclaration{{Slot: "cycle-output", Contract: output.Ref()}}, Exports: []frame.ExportDeclaration{{Name: "input", Contract: input.Ref()}}}, Setup: providerSetup})
 			}
 			plugin := installNative(t, host, "graph", units...)
-			_, err := host.Activate(ctx, source("graph", plugin, "consumer", "output", output.Ref()))
+			_, err := activate(ctx, host, exportRoots(source("graph", plugin, "consumer", "output", output.Ref())))
 			if !errors.Is(err, want) || !strings.Contains(err.Error(), "required-input") {
 				t.Fatalf("graph rejection did not identify its cause and slot: %v", err)
 			}
@@ -181,7 +181,7 @@ func TestUnresolvableGraphsDoNotStartOrPublishPartialInstances(t *testing.T) {
 			if setups.Load() != 0 {
 				t.Fatalf("invalid graph started %d units", setups.Load())
 			}
-			snapshot, err := host.Snapshot(ctx, input.Ref(), output.Ref())
+			snapshot, err := host.Snapshot(ctx, "", input.Ref(), output.Ref())
 			testcheck.NoError(t, err)
 			for _, contract := range []frame.ContractRef{input.Ref(), output.Ref()} {
 				candidates, err := snapshot.Candidates(contract)
@@ -229,7 +229,7 @@ func TestOneReleaseHasIndependentInstallationConfigurationAndLifetime(t *testing
 		_, err := host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration, Enabled: true})
 		testcheck.NoError(t, err)
 		root := source(string(id), plugin, "main", "value", contract.Ref())
-		binding, err := host.Activate(ctx, root)
+		binding, err := activate(ctx, host, exportRoots(root))
 		testcheck.NoError(t, err)
 		scope, err := host.Admission().OpenScope(ctx, framehost.ScopeID("consumer:"+string(id)))
 		testcheck.NoError(t, err)
@@ -293,9 +293,9 @@ func TestPluginDeclaredPointDoesNotCreateAnImplicitSetupDependency(t *testing.T)
 			return []frame.ExportValue{frame.Offer("validate", point).Value("plain-text", func() string { calls.Add(1); return "valid" })}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("independent-contributor", contributor, "main", "validate", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("independent-contributor", contributor, "main", "validate", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
@@ -332,9 +332,9 @@ func TestConvenientAndExplicitUsesKeepTheSameAdmissionAndOutcome(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("run", point).Value("operation", func() error { calls.Add(1); return outcome })}, nil
 		},
 	})
-	_, err := host.Activate(ctx, source("operation", plugin, "main", "run", point.Ref()))
+	_, err := activate(ctx, host, exportRoots(source("operation", plugin, "main", "run", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
@@ -440,7 +440,7 @@ func TestBorrowedHandlerCanRequestItsOwnDisableOrReplacementWithoutWaitingOnItse
 				},
 			})
 			root := source("self", plugin, "main", "change", contract.Ref())
-			plan, err := host.Plan(ctx, root)
+			plan, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			owner, scope := ownerAndScope(t, host)
 			use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
@@ -492,11 +492,11 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 	b, err := host.Admission().OpenScope(ctx, "tenant-b")
 	testcheck.NoError(t, err)
 	root := installed.Unit("watcher")
-	first, err := host.StartUnit(ctx, a, root)
+	first, err := start(ctx, host, a, root)
 	testcheck.NoError(t, err)
-	_, err = host.StartUnit(ctx, b, root)
+	_, err = start(ctx, host, b, root)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "another scope reused the original runtime")
-	second, err := host.StartUnit(ctx, a, root)
+	second, err := start(ctx, host, a, root)
 	testcheck.NoError(t, err)
 	if first.ID() != second.ID() || starts.Load() != 1 {
 		t.Fatal("duplicate start")
@@ -508,7 +508,7 @@ func TestScopedStartSharesOnlyTheOriginalGrantAndFinalStop(t *testing.T) {
 	if stops.Load() != 1 {
 		t.Fatalf("stops=%d", stops.Load())
 	}
-	third, err := host.StartUnit(ctx, a, root)
+	third, err := start(ctx, host, a, root)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Disable(ctx, id, nil))
 	testcheck.ErrorIs(t, host.WaitInstanceRetired(ctx, third.ID()), nil, "unclosed start handle blocked disable")
@@ -524,7 +524,7 @@ func TestRejectedUseNeverPreparesCode(t *testing.T) {
 		return nil, nil
 	}})
 	root := frame.UnitRef{InstallationID: "watcher", Release: p.Revision(), UnitID: "main"}
-	plan, err := host.PlanUnit(ctx, "", root, nil)
+	plan, err := host.Plan(ctx, unitRoot(root))
 	testcheck.NoError(t, err)
 
 	owner, grant := ownerAndScope(t, host)
@@ -565,7 +565,7 @@ func TestRevocationDuringPrepareRefusesActivation(t *testing.T) {
 	owner, grant := ownerAndScope(t, host)
 	done := make(chan error, 1)
 	go func() {
-		_, err := host.AcquireUnit(ctx, "", frame.UnitRef{InstallationID: "slow", Release: p.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
+		_, err := acquire(ctx, host, unitRoot(frame.UnitRef{InstallationID: "slow", Release: p.Revision(), UnitID: "main"}), framehost.UseConfig{Owner: owner, Scope: grant})
 		done <- err
 	}()
 	testcheck.Await(t, ctx, preparing, "preparing")
@@ -605,7 +605,7 @@ func TestOptionalAbsenceRequiresTheDeclaredContract(t *testing.T) {
 		},
 	}
 	p := installNative(t, host, "optional", u)
-	_, err := host.ActivateUnit(ctx, "", frame.UnitRef{InstallationID: "optional", Release: p.Revision(), UnitID: "main"})
+	_, err := activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "optional", Release: p.Revision(), UnitID: "main"}))
 	testcheck.NoError(t, err)
 }
 
@@ -645,17 +645,17 @@ func TestCapturedConsumerCannotLendItsProvidersStartGrant(t *testing.T) {
 	testcheck.NoError(t, err)
 	b, err := host.Admission().OpenScope(ctx, "tenant-b")
 	testcheck.NoError(t, err)
-	_, err = host.StartUnit(ctx, a, source("tenant", plugin, "provider", "value", service.Ref()).UnitRef)
+	_, err = start(ctx, host, a, source("tenant", plugin, "provider", "value", service.Ref()).UnitRef)
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(ctx)
 	defer owner.Close(ctx)
 	consumer := source("tenant", plugin, "consumer", "entry", point.Ref())
-	use, err := host.AcquireUnit(ctx, "", consumer.UnitRef, framehost.UseConfig{Owner: owner, Scope: a})
+	use, err := acquire(ctx, host, unitRoot(consumer.UnitRef), framehost.UseConfig{Owner: owner, Scope: a})
 	testcheck.NoError(t, err)
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)
 
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	members, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)

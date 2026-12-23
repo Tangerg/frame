@@ -14,38 +14,19 @@ import (
 // order. It runs under the activation's admission and locks Host.mu itself.
 type activationBinding func(admitted context.Context) (BindingSnapshot, []bindingRead, error)
 
-// Canceling the caller stops its wait; accepted attempts belong to the Host.
-func (h *hostState) Activate(ctx context.Context, roots ...frame.ExportRef) (BindingPlan, error) {
-	return h.ActivateIn(ctx, "", roots...)
-}
-
-func (h *hostState) ActivateIn(ctx context.Context, realm RealmID, roots ...frame.ExportRef) (BindingPlan, error) {
-	plan, err := h.PlanWith(ctx, realm, nil, roots...)
+// Activate prepares a resolved plan and names the exact executions that did so
+// in the plan it returns. A subsequent Acquire checks those executions and the
+// original reads. Canceling the caller stops its wait; accepted attempts belong
+// to the Host.
+func (h *hostState) Activate(ctx context.Context, plan BindingPlan) (BindingPlan, error) {
+	declared, err := plan.declared()
 	if err != nil {
 		return BindingPlan{}, err
-	}
-	return h.ActivatePlan(ctx, realm, plan)
-}
-
-func (h *hostState) ActivateUnit(ctx context.Context, realm RealmID, root frame.UnitRef) (BindingPlan, error) {
-	plan, err := h.PlanUnit(ctx, realm, root, nil)
-	if err != nil {
-		return BindingPlan{}, err
-	}
-	return h.ActivatePlan(ctx, realm, plan)
-}
-
-// ActivatePlan captures the exact executions that prepared a declaration plan.
-// A subsequent Acquire checks those executions and the declaration's original reads.
-func (h *hostState) ActivatePlan(ctx context.Context, realm RealmID, plan BindingPlan) (BindingPlan, error) {
-	declared, ok := plan.plan.(*declaredPlan)
-	if !ok || declared.realm != realm {
-		return BindingPlan{}, frame.ErrInvalid
 	}
 	var preparation *bindingPreparation
-	err := h.admission.Admit(ctx, func(admitted context.Context) error {
+	err = h.admission.Admit(ctx, func(admitted context.Context) error {
 		var err error
-		preparation, err = h.planPreparation(admitted, realm, preparationScope{}, h.plannedBinding(declared))
+		preparation, err = h.planPreparation(admitted, declared.realm, preparationScope{}, h.plannedBinding(declared))
 		return err
 	})
 	if err != nil {
@@ -177,14 +158,7 @@ func (p *bindingPreparation) prepare(ctx context.Context) (*capturedPlan, error)
 func (p *bindingPreparation) claimStart(root frame.UnitRef, grant ScopeGrant) (RunningUnit, error) {
 	h := p.host
 	h.mu.Lock()
-	instance := p.instances[root]
-	var running RunningUnit
-	var err error
-	if instance == nil {
-		err = frame.ErrInvalid
-	} else {
-		running, err = instance.claimStartLocked(grant)
-	}
+	running, err := p.instances[root].claimStartLocked(grant)
 	h.mu.Unlock()
 	if err != nil {
 		p.abandon(err)

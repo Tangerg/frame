@@ -127,7 +127,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	provider := frame.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "upstream", Contract: ref}
 	worker := installTestUnit(t, ctx, h, "node", frame.Unit{Declaration: frame.UnitDeclaration{ID: "worker", Profile: frame.LocalProcess, Imports: []frame.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []frame.ExportRef{provider}}}, Exports: []frame.ExportDeclaration{{Name: "relay", Contract: ref}}}})
 	export := frame.ExportRef{InstallationID: worker.InstallationID, UnitID: worker.UnitID, Release: worker.Release, Export: "relay", Contract: ref}
-	plan, err := h.Plan(ctx, export)
+	plan, err := h.Plan(ctx, exportRoots(export))
 	testcheck.NoError(t, err)
 	grant, err := h.Admission().OpenScope(ctx, "document")
 	testcheck.NoError(t, err)

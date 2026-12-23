@@ -54,7 +54,11 @@ func New(ctx context.Context, source Source) (_ Engine, err error) {
 		}
 		roots = append(roots, definitionExports(installation.ID, installation.Plugin)...)
 	}
-	if _, err := host.Activate(ctx, roots...); err != nil {
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: roots})
+	if err != nil {
+		return Engine{}, err
+	}
+	if _, err := host.Activate(ctx, plan); err != nil {
 		return Engine{}, err
 	}
 	scope, err := host.Admission().OpenScope(ctx, "build:source")
@@ -68,7 +72,7 @@ func New(ctx context.Context, source Source) (_ Engine, err error) {
 // framework protects implementations; Source remains the only writeback owner.
 func (e Engine) Run(ctx context.Context) (Result, error) {
 	source := e.source.capture()
-	snapshot, err := e.host.Snapshot(ctx, e.contracts.Passes.Ref(), e.contracts.Analyzers.Ref(), e.contracts.Formatters.Ref(), e.contracts.Around.Ref())
+	snapshot, err := e.host.Snapshot(ctx, "", e.contracts.Passes.Ref(), e.contracts.Analyzers.Ref(), e.contracts.Formatters.Ref(), e.contracts.Around.Ref())
 	if err != nil {
 		return Result{}, err
 	}

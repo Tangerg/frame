@@ -382,7 +382,7 @@ func TestScopeFencedDuringApprovalIsRefused(t *testing.T) {
 		host.Admission().FenceScope(scope.ID())
 		return framehost.Committed, nil
 	}
-	use, err := host.AcquireUnit(t.Context(), "realm", frame.UnitRef{InstallationID: "approval-provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+	use, err := acquire(t.Context(), host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{{InstallationID: "approval-provider", Release: plugin.Revision(), UnitID: "main"}}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 	t.Logf("scope valid=%v, acquired use=%t, acquire error=%v", host.Admission().ValidateScope(scope), use.Valid(), err)
 	if use.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Errorf("acquisition published authority after its original scope was fenced: use=%t, error=%v", use.Valid(), err)
@@ -410,7 +410,7 @@ func TestScopeFencedDuringAcceptedReadDoesNotPrepare(t *testing.T) {
 		},
 	})
 	root := frame.UnitRef{InstallationID: "reader-provider", Release: plugin.Revision(), UnitID: "main"}
-	plan, err := host.PlanUnit(t.Context(), "", root, nil)
+	plan, err := host.Plan(t.Context(), unitRoot(root))
 	testcheck.NoError(t, err)
 	accepted, err = plan.Snapshot()
 	testcheck.NoError(t, err)
@@ -441,9 +441,9 @@ func TestHostUseCapacityIncludesUnconfirmedRetirement(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("value", point).Value("metadata", "original")}, nil
 		},
 	})
-	_, err := host.Activate(ctx, source("provider", plugin, "main", "value", point.Ref()))
+	_, err := activate(ctx, host, exportRoots(source("provider", plugin, "main", "value", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
@@ -492,10 +492,10 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 	host := testHost(t, framehost.Config{Limits: framehost.Limits{MaxWatches: 1, WatchBuffer: 1}})
 	point, _ := frame.NewPoint[string, string]("example.watched", "1")
 	testcheck.NoError(t, host.Register(point))
-	_, original, err := host.Watch(ctx, point.Ref())
+	_, original, err := host.Watch(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	defer original.Close()
-	if snapshot, watch, err := host.Watch(ctx, point.Ref()); !errors.Is(err, frame.ErrCapacity) || snapshot != (framehost.Snapshot{}) || watch.Valid() {
+	if snapshot, watch, err := host.Watch(ctx, "", point.Ref()); !errors.Is(err, frame.ErrCapacity) || snapshot != (framehost.Snapshot{}) || watch.Valid() {
 		t.Fatalf("watch capacity admitted a partial stream: %v, %v, %v", snapshot, watch, err)
 	}
 	plugin := installNative(t, host, "watched", frame.Unit{
@@ -504,7 +504,7 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("value", point).Value("metadata", "value")}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("watched", plugin, "main", "value", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("watched", plugin, "main", "value", point.Ref())))
 	testcheck.NoError(t, err)
 	select {
 	case change, open := <-original.Changes():
@@ -518,10 +518,10 @@ func TestWatchCapacityRefusesNewStreamsWithoutEvictingOriginal(t *testing.T) {
 	if _, open := <-original.Changes(); open {
 		t.Fatal("closed watch kept its stream open")
 	}
-	_, next, err := host.Watch(ctx, point.Ref())
+	_, next, err := host.Watch(ctx, "", point.Ref())
 	testcheck.ErrorIs(t, err, nil, "watch closure did not release capacity")
 	original.Close()
-	if _, extra, err := host.Watch(ctx, point.Ref()); !errors.Is(err, frame.ErrCapacity) || extra.Valid() {
+	if _, extra, err := host.Watch(ctx, "", point.Ref()); !errors.Is(err, frame.ErrCapacity) || extra.Valid() {
 		t.Fatalf("repeated close released another subscription: %v", err)
 	}
 	next.Close()
@@ -535,7 +535,7 @@ func TestHostResourceCapacityRefusalClosesItsOriginalUnpublishedUse(t *testing.T
 	contract, _ := frame.NewContract[string]("example.host-resource-budget", "1")
 	testcheck.NoError(t, host.Register(contract))
 	root := optionalExport(t, host, contract, "provider")
-	binding, err := host.Activate(ctx, root)
+	binding, err := activate(ctx, host, exportRoots(root))
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
 	scope, err := host.Admission().OpenScope(ctx, "capacity-owner")

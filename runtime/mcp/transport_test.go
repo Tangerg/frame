@@ -441,7 +441,7 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 			defer cancel()
 			host, export, scope := installHTTP(t, ctx, Prompts(), promptCapability(t), httpServer.URL+"/mcp", &httpClient)
 			testcheck.Equal(t, authorized.Load(), 0, "install dialed an endpoint before Use admission")
-			plan, err := host.Plan(ctx, export)
+			plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 			testcheck.NoError(t, err)
 			err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 				return framehost.BorrowExport(ctx, use, export, func(ctx context.Context, service frame.Service) error {
@@ -503,7 +503,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, httpServer.URL, httpServer.Client())
-			plan, err := host.Plan(ctx, export)
+			plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 			testcheck.NoError(t, err)
 			err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 				return framehost.BorrowExport(ctx, use, export, func(ctx context.Context, service frame.Service) error {
@@ -558,7 +558,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 	endpoint := httptest.NewTLSServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
 	defer endpoint.Close()
 	host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, endpoint.URL, endpoint.Client())
-	plan, err := host.Plan(ctx, export)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 	testcheck.NoError(t, err)
 	call := func() error {
 		return host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
@@ -590,7 +590,7 @@ func TestApprovedTextResourceOverHTTPS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	host, export, scope := installHTTP(t, ctx, TextResources(), capability, httpServer.URL, httpServer.Client())
-	plan, err := host.Plan(ctx, export)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 	testcheck.NoError(t, err)
 	err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, export, func(ctx context.Context, service frame.Service) error {

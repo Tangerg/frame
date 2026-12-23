@@ -59,7 +59,7 @@ func TestActualExportsRejectNilValues(t *testing.T) {
 			return []frame.ExportValue{frame.Export("actual", contract).Value(nil)}, nil
 		},
 	})
-	_, err = host.Activate(t.Context(), source("absent-value", plugin, "main", "actual", contract.Ref()))
+	_, err = activate(t.Context(), host, exportRoots(source("absent-value", plugin, "main", "actual", contract.Ref())))
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "nil was published as an actual service")
 }
 
@@ -128,7 +128,7 @@ func TestPortableExportsRequireTheDeclaredServiceBinding(t *testing.T) {
 					return []frame.ExportValue{export}, nil
 				},
 			})
-			_, err := host.Activate(t.Context(), source("provider", plugin, "main", export.Name, export.Contract))
+			_, err := activate(t.Context(), host, exportRoots(source("provider", plugin, "main", export.Name, export.Contract)))
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "incorrect service published")
 		})
 	}
@@ -210,7 +210,7 @@ func TestDescriptorRegistrationPreservesGoTypeAdmission(t *testing.T) {
 					return []frame.ExportValue{{Name: "value", Contract: text.Ref(), Value: 42}}, nil
 				},
 			})
-			_, err = host.Activate(t.Context(), source("invalid", plugin, "main", "value", text.Ref()))
+			_, err = activate(t.Context(), host, exportRoots(source("invalid", plugin, "main", "value", text.Ref())))
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "native value bypassed its local type")
 		})
 	}
@@ -231,7 +231,7 @@ func TestGoExportsRequireTheirLocalTypeBinding(t *testing.T) {
 				}
 			}
 			plugin := installNative(t, host, "provider", unit)
-			_, err := host.Activate(t.Context(), source("provider", plugin, "main", "value", contract.Ref()))
+			_, err := activate(t.Context(), host, exportRoots(source("provider", plugin, "main", "value", contract.Ref())))
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "descriptor admitted an unbound Go value")
 		})
 	}
@@ -373,16 +373,16 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 					}, nil
 				},
 			})
-			_, err := host.Activate(ctx, source("points", plugin, "main", "first", first.Ref()))
+			_, err := activate(ctx, host, exportRoots(source("points", plugin, "main", "first", first.Ref())))
 			testcheck.NoError(t, err)
-			seedSnapshot, err := host.Snapshot(ctx, empty.Ref())
+			seedSnapshot, err := host.Snapshot(ctx, "", empty.Ref())
 			testcheck.NoError(t, err)
 			seed, err := framehost.Candidates(seedSnapshot, empty)
 			if err != nil || len(seed) != 1 {
 				t.Fatalf("empty Point seed: %+v, %v", seed, err)
 			}
 			testcheck.NoError(t, host.Withdraw(ctx, seed[0].ID()))
-			snapshot, err := host.Snapshot(ctx, first.Ref(), second.Ref(), empty.Ref())
+			snapshot, err := host.Snapshot(ctx, "", first.Ref(), second.Ref(), empty.Ref())
 			testcheck.NoError(t, err)
 			firstCandidates, err := framehost.Candidates(snapshot, first)
 			if err != nil || len(firstCandidates) != 2 {
@@ -505,11 +505,11 @@ func testMetadataPreparationFailure[M any](t *testing.T, metadata M, cause error
 			return []frame.ExportValue{frame.Offer("member", point).Value(metadata, "value")}, nil
 		},
 	})
-	_, err := host.Activate(testContext(t), source("provider", plugin, "main", "member", point.Ref()))
+	_, err := activate(testContext(t), host, exportRoots(source("provider", plugin, "main", "member", point.Ref())))
 	testcheck.ErrorIs(t, err, cause, "metadata callback lost original preparation result")
 	testcheck.NoError(t, host.WaitRetired(testContext(t), "provider"))
 	testcheck.Equal(t, cleanups.Load(), 1, "failed preparation did not release its original resource once")
-	snapshot, err := host.Snapshot(testContext(t), point.Ref())
+	snapshot, err := host.Snapshot(testContext(t), "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 0 {
@@ -573,7 +573,7 @@ func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 				Exports: []frame.ExportDeclaration{first.Declaration(), second.Declaration()},
 			}
 			plugin := installNative(t, host, "provider", frame.Unit{Declaration: unit})
-			_, err := host.Activate(t.Context(), source("provider", plugin, "main", "first", contract.Ref()))
+			_, err := activate(t.Context(), host, exportRoots(source("provider", plugin, "main", "first", contract.Ref())))
 			testcheck.ErrorIs(t, err, tc.want, "activation")
 			if tc.want == nil {
 				if calls != 2 {
@@ -616,7 +616,7 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("member", point).Value(observedMetadata{JSON: encoded, encodes: &encodes}, "value")}, nil
 		},
 	})
-	use, err := host.AcquireUnit(testContext(t), "", frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant})
+	use, err := acquire(testContext(t), host, unitRoot(frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}), framehost.UseConfig{Owner: owner, Scope: grant})
 	if use.Valid() || err == nil || encodes.Load() != 0 {
 		t.Fatalf("fenced preparation ran metadata code: use=%v, encodes=%d, error=%v", use, encodes.Load(), err)
 	}
@@ -634,7 +634,7 @@ func TestAcquisitionRequiresReleaseBeforeOpening(t *testing.T) {
 			return nil, err
 		},
 	})
-	_, err := host.ActivateUnit(t.Context(), "", frame.UnitRef{InstallationID: "resources", Release: plugin.Revision(), UnitID: "main"})
+	_, err := activate(t.Context(), host, unitRoot(frame.UnitRef{InstallationID: "resources", Release: plugin.Revision(), UnitID: "main"}))
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "incomplete resource")
 }
 
@@ -664,7 +664,7 @@ func TestSetupPublishesItsReturnedExports(t *testing.T) {
 	})
 	firstSource := source("setup-result", plugin, "main", "first", contract.Ref())
 	returnedSource := source("setup-result", plugin, "main", "returned", contract.Ref())
-	binding, err := host.Activate(ctx, firstSource, returnedSource)
+	binding, err := activate(ctx, host, exportRoots(firstSource, returnedSource))
 	testcheck.ErrorIs(t, err, nil, "one Setup could not collect its whole result")
 	if activations.Load() != 1 {
 		t.Fatalf("original activation ran %d times", activations.Load())
@@ -710,10 +710,10 @@ func TestSetupRejectsDuplicatesAcrossItsWholeResult(t *testing.T) {
 			return []frame.ExportValue{output.Value("first"), output.Value("second")}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("duplicate-result", plugin, "main", "value", contract.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("duplicate-result", plugin, "main", "value", contract.Ref())))
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "duplicate was not refused at whole-result admission")
 	testcheck.NoError(t, host.WaitRetired(ctx, "duplicate-result"))
-	snapshot, err := host.Snapshot(ctx, contract.Ref())
+	snapshot, err := host.Snapshot(ctx, "", contract.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := snapshot.Candidates(contract.Ref())
 	if err != nil || len(candidates) != 0 || activated.Load() != 0 || cleaned.Load() != 1 {
@@ -756,7 +756,7 @@ func TestInterruptedSetupSealsItsWholeResult(t *testing.T) {
 				},
 			}
 			plugin := installNative(t, host, "interrupted-result", unit)
-			_, err = host.Activate(ctx, source("interrupted-result", plugin, "main", "value", contract.Ref()))
+			_, err = activate(ctx, host, exportRoots(source("interrupted-result", plugin, "main", "value", contract.Ref())))
 			testcheck.ErrorIs(t, err, cause, "original interruption did not conclude preparation")
 			testcheck.NoError(t, host.WaitRetired(ctx, "interrupted-result"))
 			if activated.Load() != 0 || cleaned.Load() != 1 {

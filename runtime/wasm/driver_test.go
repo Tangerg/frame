@@ -102,7 +102,7 @@ type application struct {
 }
 
 func (a application) acquire() (framehost.Use, error) {
-	plan, err := a.host.Plan(a.ctx, a.export)
+	plan, err := a.host.Plan(a.ctx, framehost.PlanRequest{Roots: []frame.ExportRef{a.export}})
 	if err != nil {
 		return framehost.Use{}, err
 	}

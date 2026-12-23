@@ -27,7 +27,7 @@ func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "refused", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	root := frame.ExportRef{InstallationID: "refused", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	_, err = e.host.ActivateIn(e.ctx, credentials.Realm, root)
+	_, err = activate(e.ctx, e.host, framehost.PlanRequest{Realm: credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized preparation was not refused")
 	testcheck.ErrorIs(t, e.host.Admission().RecoveryError(), nil, "refused preparation fenced healthy admission")
 	poll, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
@@ -102,7 +102,7 @@ func TestPrepareRefusesForeignHostBeforeSource(t *testing.T) {
 	testcheck.NoError(t, h.RegisterDriver(b))
 	_, err = h.Install(e.ctx, framehost.InstallationConfig{ID: "foreign", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = h.ActivateUnit(e.ctx, cred.Realm, frame.UnitRef{InstallationID: "foreign", Release: e.plugin.Revision(), UnitID: "view"})
+	_, err = activate(e.ctx, h, framehost.PlanRequest{Realm: cred.Realm, UnitRoots: []frame.UnitRef{{InstallationID: "foreign", Release: e.plugin.Revision(), UnitID: "view"}}})
 	if !errors.Is(err, framehost.ErrFenced) || source.called {
 		t.Fatalf("foreign setup reached source=%v: %v", source.called, err)
 	}
@@ -125,7 +125,7 @@ func TestPlannedUseIsRefusedBeforeItStartsAProvider(t *testing.T) {
 		{"foreign-root", "another-realm", browser.ExitScope{}, frame.ErrInvalid},
 		{"foreign-plan", "another-realm", executionExit(owner), frame.ErrInvalid},
 	} {
-		plan, err := e.host.PlanWith(e.ctx, test.realm, nil, root)
+		plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: test.realm, Roots: []frame.ExportRef{root}})
 		testcheck.NoError(t, err)
 		_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, test.name, plan, test.owner)
 		testcheck.ErrorIs(t, err, test.want, test.name)
@@ -183,7 +183,7 @@ func TestBrowserOwnsCleanupBeforeRecordingCreation(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "component", Plugin: e.plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = e.host.ActivateUnit(e.ctx, cred.Realm, frame.UnitRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"})
+	_, err = activate(e.ctx, e.host, framehost.PlanRequest{Realm: cred.Realm, UnitRoots: []frame.UnitRef{{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view"}}})
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "full lifetime")
 	records, err := e.store.Attempts(e.ctx)
 	if err != nil || len(records) != 0 {
@@ -224,7 +224,7 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 			_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "native", Plugin: native, Enabled: true})
 			testcheck.NoError(t, err)
 			nativeSource := frame.ExportRef{InstallationID: "native", Release: native.Revision(), UnitID: "view", Export: "shared", Contract: point.Ref()}
-			plan, err := e.host.Plan(e.ctx, nativeSource)
+			plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Roots: []frame.ExportRef{nativeSource}})
 			testcheck.NoError(t, err)
 			scope, err := e.host.Admission().OpenScope(e.ctx, "native-contract-use")
 			testcheck.NoError(t, err)
@@ -272,7 +272,7 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 		}))
 	}
 	publish("before")
-	original, err := e.host.SnapshotIn(e.ctx, e.credentials.Realm, point.Ref())
+	original, err := e.host.Snapshot(e.ctx, e.credentials.Realm, point.Ref())
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(point))
 	assertMetadata := func(snapshot framehost.Snapshot, labels map[string]string) {
@@ -290,7 +290,7 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 	}
 	assertMetadata(original, map[string]string{"shared": "browser", "before": "before"})
 	publish("after")
-	current, err := e.host.SnapshotIn(e.ctx, e.credentials.Realm, point.Ref())
+	current, err := e.host.Snapshot(e.ctx, e.credentials.Realm, point.Ref())
 	testcheck.NoError(t, err)
 	assertMetadata(current, map[string]string{"shared": "browser", "before": "before", "after": "after"})
 	assertMetadata(original, map[string]string{"shared": "browser", "before": "before"})
@@ -327,7 +327,7 @@ func TestRouteNamesTheUseThatCarriesAnEventBetweenItsMembers(t *testing.T) {
 	testcheck.NoError(t, err)
 	local := e.start("emitter")
 	ping, preview := local.Unit.Source.Export("ping", event.Ref()), local.Unit.Source.Export("preview", e.first.Ref())
-	plan, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, ping)
+	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{ping}})
 	testcheck.NoError(t, err)
 	acquired, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "events", plan, browser.ExitScope{})
 	testcheck.NoError(t, err)

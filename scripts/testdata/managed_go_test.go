@@ -211,7 +211,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 	noError(t, err)
 	scope, err := app.host.Admission().OpenScope(ctx, managedInstallation)
 	noError(t, err)
-	plan, err := app.host.Plan(ctx, app.source)
+	plan, err := app.host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{app.source}})
 	noError(t, err)
 	err = app.host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 		if err := invokeManagedRead(ctx, use, app.source, "installed program"); err != nil {

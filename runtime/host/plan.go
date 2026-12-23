@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
+	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
@@ -27,6 +28,16 @@ func (p BindingPlan) Realm() RealmID {
 	return p.plan.header().realm
 }
 
+// declared returns a plan that still needs preparation. A captured plan already
+// names its executions.
+func (p BindingPlan) declared() (*declaredPlan, error) {
+	declared, ok := p.plan.(*declaredPlan)
+	if !ok {
+		return nil, frame.ErrInvalid
+	}
+	return declared, nil
+}
+
 // admissionPlan is closed over *declaredPlan and *capturedPlan. Each variant
 // owns the checks and the acquisition path its own evidence requires.
 type admissionPlan interface {
@@ -47,6 +58,15 @@ type declaredPlan struct {
 	planHeader
 	reads                   []bindingRead
 	installationGenerations map[frame.InstallationID]uint64
+}
+
+// rootUnit is the one unit that every root of the plan names.
+func (p *declaredPlan) rootUnit() (frame.UnitRef, error) {
+	roots := lo.Uniq(slices.Concat(lo.Map(p.binding.Roots, func(root frame.ExportRef, _ int) frame.UnitRef { return root.UnitRef }), p.binding.UnitRoots))
+	if len(roots) != 1 {
+		return frame.UnitRef{}, fmt.Errorf("%w: plan names %d root units instead of one", frame.ErrInvalid, len(roots))
+	}
+	return roots[0], nil
 }
 
 type capturedPlan struct {

@@ -34,6 +34,14 @@ func (testModules) Module(context.Context, framehost.UnitBinding) (browser.Artif
 	return browser.Artifact{Path: "/plugins/test.js", Digest: value.Hash([]byte("test-module"))}, nil
 }
 
+func activate(ctx context.Context, host framehost.Host, request framehost.PlanRequest) (framehost.BindingPlan, error) {
+	plan, err := host.Plan(ctx, request)
+	if err != nil {
+		return framehost.BindingPlan{}, err
+	}
+	return host.Activate(ctx, plan)
+}
+
 type bridgeEnvironment struct {
 	t           *testing.T
 	ctx         context.Context
@@ -123,7 +131,7 @@ func (e *bridgeEnvironment) beginInstalledActivation(id string) (browser.LocalPl
 	e.t.Helper()
 	root := frame.ExportRef{InstallationID: frame.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	wait, done := e.startActivation(func() error {
-		_, err := e.host.ActivateIn(e.ctx, e.credentials.Realm, root)
+		_, err := activate(e.ctx, e.host, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 		return err
 	})
 	plan, err := e.waitForPlan(wait, root.InstallationID)
@@ -311,7 +319,7 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	providerPlan := e.start("provider")
 	_, parent := e.acquire(parentPlan, "parent-use")
 	root := frame.ExportRef{InstallationID: "provider", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
+	binding, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
 	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child", binding, parent.Scope())
 	testcheck.NoError(t, err)
@@ -337,7 +345,7 @@ func TestParentUseProofClosesUnknownDescendantWithoutClosingExecution(t *testing
 	providerPlan := e.start("provider")
 	_, parent := e.acquire(parentPlan, "parent-use")
 	root := frame.ExportRef{InstallationID: "provider", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
+	binding, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
 	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child", binding, parent.Scope())
 	testcheck.NoError(t, err)

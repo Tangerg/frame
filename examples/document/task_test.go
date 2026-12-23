@@ -522,7 +522,9 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	testcheck.NoError(t, err)
 	consumer, err := app.Host().Install(ctx, framehost.InstallationConfig{ID: "dependent", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = app.Host().ActivateUnit(ctx, "", consumer.Unit("consumer"))
+	dependent, err := app.Host().Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{consumer.Unit("consumer")}})
+	testcheck.NoError(t, err)
+	_, err = app.Host().Activate(ctx, dependent)
 	testcheck.NoError(t, err)
 	_, _, err = app.Queue(ctx, "retained", "hello.md")
 	testcheck.NoError(t, err)
@@ -552,7 +554,9 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	}
 	grant, err := app.Host().Admission().OpenScope(ctx, "external-use")
 	testcheck.NoError(t, err)
-	use, err := app.Host().AcquireUnit(ctx, "external-realm", installation.Unit("converter"), framehost.UseConfig{
+	external, err := app.Host().Plan(ctx, framehost.PlanRequest{Realm: "external-realm", UnitRoots: []frame.UnitRef{installation.Unit("converter")}})
+	testcheck.NoError(t, err)
+	use, err := app.Host().Acquire(ctx, external, framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
 	testcheck.NoError(t, err)
@@ -601,7 +605,9 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 	}
 	grant, err := app.Host().Admission().OpenScope(ctx, "protected-use")
 	testcheck.NoError(t, err)
-	use, err := app.Host().AcquireUnit(ctx, "original-realm", installation.Unit("converter"), framehost.UseConfig{
+	plan, err := app.Host().Plan(ctx, framehost.PlanRequest{Realm: "original-realm", UnitRoots: []frame.UnitRef{installation.Unit("converter")}})
+	testcheck.NoError(t, err)
+	use, err := app.Host().Acquire(ctx, plan, framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: grant, ExecutionID: "original-execution",
 	})
 	testcheck.NoError(t, err)

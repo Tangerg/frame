@@ -52,6 +52,38 @@ func source(id string, plugin *frame.Plugin, unit, name string, contract frame.C
 	return frame.ExportRef{InstallationID: frame.InstallationID(id), Release: plugin.Revision(), UnitID: frame.UnitID(unit), Export: name, Contract: contract}
 }
 
+func exportRoots(roots ...frame.ExportRef) framehost.PlanRequest {
+	return framehost.PlanRequest{Roots: roots}
+}
+
+func unitRoot(root frame.UnitRef) framehost.PlanRequest {
+	return framehost.PlanRequest{UnitRoots: []frame.UnitRef{root}}
+}
+
+func activate(ctx context.Context, host framehost.Host, request framehost.PlanRequest) (framehost.BindingPlan, error) {
+	plan, err := host.Plan(ctx, request)
+	if err != nil {
+		return framehost.BindingPlan{}, err
+	}
+	return host.Activate(ctx, plan)
+}
+
+func acquire(ctx context.Context, host framehost.Host, request framehost.PlanRequest, config framehost.UseConfig) (framehost.Use, error) {
+	plan, err := host.Plan(ctx, request)
+	if err != nil {
+		return framehost.Use{}, err
+	}
+	return host.Acquire(ctx, plan, config)
+}
+
+func start(ctx context.Context, host framehost.Host, grant framehost.ScopeGrant, root frame.UnitRef) (framehost.RunningUnit, error) {
+	plan, err := host.Plan(ctx, unitRoot(root))
+	if err != nil {
+		return framehost.RunningUnit{}, err
+	}
+	return host.Start(ctx, grant, plan)
+}
+
 func installCleanupProbe(t *testing.T, host framehost.Host, installation, resource string) (frame.UnitRef, *atomic.Int64) {
 	t.Helper()
 	count := new(atomic.Int64)
@@ -114,12 +146,12 @@ func TestExactSlotsAndFrozenOptionalAbsence(t *testing.T) {
 		return []frame.ExportValue{frame.Export("text", service).Value(leftValue + rightValue)}, nil
 	}})
 	root := source("consumer", consumer, "main", "text", service.Ref())
-	binding, err := host.Activate(ctx, root)
+	binding, err := activate(ctx, host, exportRoots(root))
 	testcheck.NoError(t, err)
 	installNative(t, host, "late", frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 		return []frame.ExportValue{frame.Export("optional", optional).Value("late")}, nil
 	}})
-	again, err := host.Plan(ctx, root)
+	again, err := host.Plan(ctx, exportRoots(root))
 	testcheck.NoError(t, err)
 	snapshot, err := binding.Snapshot()
 	testcheck.NoError(t, err)
@@ -164,10 +196,10 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 		setup = s
 		return []frame.ExportValue{frame.Offer("one", point).Value(metadata, func() string { return "one" })}, nil
 	}})
-	_, err := host.Activate(ctx, source("format", plugin, "main", "one", point.Ref()))
+	_, err := activate(ctx, host, exportRoots(source("format", plugin, "main", "one", point.Ref())))
 	testcheck.NoError(t, err)
 	metadata["label"] = "mutated"
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
@@ -195,7 +227,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	}))
 	dynamic, err := host.Publish(ctx, request)
 	testcheck.NoError(t, err)
-	next, _ := host.Snapshot(ctx, point.Ref())
+	next, _ := host.Snapshot(ctx, "", point.Ref())
 	dynamicCandidates, _ := framehost.Candidates(next, point)
 	if len(dynamicCandidates) != 1 || dynamicCandidates[0].ID() != dynamic.ID || dynamicCandidates[0].Source().Export != "dynamic" {
 		t.Fatalf("publication did not become the only member: %+v, %+v", dynamic, dynamicCandidates)
@@ -227,7 +259,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	}})
 	activated := make(chan error, 1)
 	go func() {
-		_, err := host.Activate(ctx, source("late", plugin, "main", "value", contract.Ref()))
+		_, err := activate(ctx, host, exportRoots(source("late", plugin, "main", "value", contract.Ref())))
 		activated <- err
 	}()
 	<-started
@@ -235,7 +267,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	close(resume)
 	testcheck.Error(t, <-activated, "late ready published after disable")
 	testcheck.Await(t, ctx, released, "late actual resource leaked")
-	snapshot, _ := host.Snapshot(ctx, contract.Ref())
+	snapshot, _ := host.Snapshot(ctx, "", contract.Ref())
 	values, _ := snapshot.Candidates(contract.Ref())
 	testcheck.Equal(t, len(values), 0, "fenced source remained public")
 }
@@ -248,9 +280,9 @@ func TestParentCloseRacingChildAcquireLeavesNoReference(t *testing.T) {
 	plugin := installNative(t, host, "child", frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "value", Contract: point.Ref()}}}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 		return []frame.ExportValue{frame.Offer("value", point).Value("metadata", "value")}, nil
 	}})
-	_, err := host.Activate(ctx, source("child", plugin, "main", "value", point.Ref()))
+	_, err := activate(ctx, host, exportRoots(source("child", plugin, "main", "value", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, _ := host.Snapshot(ctx, point.Ref())
+	snapshot, _ := host.Snapshot(ctx, "", point.Ref())
 	candidates, _ := framehost.Candidates(snapshot, point)
 	selection, _ := framehost.Select(snapshot, point, "first@1", candidates[0])
 	plan, _ := framehost.Capture(snapshot, selection.Ref())
@@ -302,9 +334,9 @@ func TestPortablePointHasIndependentMetadataAndValueIdentity(t *testing.T) {
 		}
 		return []frame.ExportValue{{Name: "format", Contract: point.Ref(), Metadata: metadata, Value: func() string { return "ok" }}}, nil
 	}})
-	_, err = host.Activate(ctx, source("portable", plugin, "main", "format", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("portable", plugin, "main", "format", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, _ := host.Snapshot(ctx, point.Ref())
+	snapshot, _ := host.Snapshot(ctx, "", point.Ref())
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
 	testcheck.Equal(t, candidates[0].Metadata.Priority, 2, "portable metadata not decoded through original schema")
@@ -418,7 +450,10 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 		return []frame.ExportValue{{Name: "e", Contract: point.Ref(), Metadata: metadata, Value: "v"}}, nil
 	}})
 	finished := make(chan error, 1)
-	go func() { _, err := h.Activate(ctx, source("p", plugin, "u", "e", point.Ref())); finished <- err }()
+	go func() {
+		_, err := activate(ctx, h, exportRoots(source("p", plugin, "u", "e", point.Ref())))
+		finished <- err
+	}()
 	testcheck.Await(t, ctx, metadata.entered, "metadata.entered")
 	setup := <-prepared
 	err = setup.OnActivate(func(context.Context) error { t.Error("late activation ran"); return nil })
@@ -449,9 +484,9 @@ func TestActivationsAdvanceOneGenerationSequence(t *testing.T) {
 	testcheck.NoError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "owner", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("first"))
+	_, err = activate(t.Context(), host, unitRoot(installed.Unit("first")))
 	testcheck.NoError(t, err)
-	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("second"))
+	_, err = activate(t.Context(), host, unitRoot(installed.Unit("second")))
 	testcheck.NoError(t, err)
 	observations := host.Observations()
 	if len(observations) != 2 || observations[0].Generation == observations[1].Generation {
@@ -642,8 +677,8 @@ func TestOnlyConfirmedInstanceExitAllowsSuccessor(t *testing.T) {
 			})
 			root := frame.UnitRef{InstallationID: "successor", Release: plugin.Revision(), UnitID: "main"}
 			var earlyErr error
-			diagnostic.reenter = func() { _, earlyErr = host.ActivateUnit(ctx, "", root) }
-			_, err = host.ActivateUnit(ctx, "", root)
+			diagnostic.reenter = func() { _, earlyErr = activate(ctx, host, unitRoot(root)) }
+			_, err = activate(ctx, host, unitRoot(root))
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.RetireInstance(ctx, originalID))
 			exit := lifetime.BeginClose(frame.ErrClosed)
@@ -655,7 +690,7 @@ func TestOnlyConfirmedInstanceExitAllowsSuccessor(t *testing.T) {
 				if outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 					t.Fatalf("unconfirmed cleanup became exit proof: %+v, %v", outcome, err)
 				}
-				if _, err := host.ActivateUnit(ctx, "", root); !errors.Is(err, framehost.ErrInUse) || prepares.Load() != 1 {
+				if _, err := activate(ctx, host, unitRoot(root)); !errors.Is(err, framehost.ErrInUse) || prepares.Load() != 1 {
 					t.Fatalf("successor overlapped unconfirmed resources: prepares=%d error=%v", prepares.Load(), err)
 				}
 				testcheck.NoError(t, resource.ConfirmReleased(nil))
@@ -666,13 +701,13 @@ func TestOnlyConfirmedInstanceExitAllowsSuccessor(t *testing.T) {
 			if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
 				t.Fatalf("release lost its original error: %+v, %v", outcome, err)
 			}
-			_, successorErr := host.ActivateUnit(ctx, "", root)
+			_, successorErr := activate(ctx, host, unitRoot(root))
 			if successorErr != nil || prepares.Load() != 2 || successorID == "" || successorID == originalID {
 				t.Fatalf("confirmed exit still blocked its successor: prepares=%d successor=%q error=%v", prepares.Load(), successorID, successorErr)
 			}
 			testcheck.NoError(t, host.WaitInstanceRetired(ctx, originalID))
 			testcheck.Equal(t, diagnostic.formats.Load(), int32(1), "retirement formatted the original error again")
-			plan, err := host.ActivateUnit(ctx, "", root)
+			plan, err := activate(ctx, host, unitRoot(root))
 			testcheck.NoError(t, err)
 			current, err := plan.RootInstance()
 			testcheck.NoError(t, err)
@@ -725,7 +760,7 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 			return []frame.ExportValue{frame.Export("output", service).Value("value")}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("diagnostics", plugin, "main", "output", service.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("diagnostics", plugin, "main", "output", service.Ref())))
 	testcheck.NoError(t, err)
 	ready := host.Observations()
 	if len(ready) != 1 || ready[0].State != framehost.Ready || ready[0].Close != nil {
@@ -886,9 +921,9 @@ func TestInstallationRestorationPreservesScopeRevocation(t *testing.T) {
 					return nil, nil
 				},
 			})
-			plan, err := host.PlanUnit(ctx, "", frame.UnitRef{InstallationID: "original", Release: plugin.Revision(), UnitID: "main"}, nil)
+			plan, err := host.Plan(ctx, unitRoot(frame.UnitRef{InstallationID: "original", Release: plugin.Revision(), UnitID: "main"}))
 			testcheck.NoError(t, err)
-			_, err = host.ActivatePlan(ctx, "", plan)
+			_, err = host.Activate(ctx, plan)
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.Retire(ctx, "original"))
 			testcheck.NoError(t, host.WaitRetired(ctx, "original"))

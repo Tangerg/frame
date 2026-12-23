@@ -65,7 +65,11 @@ func Open(ctx context.Context, config Configuration, outputDirectory string) (_ 
 			roots = append(roots, frame.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: unit.ID, Export: export.Name, Contract: export.Contract})
 		}
 	}
-	if _, err := host.Activate(ctx, roots...); err != nil {
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: roots})
+	if err != nil {
+		return Workbench{}, err
+	}
+	if _, err := host.Activate(ctx, plan); err != nil {
 		return Workbench{}, err
 	}
 	scope, err := host.Admission().OpenScope(ctx, "authoring:documents")
@@ -92,7 +96,7 @@ type Prepared struct {
 // Prepare applies consumer policy to one snapshot of both Points. Acquisition
 // later validates that same complete read set; it does not select again.
 func (w Workbench) Prepare(ctx context.Context) (*Prepared, error) {
-	snapshot, err := w.host.Snapshot(ctx, w.contracts.Converters.Ref(), w.contracts.Validators.Ref())
+	snapshot, err := w.host.Snapshot(ctx, "", w.contracts.Converters.Ref(), w.contracts.Validators.Ref())
 	if err != nil {
 		return nil, err
 	}

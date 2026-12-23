@@ -58,11 +58,20 @@ before clearing the recovery barrier through `Admission.Recover`.
 
 ## Activation and Uses
 
-`prepared, err := h.Activate(ctx, roots...)` returns a plan for executions that
-finished preparation; pass it to `h.Acquire(ctx, prepared, config)`.
-`ActivateIn`, `ActivateUnit` and `ActivatePlan` return the same kind of plan.
-`prepared.Snapshot()` gives serializable routing data. A changed candidate set
-or replacement instance makes a plan stale even when a fresh plan has the same
+`h.Plan(ctx, request)` resolves declarations without starting code. A
+`PlanRequest` names the exports a Use can borrow and the units that need no
+export, the Realm in which a Realm-bound driver prepares them, and explicit
+choices for slots their units leave open. The other verbs consume the plan:
+
+- `Acquire`, `With` and `WithUse` prepare what the plan still needs and admit a
+  Use.
+- `Activate` only prepares. The plan it returns names the executions that
+  finished; pass that one to `Acquire` to use exactly those.
+- `Start` prepares a plan with one root unit, such as a background entry, and
+  returns the handle that stops it.
+
+`plan.Snapshot()` gives serializable routing data. A changed candidate set or
+replacement instance makes a plan stale even when a fresh plan has the same
 routing data.
 
 Each root unit in a plan names one execution. A portable snapshot may offer
@@ -94,8 +103,8 @@ Import resolution:
 - A refusal exposes `host.ImportFailure` through `errors.As`, holding the
   consumer, declaration and provider set from that resolution.
 
-A root Use takes its Realm from the plan, or from the Realm argument of
-`AcquireUnit` and `AcquireRecord`. Set `UseConfig.ExecutionID` only when
+A root Use takes its Realm from its plan. `AcquireRecord` names the Realm,
+because an accepted graph carries none. Set `UseConfig.ExecutionID` only when
 delegating to an execution that can outlive the Host; that delegation needs
 durable approval. Child admission takes the original Use and inherits its scope,
 Realm and execution. `WithUse` owns its callback and cleanup locally.

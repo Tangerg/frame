@@ -32,10 +32,10 @@ type catalogWatch struct {
 
 const watchResourceName = "contract watch"
 
-// Watch atomically registers observation and captures its initial view. A gap
-// closes the stream and Err reports ErrResyncRequired; no revision is dropped
-// silently.
-func (h *hostState) Watch(ctx context.Context, points ...frame.ContractRef) (Snapshot, Watch, error) {
+// Watch atomically registers observation and captures its initial view, which is
+// a Snapshot in realm. A gap closes the stream and Err reports
+// ErrResyncRequired; no revision is dropped silently.
+func (h *hostState) Watch(ctx context.Context, realm RealmID, points ...frame.ContractRef) (Snapshot, Watch, error) {
 	var snapshot Snapshot
 	var watch *catalogWatch
 	err := h.admission.Admit(ctx, func(context.Context) error {
@@ -48,7 +48,7 @@ func (h *hostState) Watch(ctx context.Context, points ...frame.ContractRef) (Sna
 			return fmt.Errorf("%w: active watches", frame.ErrCapacity)
 		}
 		var err error
-		snapshot, err = h.snapshotLocked("", points)
+		snapshot, err = h.snapshotLocked(realm, points)
 		if err != nil {
 			return err
 		}

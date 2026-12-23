@@ -97,11 +97,14 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 				testcheck.NoError(t, err)
 			}
 			root := frame.ExportRef{InstallationID: "root", Release: rootPlugin.Revision(), UnitID: "consumer", Export: "value", Contract: output.Ref()}
+			request := PlanRequest{Roots: []frame.ExportRef{root}}
+			if scenario.unitRoot {
+				request = PlanRequest{UnitRoots: []frame.UnitRef{root.UnitRef}}
+			}
 			activateRoot := func() (BindingPlan, error) {
-				if scenario.unitRoot {
-					return host.ActivateUnit(ctx, "", root.UnitRef)
-				}
-				return host.Activate(ctx, root)
+				plan, err := host.Plan(ctx, request)
+				testcheck.NoError(t, err)
+				return host.Activate(ctx, plan)
 			}
 			prepared, err := activateRoot()
 			testcheck.NoError(t, err)
@@ -196,9 +199,11 @@ func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.
 			testcheck.NoError(t, err)
 			grant, err := host.Admission().OpenScope(ctx, "publisher.start")
 			testcheck.NoError(t, err)
-			running, err := host.StartUnit(ctx, grant, frame.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
+			started, err := host.Plan(ctx, PlanRequest{UnitRoots: []frame.UnitRef{{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"}}})
 			testcheck.NoError(t, err)
-			snapshot, err := host.Snapshot(ctx, point.Ref())
+			running, err := host.Start(ctx, grant, started)
+			testcheck.NoError(t, err)
+			snapshot, err := host.Snapshot(ctx, "", point.Ref())
 			testcheck.NoError(t, err)
 			candidates, err := Candidates(snapshot, point)
 			testcheck.NoError(t, err)
@@ -281,7 +286,7 @@ func TestSetupPublicationAndReadinessCommitTogether(t *testing.T) {
 	record, err := host.Install(t.Context(), InstallationConfig{ID: "publisher", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	source := frame.ExportRef{InstallationID: record.ID, Release: record.Release, UnitID: "main", Export: "value", Contract: contract.Ref()}
-	plan, err := host.Plan(t.Context(), source)
+	plan, err := host.Plan(t.Context(), PlanRequest{Roots: []frame.ExportRef{source}})
 	testcheck.NoError(t, err)
 	declared := plan.plan.(*declaredPlan)
 	host.mu.Lock()
@@ -366,7 +371,9 @@ func TestActivationReadsOriginalProviderCancellation(t *testing.T) {
 			testcheck.NoError(t, err)
 			record, err := host.Install(t.Context(), InstallationConfig{ID: "graph", Plugin: plugin, Enabled: true})
 			testcheck.NoError(t, err)
-			if _, err := host.ActivateUnit(t.Context(), "", record.Unit("consumer")); !errors.Is(err, ErrStaleBinding) || activated.Load() != 0 {
+			plan, err := host.Plan(t.Context(), PlanRequest{UnitRoots: []frame.UnitRef{record.Unit("consumer")}})
+			testcheck.NoError(t, err)
+			if _, err := host.Activate(t.Context(), plan); !errors.Is(err, ErrStaleBinding) || activated.Load() != 0 {
 				t.Fatalf("original provider cancellation did not fence activation: activations=%d error=%v", activated.Load(), err)
 			}
 		})
@@ -395,7 +402,7 @@ func closedUse(t *testing.T) (Use, weak.Pointer[hostState], weak.Pointer[retaine
 	_, err = host.Install(ctx, InstallationConfig{ID: "retention", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	source := frame.ExportRef{InstallationID: "retention", Release: plugin.Revision(), UnitID: "value", Export: "value", Contract: service.Ref()}
-	binding, err := host.Activate(ctx, source)
+	binding, err := host.Plan(ctx, PlanRequest{Roots: []frame.ExportRef{source}})
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(ctx)
 	scope, err := host.Admission().OpenScope(ctx, "retention")
@@ -454,7 +461,9 @@ func retiredRunningUnit(t *testing.T, stop bool) (RunningUnit, weak.Pointer[host
 	testcheck.NoError(t, err)
 	grant, err := host.Admission().OpenScope(t.Context(), "running-retention")
 	testcheck.NoError(t, err)
-	running, err := host.StartUnit(t.Context(), grant, installed.Unit("worker"))
+	plan, err := host.Plan(t.Context(), PlanRequest{UnitRoots: []frame.UnitRef{installed.Unit("worker")}})
+	testcheck.NoError(t, err)
+	running, err := host.Start(t.Context(), grant, plan)
 	testcheck.NoError(t, err)
 	if stop {
 		testcheck.NoError(t, running.Stop(t.Context()))

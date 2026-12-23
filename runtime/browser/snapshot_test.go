@@ -24,7 +24,7 @@ func (e *bridgeEnvironment) snapshot(points ...frame.ContractRef) browser.Snapsh
 
 func (e *bridgeEnvironment) published(point frame.ContractRef, export string) bool {
 	e.t.Helper()
-	snapshot, err := e.host.SnapshotIn(e.ctx, e.credentials.Realm, point)
+	snapshot, err := e.host.Snapshot(e.ctx, e.credentials.Realm, point)
 	testcheck.NoError(e.t, err)
 	members, err := snapshot.Candidates(point)
 	testcheck.NoError(e.t, err)
@@ -150,7 +150,7 @@ func TestSnapshotsReadTheOriginalEncodedPublication(t *testing.T) {
 	e.credentials, err = e.bridge.OpenRealm(e.ctx, "open", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	root := frame.ExportRef{InstallationID: "metadata", Release: plugin.Revision(), UnitID: "metadata", Export: "metadata", Contract: point.Ref()}
-	_, err = e.host.ActivateIn(e.ctx, e.credentials.Realm, root)
+	_, err = activate(e.ctx, e.host, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
 	for range 2 {
 		snapshot := e.snapshot(point.Ref())

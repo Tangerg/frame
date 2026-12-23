@@ -161,7 +161,7 @@ Node 作者实现 portable 服务时，同一份领域描述生成客户端签�
 Go · 使用获准的转换器，拟议 API
 
 ```go
-snapshot, err := host.Snapshot(ctx, documents.Converters)
+snapshot, err := host.Snapshot(ctx, realm, documents.Converters)
 if err != nil { return err }
 pick, err := documents.Converters.SelectOne(snapshot, policy.Markdown)
 if err != nil { return err }
@@ -177,7 +177,7 @@ return host.With(ctx, grant, plan, func(a *frame.Access) error {
 
 多个 Point 可从同一快照选择，Capture 一次接收所有选择。每组成员同时携带 Source、Metadata 和 Value，业务代码在同一受保护的回调内消费。原生语言可能留存引用，作者必须遵守借用期；跨进程句柄可由驱动验证期限与撤销。
 
-**无导出的入口如何运行**　对上一页的索引器，宿主显式调用 host.StartUnit(ctx, grant, installed.Unit("document-indexer"))，拿到实例运行句柄。StartUnit 复用相同的绑定与准入路径。停止句柄针对该实例；禁用安装则封闭这次安装的新使用，并按约定退休受影响的实例。
+**无导出的入口如何运行**　对上一页的索引器，宿主先用 host.Plan 解析 installed.Unit("document-indexer")，再显式调用 host.Start(ctx, grant, plan)，拿到实例运行句柄。Start 复用相同的绑定与准入路径。停止句柄针对该实例；禁用安装则封闭这次安装的新使用，并按约定退休受影响的实例。
 
 ## 本地进程协议怎样保持通用
 
@@ -188,7 +188,7 @@ v1 提供一条有界的双向 stdio 通道。Go 和 Node SDK 默认实现协议
 | 预检 | Host 核验 owner、scope、安装与绑定。需要耐久恢复时，先登记本次 attempt。 | 可预判的非法参数或无效授权，启动次数为零。 |
 | 握手 | 协商协议版本和帧上限，核对已声明的导出及其契约。服务调用按 export、contract、member 定位。 | 拒绝缺失或伪造的导出，退休原尝试。 |
 | 准备 | 把已冻结的 Unit 级 import slots 映射为有期限的句柄，包括明确的 optional 缺席。 | 驱动不能另选提供者；资源登记后才向插件返回。 |
-| 激活 | 最终准入通过，才发布准备好的值并开始后台工作。显式 StartUnit 同样适用。 | 慢启动期间若撤销权限，拒发 Use，回收原实例。 |
+| 激活 | 最终准入通过，才发布准备好的值并开始后台工作。显式 Start 同样适用。 | 慢启动期间若撤销权限，拒发 Use，回收原实例。 |
 | 调用 | 允许获准的反向调用、取消与有界流。执行 handler 时不占用接收锁。 | 区分未发送、远端已拒绝、结果未知；丢失响应不自动重放写入。 |
 | 退休 | 停止新工作，跟踪已受理工作，由原执行方提交退出证明。 | 只续办原 attempt 和同一 ACK。退出未确认时继续保护其依赖。 |
 

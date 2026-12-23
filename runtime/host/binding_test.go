@@ -144,9 +144,9 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	}
 	first := makePoint("first")
 	second := makePoint("second")
-	_, err = host.Activate(ctx, source(first, "point", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source(first, "point", point.Ref())))
 	must(err)
-	plan, err := host.Plan(ctx, source(second, "point", point.Ref()))
+	plan, err := host.Plan(ctx, exportRoots(source(second, "point", point.Ref())))
 	must(err)
 	original, err := plan.Snapshot()
 	must(err)
@@ -165,7 +165,7 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	restored, err := use.Binding().Canonical()
 	must(err)
 	testcheck.Equal(t, restored, encoded, "preparing the saved graph changed its routing evidence")
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	must(err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	must(err)
@@ -229,7 +229,7 @@ func TestBindingIdentitySurvivesPublicJSONRoundTrip(t *testing.T) {
 			return []frame.ExportValue{frame.Export("text", service).Value("value")}, nil
 		},
 	})
-	plan, err := host.Plan(t.Context(), source("provider", plugin, "main", "text", service.Ref()))
+	plan, err := host.Plan(t.Context(), exportRoots(source("provider", plugin, "main", "text", service.Ref())))
 	testcheck.NoError(t, err)
 	original, err := plan.Snapshot()
 	testcheck.NoError(t, err)
@@ -262,10 +262,10 @@ func TestCaptureRequiresOneExecutionForEachRootUnit(t *testing.T) {
 	}})
 	root := source("provider", plugin, "main", "value", contract.Ref())
 	for _, realm := range []framehost.RealmID{"first", "second"} {
-		_, err := host.ActivateIn(ctx, realm, root)
+		_, err := activate(ctx, host, framehost.PlanRequest{Realm: realm, Roots: []frame.ExportRef{root}})
 		testcheck.NoError(t, err)
 	}
-	snapshot, err := host.Snapshot(ctx, contract.Ref())
+	snapshot, err := host.Snapshot(ctx, "", contract.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := snapshot.Candidates(contract.Ref())
 	testcheck.NoError(t, err)
@@ -378,9 +378,9 @@ func TestCapturedBindingReconstructionUsesOriginalInstanceRealms(t *testing.T) {
 				})
 				root = source(id, consumer, "main", "value", contract.Ref())
 			}
-			_, err = host.ActivateIn(ctx, "original-realm", root)
+			_, err = activate(ctx, host, framehost.PlanRequest{Realm: "original-realm", Roots: []frame.ExportRef{root}})
 			testcheck.NoError(t, err)
-			snapshot, err := host.SnapshotIn(ctx, realm, contract.Ref())
+			snapshot, err := host.Snapshot(ctx, realm, contract.Ref())
 			testcheck.NoError(t, err)
 			candidates, err := snapshot.Candidates(contract.Ref())
 			testcheck.NoError(t, err)
@@ -472,9 +472,9 @@ func newSelectionHandles(t *testing.T) selectionHandles {
 			return []frame.ExportValue{frame.Offer("first", point).Value("first", "first"), frame.Offer("second", point).Value("second", "second")}, nil
 		},
 	})
-	_, err = host.ActivateUnit(ctx, "", frame.UnitRef{InstallationID: "providers", Release: plugin.Revision(), UnitID: "main"})
+	_, err = activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "providers", Release: plugin.Revision(), UnitID: "main"}))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 2 {
@@ -594,7 +594,7 @@ func TestOnePlanKeepsItsSelectionAcrossIndependentUses(t *testing.T) {
 func TestReplacingSnapshotCannotRewriteExistingSelection(t *testing.T) {
 	fixture := newSelectionHandles(t)
 	original := fixture.snapshot
-	fresh, err := fixture.host.Snapshot(t.Context(), fixture.point.Ref())
+	fresh, err := fixture.host.Snapshot(t.Context(), "", fixture.point.Ref())
 	testcheck.NoError(t, err)
 	fixture.snapshot = fresh
 	_, err = framehost.Capture(fixture.snapshot, fixture.selections[0].Ref())
@@ -623,6 +623,6 @@ func TestUnissuedSelectionHandlesCannotAdmitWork(t *testing.T) {
 	owner, scope := ownerAndScope(t, fixture.host)
 	_, err = fixture.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan admitted a use")
-	_, err = fixture.host.ActivatePlan(ctx, "", plan)
+	_, err = fixture.host.Activate(ctx, plan)
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unissued plan admitted activation")
 }

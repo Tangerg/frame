@@ -36,10 +36,12 @@ func TestCapturedRealmReconstruction(t *testing.T) {
 	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
 	noError(t, err)
-	_, err = host.ActivateIn(t.Context(), "original-realm", installed.Unit("main").Export("value", contract.Ref()))
+	plan, err := host.Plan(t.Context(), framehost.PlanRequest{Realm: "original-realm", Roots: []frame.ExportRef{installed.Unit("main").Export("value", contract.Ref())}})
+	noError(t, err)
+	_, err = host.Activate(t.Context(), plan)
 	noError(t, err)
 	for _, realm := range []framehost.RealmID{"original-realm", "another-realm"} {
-		snapshot, err := host.SnapshotIn(t.Context(), realm, contract.Ref())
+		snapshot, err := host.Snapshot(t.Context(), realm, contract.Ref())
 		noError(t, err)
 		members, err := snapshot.Candidates(contract.Ref())
 		noError(t, err)
@@ -107,7 +109,7 @@ func TestPlugin(t *testing.T) {
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "outline", Plugin: plugin, Enabled: true})
 	noError(t, err)
 	root := frame.ExportRef{InstallationID: installed.ID, Release: installed.Release, UnitID: "outline", Export: "title", Contract: service.Ref()}
-	plan, err := host.Plan(t.Context(), root)
+	plan, err := host.Plan(t.Context(), framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	noError(t, err)
 	grant, err := host.Admission().OpenScope(t.Context(), "document")
 	noError(t, err)
@@ -167,7 +169,9 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 		t.Fatal("previous read did not retain the old configuration")
 	}
 	noError(t, host.Restore(t.Context(), []*frame.Plugin{plugin}))
-	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("main"))
+	plan, err := host.Plan(t.Context(), framehost.PlanRequest{UnitRoots: []frame.UnitRef{installed.Unit("main")}})
+	noError(t, err)
+	_, err = host.Activate(t.Context(), plan)
 	noError(t, err)
 	if got := <-prepared; got != "committed update" {
 		t.Fatalf("restoration executed superseded configuration: %q", got)

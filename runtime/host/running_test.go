@@ -34,13 +34,13 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 					Setup:       func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil },
 				})
 				root := frame.UnitRef{InstallationID: "borrowed", Release: plugin.Revision(), UnitID: "main"}
-				_, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: grant})
+				_, err := acquire(ctx, host, unitRoot(root), framehost.UseConfig{Owner: owner, Scope: grant})
 				testcheck.NoError(t, err)
 			}
 			root, cleanups := installCleanupProbe(t, host, "worker", "worker")
-			first, err := host.StartUnit(ctx, grant, root)
+			first, err := start(ctx, host, grant, root)
 			testcheck.ErrorIs(t, err, nil, "start claim required an unrelated Use reservation")
-			second, err := host.StartUnit(ctx, grant, root)
+			second, err := start(ctx, host, grant, root)
 			testcheck.NoError(t, err)
 			testcheck.Equal(t, first.ID(), second.ID(), "independent claims did not share the original instance")
 			if err := first.Stop(ctx); err != nil || cleanups.Load() != 0 {
@@ -50,6 +50,54 @@ func TestStartDoesNotReserveUseResources(t *testing.T) {
 				t.Fatalf("final claim did not retire the original instance once: cleanups=%d error=%v", cleanups.Load(), err)
 			}
 		})
+	}
+}
+
+func TestStartNeedsAnUnpreparedPlanWithOneRootUnit(t *testing.T) {
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	_, grant := ownerAndScope(t, host)
+	first, _ := installCleanupProbe(t, host, "first", "first")
+	second, _ := installCleanupProbe(t, host, "second", "second")
+	for _, test := range []struct {
+		name  string
+		roots []frame.UnitRef
+	}{{"no root", nil}, {"two roots", []frame.UnitRef{first, second}}} {
+		plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: test.roots})
+		testcheck.NoError(t, err)
+		_, err = host.Start(ctx, grant, plan)
+		testcheck.ErrorIs(t, err, frame.ErrInvalid, test.name)
+	}
+	testcheck.Equal(t, len(host.Observations()), 0, "a refused start prepared a unit")
+	prepared, err := activate(ctx, host, unitRoot(first))
+	testcheck.NoError(t, err)
+	_, err = host.Start(ctx, grant, prepared)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "start of a prepared plan")
+	_, err = host.Activate(ctx, prepared)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "activation of a prepared plan")
+}
+
+func TestStartRunsARealmBoundUnitInTheRealmOfItsPlan(t *testing.T) {
+	ctx := testContext(t)
+	contract, err := frame.NewContract[string]("start.realm", "1")
+	testcheck.NoError(t, err)
+	driver := realmValueDriver{contract: contract, bound: true}
+	host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
+	testcheck.NoError(t, host.Register(contract))
+	plugin := installNative(t, host, "worker", frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
+	root := source("worker", plugin, "main", "value", contract.Ref())
+	_, grant := ownerAndScope(t, host)
+	for _, realm := range []framehost.RealmID{"left", "right"} {
+		plan, err := host.Plan(ctx, framehost.PlanRequest{Realm: realm, Roots: []frame.ExportRef{root}, UnitRoots: []frame.UnitRef{root.UnitRef}})
+		testcheck.NoError(t, err)
+		running, err := host.Start(ctx, grant, plan)
+		testcheck.NoError(t, err)
+		snapshot, err := host.Snapshot(ctx, realm, contract.Ref())
+		testcheck.NoError(t, err)
+		members, err := snapshot.Candidates(contract.Ref())
+		if err != nil || len(members) != 1 || members[0].InstanceID() != running.ID() {
+			t.Fatalf("%s: started %s, but its Realm publishes %+v (%v)", realm, running.ID(), members, err)
+		}
 	}
 }
 
@@ -72,7 +120,7 @@ func TestStartRefusesGrantFencedDuringPreparation(t *testing.T) {
 		},
 	})
 	root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-	if running, err := host.StartUnit(ctx, grant, root); running.Valid() || err == nil {
+	if running, err := start(ctx, host, grant, root); running.Valid() || err == nil {
 		t.Fatalf("preparation replaced the original fenced grant: running=%v error=%v", running, err)
 	}
 	testcheck.NoError(t, host.WaitRetired(ctx, "worker"))
@@ -99,7 +147,7 @@ func TestRunningStopJoinsOriginalRetirementAfterCanceledWait(t *testing.T) {
 	})
 	grant, err := host.Admission().OpenScope(t.Context(), "worker-scope")
 	testcheck.NoError(t, err)
-	running, err := host.StartUnit(t.Context(), grant, frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
+	running, err := start(t.Context(), host, grant, frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
 	testcheck.NoError(t, err)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -172,9 +220,9 @@ func TestEveryStartClaimJoinsAuthoritativeRetirement(t *testing.T) {
 				grant, err := host.Admission().OpenScope(t.Context(), "original-owner")
 				testcheck.NoError(t, err)
 				root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-				first, err := host.StartUnit(t.Context(), grant, root)
+				first, err := start(t.Context(), host, grant, root)
 				testcheck.NoError(t, err)
-				second, err := host.StartUnit(t.Context(), grant, root)
+				second, err := start(t.Context(), host, grant, root)
 				testcheck.NoError(t, err)
 				host.Admission().RequireRecovery(errors.New("original recovery barrier"))
 				var requests sync.WaitGroup
@@ -218,7 +266,7 @@ func TestStartClaimsShareOriginalInstanceWorkCapacity(t *testing.T) {
 	grant, err := host.Admission().OpenScope(t.Context(), "original-capacity")
 	testcheck.NoError(t, err)
 	root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-	first, err := host.StartUnit(t.Context(), grant, root)
+	first, err := start(t.Context(), host, grant, root)
 	testcheck.NoError(t, err)
 	defer first.Stop(t.Context())
 	var holds []frame.Work
@@ -237,7 +285,7 @@ func TestStartClaimsShareOriginalInstanceWorkCapacity(t *testing.T) {
 		}
 		holds = append(holds, hold)
 	}
-	if extra, err := host.StartUnit(t.Context(), grant, root); extra.Valid() || !errors.Is(err, frame.ErrCapacity) {
+	if extra, err := start(t.Context(), host, grant, root); extra.Valid() || !errors.Is(err, frame.ErrCapacity) {
 		if extra.Valid() {
 			_ = extra.Stop(t.Context())
 		}
@@ -246,7 +294,7 @@ func TestStartClaimsShareOriginalInstanceWorkCapacity(t *testing.T) {
 	for _, hold := range holds {
 		hold.Finish()
 	}
-	second, err := host.StartUnit(t.Context(), grant, root)
+	second, err := start(t.Context(), host, grant, root)
 	testcheck.NoError(t, err)
 	if second.ID() != first.ID() || preparations.Load() != 1 {
 		t.Fatal("capacity refusal replaced the original preparation")
@@ -297,7 +345,7 @@ func TestPendingStartClaimsRetainTheirOriginalPreparation(t *testing.T) {
 				firstContext, cancelFirst := context.WithCancel(t.Context())
 				defer cancelFirst()
 				first := make(chan error, 1)
-				go func() { _, err := host.StartUnit(firstContext, grant, root); first <- err }()
+				go func() { _, err := start(firstContext, host, grant, root); first <- err }()
 				<-entered
 				secondContext, cancelSecond := context.WithCancel(t.Context())
 				defer cancelSecond()
@@ -307,7 +355,7 @@ func TestPendingStartClaimsRetainTheirOriginalPreparation(t *testing.T) {
 				}
 				second := make(chan startResult, 1)
 				go func() {
-					running, err := host.StartUnit(secondContext, grant, root)
+					running, err := start(secondContext, host, grant, root)
 					second <- startResult{running, err}
 				}()
 				synctest.Wait()
@@ -370,18 +418,18 @@ func TestCanceledStartRetainsOriginalUnconfirmedExit(t *testing.T) {
 		grant, err := host.Admission().OpenScope(t.Context(), "worker-owner")
 		testcheck.NoError(t, err)
 		root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-		if running, err := host.StartUnit(request, grant, root); running.Valid() || !errors.Is(err, context.Canceled) {
+		if running, err := start(request, host, grant, root); running.Valid() || !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled start handed off its claim: valid=%v, error=%v", running.Valid(), err)
 		}
 		synctest.Wait()
 		testcheck.Equal(t, cleanups.Load(), 1, "original preparation did not request exit")
 		testcheck.ErrorIs(t, host.Admission().ValidateScope(grant), nil, "canceled request fenced another owner's permission")
-		if running, err := host.StartUnit(t.Context(), grant, root); running.Valid() || !errors.Is(err, framehost.ErrInUse) {
+		if running, err := start(t.Context(), host, grant, root); running.Valid() || !errors.Is(err, framehost.ErrInUse) {
 			t.Fatalf("cancellation replaced an unconfirmed execution: valid=%v, error=%v", running.Valid(), err)
 		}
 		testcheck.NoError(t, original.ConfirmReleased(nil))
 		synctest.Wait()
-		next, err := host.StartUnit(t.Context(), grant, root)
+		next, err := start(t.Context(), host, grant, root)
 		testcheck.NoError(t, err)
 		if err := next.Stop(t.Context()); err != nil || cleanups.Load() != 2 || preparations.Load() != 2 {
 			t.Errorf("late proof replaced or repeated original cleanup: preparations=%d, cleanups=%d, error=%v", preparations.Load(), cleanups.Load(), err)
@@ -395,13 +443,13 @@ func TestOriginalStartClaimsCannotWithdrawSuccessor(t *testing.T) {
 	root, cleanups := installCleanupProbe(t, host, "worker", "worker")
 	grant, err := host.Admission().OpenScope(ctx, "worker-owner")
 	testcheck.NoError(t, err)
-	original, err := host.StartUnit(ctx, grant, root)
+	original, err := start(ctx, host, grant, root)
 	testcheck.NoError(t, err)
-	other, err := host.StartUnit(ctx, grant, root)
+	other, err := start(ctx, host, grant, root)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RetireInstance(ctx, original.ID()))
 	testcheck.NoError(t, host.WaitInstanceRetired(ctx, original.ID()))
-	successor, err := host.StartUnit(ctx, grant, root)
+	successor, err := start(ctx, host, grant, root)
 	testcheck.NoError(t, err)
 	if successor.ID() == original.ID() || other.ID() != original.ID() || cleanups.Load() != 1 {
 		t.Fatal("successor did not follow the original instance's confirmed exit")
@@ -409,7 +457,7 @@ func TestOriginalStartClaimsCannotWithdrawSuccessor(t *testing.T) {
 	for _, claim := range []framehost.RunningUnit{original, other} {
 		testcheck.NoError(t, claim.Stop(ctx))
 	}
-	current, err := host.StartUnit(ctx, grant, root)
+	current, err := start(ctx, host, grant, root)
 	testcheck.NoError(t, err)
 	if current.ID() != successor.ID() || cleanups.Load() != 1 {
 		t.Fatal("an original start claim withdrew its successor")
@@ -434,26 +482,26 @@ func TestScopedStartDoesNotAdoptInstallationScopedInstance(t *testing.T) {
 		},
 	})
 	root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-	_, err := host.ActivateUnit(ctx, "", root)
+	_, err := activate(ctx, host, unitRoot(root))
 	testcheck.NoError(t, err)
 	original := <-prepared
 	grant, err := host.Admission().OpenScope(ctx, "scoped-worker")
 	testcheck.NoError(t, err)
-	if running, err := host.StartUnit(ctx, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {
+	if running, err := start(ctx, host, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("installation-scoped runtime was adopted by another grant: %+v, %v", running, err)
 	}
 	host.Admission().FenceScope(grant.ID())
 	if cleanups.Load() != 0 || original == grant {
 		t.Fatal("refused start changed the original installation authority")
 	}
-	if _, err := host.ActivateUnit(ctx, "", root); err != nil || len(prepared) != 0 {
+	if _, err := activate(ctx, host, unitRoot(root)); err != nil || len(prepared) != 0 {
 		t.Fatalf("refused scoped start replaced the shared instance: %v", err)
 	}
 	testcheck.NoError(t, host.Retire(ctx, "worker"))
 	testcheck.NoError(t, host.WaitRetired(ctx, "worker"))
 	grant, err = host.Admission().OpenScope(ctx, "scoped-worker")
 	testcheck.NoError(t, err)
-	running, err := host.StartUnit(ctx, grant, root)
+	running, err := start(ctx, host, grant, root)
 	testcheck.NoError(t, err)
 	if actual := <-prepared; actual != grant {
 		t.Fatalf("new scoped instance used another authority: got=%s, want=%s", actual.ID(), grant.ID())
@@ -483,7 +531,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 		},
 	})
 	providerRef := source("provider", provider, "main", "text", service.Ref())
-	_, err = host.Activate(ctx, providerRef)
+	_, err = activate(ctx, host, exportRoots(providerRef))
 	testcheck.NoError(t, err)
 	var running []framehost.RunningUnit
 	var grants []framehost.ScopeGrant
@@ -508,7 +556,7 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 			},
 		})
 		root := frame.UnitRef{InstallationID: frame.InstallationID(id), Release: consumer.Revision(), UnitID: "main"}
-		handle, err := host.StartUnit(ctx, grant, root)
+		handle, err := start(ctx, host, grant, root)
 		testcheck.NoError(t, err)
 		running = append(running, handle)
 		grants = append(grants, grant)
@@ -519,12 +567,12 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 		testcheck.NoError(t, host.WaitInstanceRetired(ctx, running[i].ID()))
 		testcheck.NoError(t, running[i].Stop(ctx))
 		for j := i + 1; j < len(running); j++ {
-			additional, err := host.StartUnit(ctx, grants[j], roots[j])
+			additional, err := start(ctx, host, grants[j], roots[j])
 			testcheck.ErrorIs(t, err, nil, "revocation stopped another consumer")
 			testcheck.Equal(t, additional.ID(), running[j].ID(), "revocation replaced another consumer's instance")
 			testcheck.NoError(t, additional.Stop(ctx))
 		}
-		if _, err := host.Activate(ctx, providerRef); err != nil || providerPrepares.Load() != 1 || providerCleanups.Load() != 0 {
+		if _, err := activate(ctx, host, exportRoots(providerRef)); err != nil || providerPrepares.Load() != 1 || providerCleanups.Load() != 0 {
 			t.Fatalf("consumer revocation changed its shared provider: prepares=%d, cleanups=%d, error=%v", providerPrepares.Load(), providerCleanups.Load(), err)
 		}
 	}
@@ -547,13 +595,13 @@ func TestScopedStartRefusesInstallationScopedPreparationBeforeWaiting(t *testing
 	root := frame.UnitRef{InstallationID: "preparing", Release: plugin.Revision(), UnitID: "main"}
 	activated := make(chan error, 1)
 	go func() {
-		_, err := host.ActivateUnit(ctx, "", root)
+		_, err := activate(ctx, host, unitRoot(root))
 		activated <- err
 	}()
 	testcheck.Await(t, ctx, entered, "entered")
 	grant, err := host.Admission().OpenScope(ctx, "scoped-start")
 	testcheck.NoError(t, err)
-	if running, err := host.StartUnit(ctx, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {
+	if running, err := start(ctx, host, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("scoped start waited for another authority's plugin preparation: %+v, %v", running, err)
 	}
 	unblock()

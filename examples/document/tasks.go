@@ -165,7 +165,7 @@ func (a App) Reference(ctx context.Context, path string) (DocumentRef, error) {
 		return DocumentRef{}, framehost.ErrUnavailable
 	}
 	root := record.Unit(fileReaderUnitID).Export(fileReadExportName, a.contracts.Files.Ref())
-	plan, err := a.host.Plan(ctx, root)
+	plan, err := a.host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	if err != nil {
 		return DocumentRef{}, err
 	}

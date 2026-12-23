@@ -240,7 +240,11 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 	if err != nil {
 		return "", err
 	}
-	running, err := host.StartUnit(ctx, grant, root)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{root}})
+	if err != nil {
+		return "", err
+	}
+	running, err := host.Start(ctx, grant, plan)
 	if err != nil {
 		return "", err
 	}

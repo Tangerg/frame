@@ -84,7 +84,9 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 
 	scope, err := d.host.Admission().OpenScope(ctx, "diagnostic-consumer")
 	testcheck.NoError(t, err)
-	use, err := d.host.AcquireUnit(ctx, "", application.Unit(consumer.Declaration.ID), framehost.UseConfig{
+	plan, err := d.host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{application.Unit(consumer.Declaration.ID)}})
+	testcheck.NoError(t, err)
+	use, err := d.host.Acquire(ctx, plan, framehost.UseConfig{
 		Owner: frame.NewLifetime(ctx), Scope: scope,
 	})
 	testcheck.NoError(t, err)
@@ -144,7 +146,9 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 			return nil, nil
 		},
 	})
-	_, err := d.host.ActivateUnit(ctx, "", expected.Unit("worker"))
+	plan, err := d.host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{expected.Unit("worker")}})
+	testcheck.NoError(t, err)
+	_, err = d.host.Activate(ctx, plan)
 	testcheck.NoError(t, err)
 	work, err := setup.Lifetime().Hold()
 	testcheck.NoError(t, err)

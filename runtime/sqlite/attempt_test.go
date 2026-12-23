@@ -245,8 +245,10 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 		}
 		return rows
 	}})
+	plan, err := host.Plan(t.Context(), framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{installed.Unit("main")}})
+	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
-	use, err := host.AcquireUnit(t.Context(), "realm", installed.Unit("main"), framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "execution"})
+	use, err := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "execution"})
 	if !errors.Is(err, frame.ErrCapacity) || use.Valid() {
 		t.Fatalf("oversized approval was not refused: use=%v, err=%v", use.Valid(), err)
 	}
@@ -257,7 +259,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 	testcheck.ErrorIs(t, admission.RecoveryError(), nil, "definite refusal fenced healthy admission")
 	localOwner := frame.NewLifetime(context.Background())
 	defer localOwner.Close(context.Background())
-	local, err := host.AcquireUnit(t.Context(), "realm", installed.Unit("main"), framehost.UseConfig{Owner: localOwner, Scope: scope})
+	local, err := host.Acquire(t.Context(), plan, framehost.UseConfig{Owner: localOwner, Scope: scope})
 	testcheck.ErrorIs(t, err, nil, "definite refusal blocked subsequent local work")
 	if outcome, err := local.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("local close: %+v, %v", outcome, err)
@@ -343,9 +345,7 @@ func TestUseApprovalSettlementMatchesOriginalCommit(t *testing.T) {
 			testcheck.NoError(t, err)
 			const realm framehost.RealmID = "original-realm"
 			root := frame.ExportRef{InstallationID: "original-provider", Release: plugin.Revision(), UnitID: "main", Export: "value", Contract: contract.Ref()}
-			_, err = host.ActivateIn(t.Context(), realm, root)
-			testcheck.NoError(t, err)
-			plan, err := host.PlanWith(t.Context(), realm, nil, root)
+			plan, err := host.Plan(t.Context(), framehost.PlanRequest{Realm: realm, Roots: []frame.ExportRef{root}})
 			testcheck.NoError(t, err)
 			scope, err := admission.OpenScope(t.Context(), "original-scope")
 			testcheck.NoError(t, err)
@@ -541,7 +541,7 @@ func (f *childAcceptanceFixture) prepare(t *testing.T, request []byte) Submissio
 
 func (f *childAcceptanceFixture) plan(t *testing.T, root frame.ExportRef) framehost.BindingPlan {
 	t.Helper()
-	plan, err := f.host.Plan(t.Context(), root)
+	plan, err := f.host.Plan(t.Context(), framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
 	return plan
 }

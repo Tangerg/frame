@@ -287,7 +287,7 @@ func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding
 
 func (p *processTarget) query(ctx context.Context, host framehost.Host, unit frame.UnitRef) (*value.JSON, error) {
 	root := unit.Export(p.export, p.contract.Ref())
-	plan, err := host.Plan(ctx, root)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	if err != nil {
 		return nil, err
 	}

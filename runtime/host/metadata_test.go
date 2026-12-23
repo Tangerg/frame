@@ -32,9 +32,9 @@ func TestMetadataSnapshotDetachesOverlappingSliceViews(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("entry", point).Value(any(metadata), "value")}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("metadata", plugin, "main", "entry", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("metadata", plugin, "main", "entry", point.Ref())))
 	testcheck.ErrorIs(t, err, nil, "finite overlapping metadata was rejected")
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
@@ -76,7 +76,7 @@ func TestMetadataRefusesCyclesAndLiveValues(t *testing.T) {
 					return []frame.ExportValue{frame.Offer("entry", point).Value(test.value, "value")}, nil
 				},
 			})
-			_, err = host.Activate(testContext(t), source("metadata", plugin, "main", "entry", point.Ref()))
+			_, err = activate(testContext(t), host, exportRoots(source("metadata", plugin, "main", "entry", point.Ref())))
 			testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid metadata was admitted")
 		})
 	}
@@ -120,9 +120,9 @@ func TestMetadataReadReportsOriginalCodecFailure(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("member", point).Value(fallibleMetadata{encoded}, "callable")}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("metadata", plugin, "main", "member", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { metadataDecodeUnavailable.Store(false) })
 	metadataDecodeUnavailable.Store(true)
@@ -187,9 +187,9 @@ func TestMetadataEncodingCannotMutatePublication(t *testing.T) {
 			return []frame.ExportValue{frame.Offer("member", point).Value(mutatingMetadata{Items: []string{"before"}}, "value")}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("metadata", plugin, "main", "member", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	beforeRevision, err := snapshot.Revision(point.Ref())
 	testcheck.NoError(t, err)
@@ -206,7 +206,7 @@ func TestMetadataEncodingCannotMutatePublication(t *testing.T) {
 		t.Fatalf("wire metadata: %s", encoded)
 	}
 	beforeMetadata.Items[0] = "edited by reader"
-	fresh, err := host.Snapshot(ctx, point.Ref())
+	fresh, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	freshRevision, err := fresh.Revision(point.Ref())
 	testcheck.NoError(t, err)
@@ -271,7 +271,7 @@ func TestPreparedMetadataKeepsItsOriginalContractAndProjection(t *testing.T) {
 					return []frame.ExportValue{{Name: "member", Contract: point.Ref(), Metadata: metadata, Value: "callable"}}, nil
 				},
 			})
-			_, err = host.Activate(t.Context(), source("metadata", plugin, "main", "member", point.Ref()))
+			_, err = activate(t.Context(), host, exportRoots(source("metadata", plugin, "main", "member", point.Ref())))
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "prepared metadata changed its admitted contract or projection")
 		})
 	}
@@ -314,9 +314,9 @@ func TestPublishedWireMetadataHasNoFrozenGoTarget(t *testing.T) {
 		testcheck.NoError(t, host.Register(publishedDeclaration(t, declaration)))
 	}
 	plugin := installNative(t, host, "provider", frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "member", Contract: point.Ref()}}}})
-	_, err = host.Activate(t.Context(), source("provider", plugin, "main", "member", point.Ref()))
+	_, err = activate(t.Context(), host, exportRoots(source("provider", plugin, "main", "member", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(t.Context(), point.Ref())
+	snapshot, err := host.Snapshot(t.Context(), "", point.Ref())
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(service, point))
 	candidates, err := framehost.Candidates(snapshot, point)
@@ -425,9 +425,9 @@ func checkPortableMetadata[M any](t *testing.T, document string, mutate ...func(
 		},
 	})
 	ctx := testContext(t)
-	_, err = host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("metadata", plugin, "main", "member", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)
@@ -550,9 +550,9 @@ func newMetadataAccess(t *testing.T) metadataAccessFixture {
 			return []frame.ExportValue{frame.Offer("member", point).Value(accessCodecMetadata("metadata"), "value")}, nil
 		},
 	})
-	_, err = host.Activate(ctx, source("metadata", plugin, "main", "member", point.Ref()))
+	_, err = activate(ctx, host, exportRoots(source("metadata", plugin, "main", "member", point.Ref())))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	testcheck.NoError(t, err)

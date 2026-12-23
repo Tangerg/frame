@@ -96,57 +96,50 @@ func (h *hostState) validateBindingReadsLocked(reads []bindingRead) error {
 	return nil
 }
 
-// Plan resolves declarations without starting code or granting a Use. The
-// returned plan retains candidate reads, including absence, for admission.
-func (h *hostState) Plan(ctx context.Context, roots ...frame.ExportRef) (BindingPlan, error) {
-	return h.PlanWith(ctx, "", nil, roots...)
+// PlanRequest names what a plan makes available and how to resolve it.
+type PlanRequest struct {
+	// Realm is where units run whose driver keeps one instance per Realm.
+	Realm RealmID
+	// Roots are the exports that a Use of the plan can borrow.
+	Roots []frame.ExportRef
+	// UnitRoots are units that need no public export, such as a background entry.
+	UnitRoots []frame.UnitRef
+	// Choices are an input to this plan, never another mutable routing table.
+	Choices []BindingChoice
 }
 
-func declared(plan *declaredPlan, err error) (BindingPlan, error) {
+// Plan resolves declarations without starting code or granting a Use. The
+// returned plan retains candidate reads, including absence, for admission. An
+// existing instance keeps its original setup binding or rejects the request.
+func (h *hostState) Plan(ctx context.Context, request PlanRequest) (BindingPlan, error) {
+	if err := frame.ContextError(ctx); err != nil {
+		return BindingPlan{}, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.lifetime.IsClosing() {
+		return BindingPlan{}, frame.ErrClosed
+	}
+	plan, err := h.resolveLocked(request)
 	if err != nil {
 		return BindingPlan{}, err
 	}
 	return BindingPlan{plan}, nil
 }
 
-// PlanWith accepts a consumer's explicit choices for slots the unit leaves open. The
-// choices are an input to this capture, never another mutable routing table.
-// An existing instance keeps its original setup binding or rejects the capture.
-func (h *hostState) PlanWith(ctx context.Context, realm RealmID, choices []BindingChoice, roots ...frame.ExportRef) (BindingPlan, error) {
-	return declared(h.plan(ctx, realm, choices, roots, nil))
-}
-
-// PlanUnit captures a unit with no required public export, such as an approved
-// background entry. Unit ownership still includes its complete exact imports.
-func (h *hostState) PlanUnit(ctx context.Context, realm RealmID, root frame.UnitRef, choices []BindingChoice) (BindingPlan, error) {
-	return declared(h.plan(ctx, realm, choices, nil, []frame.UnitRef{root}))
-}
-
-func (h *hostState) plan(ctx context.Context, realm RealmID, choices []BindingChoice, roots []frame.ExportRef, unitRoots []frame.UnitRef) (*declaredPlan, error) {
-	if err := frame.ContextError(ctx); err != nil {
-		return nil, err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.lifetime.IsClosing() {
-		return nil, frame.ErrClosed
-	}
-	return h.resolveLocked(roots, unitRoots, realm, choices)
-}
-
-func (h *hostState) resolveLocked(roots []frame.ExportRef, unitRoots []frame.UnitRef, realm RealmID, choices []BindingChoice) (*declaredPlan, error) {
-	chosen, err := h.indexChoicesLocked(choices)
+func (h *hostState) resolveLocked(request PlanRequest) (*declaredPlan, error) {
+	chosen, err := h.indexChoicesLocked(request.Choices)
 	if err != nil {
 		return nil, err
 	}
 	resolution := bindingResolution{
 		host:                    h,
-		realm:                   realm,
+		realm:                   request.Realm,
 		remainingChoices:        chosen,
 		installationGenerations: make(map[frame.InstallationID]uint64),
 		visits:                  make(map[frame.UnitRef]visitState),
 	}
-	for _, root := range roots {
+	for _, root := range request.Roots {
 		if err := h.exportLocked(root); err != nil {
 			return nil, err
 		}
@@ -154,19 +147,19 @@ func (h *hostState) resolveLocked(roots []frame.ExportRef, unitRoots []frame.Uni
 			return nil, err
 		}
 	}
-	for _, root := range unitRoots {
+	for _, root := range request.UnitRoots {
 		if err := resolution.resolve(root); err != nil {
 			return nil, err
 		}
 	}
-	for _, choice := range choices {
+	for _, choice := range request.Choices {
 		if _, unused := resolution.remainingChoices[slotKey{unit: choice.Unit, slot: choice.Slot}]; unused {
 			return nil, fmt.Errorf("%w: binding choice for %s import %s is outside the resolved graph", frame.ErrInvalid, choice.Unit, choice.Slot)
 		}
 	}
-	binding := BindingSnapshot{Roots: slices.Clone(roots), UnitRoots: slices.Clone(unitRoots), Units: resolution.units}
+	binding := BindingSnapshot{Roots: slices.Clone(request.Roots), UnitRoots: slices.Clone(request.UnitRoots), Units: resolution.units}
 	return &declaredPlan{
-		planHeader:              planHeader{owner: h.domain, realm: realm, binding: binding},
+		planHeader:              planHeader{owner: h.domain, realm: request.Realm, binding: binding},
 		reads:                   resolution.reads,
 		installationGenerations: resolution.installationGenerations,
 	}, nil

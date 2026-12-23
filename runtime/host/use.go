@@ -248,17 +248,6 @@ func (h *hostState) AcquireRecord(ctx context.Context, realm RealmID, recordID s
 	return h.acquireActivated(ctx, useRequest{UseConfig: config, realm: realm}, recordID, h.acceptedBinding(recordID, config.Scope))
 }
 
-func (h *hostState) AcquireUnit(ctx context.Context, realm RealmID, root frame.UnitRef, config UseConfig) (Use, error) {
-	if err := h.validateRootUse(realm, config); err != nil {
-		return Use{}, err
-	}
-	plan, err := h.plan(ctx, realm, nil, nil, []frame.UnitRef{root})
-	if err != nil {
-		return Use{}, err
-	}
-	return plan.acquire(ctx, h, useRequest{UseConfig: config, realm: realm})
-}
-
 func (h *hostState) validateRootUse(realm RealmID, config UseConfig) error {
 	if !config.Owner.Valid() {
 		return frame.ErrInvalid

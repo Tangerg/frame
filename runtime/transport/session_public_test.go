@@ -78,7 +78,9 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 	gate := h.Admission()
 	scope, err := gate.OpenScope(ctx, "session-test")
 	testcheck.NoError(t, err)
-	running, err := h.StartUnit(ctx, scope, root)
+	plan, err := h.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{root}})
+	testcheck.NoError(t, err)
+	running, err := h.Start(ctx, scope, plan)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, running.Stop(ctx))
 	testcheck.NoError(t, <-served)
@@ -121,7 +123,9 @@ func activateSession(t *testing.T, setup func(context.Context, framehost.Setup) 
 	testcheck.NoError(t, err)
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = host.ActivateUnit(ctx, "", frame.UnitRef{InstallationID: "example", Release: plugin.Revision(), UnitID: "unit"})
+	plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{{InstallationID: "example", Release: plugin.Revision(), UnitID: "unit"}}})
+	testcheck.NoError(t, err)
+	_, err = host.Activate(ctx, plan)
 	return err
 }
 

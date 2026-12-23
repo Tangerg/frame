@@ -478,7 +478,7 @@ func checkExecution(t *testing.T, protocol transport.Protocol, capability frame.
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "installed", Plugin: release, Configuration: []byte("{}"), Enabled: true})
 	testcheck.NoError(t, err)
 	export := frame.ExportRef{InstallationID: "installed", Release: release.Revision(), UnitID: "main", Export: "service", Contract: ref}
-	plan, err := host.Plan(ctx, export)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(ctx)
 	scope, err := host.Admission().OpenScope(ctx, "test")

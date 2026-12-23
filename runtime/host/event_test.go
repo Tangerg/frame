@@ -32,7 +32,7 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	value := 7
 	testcheck.NoError(t, framehost.DeliverEvent(ctx, f.host, route, f.event, &value, func(callbackCtx context.Context, payload *int) error {
 		testcheck.Equal(t, payload, &value, "native payload was serialized")
-		_, err := f.host.Snapshot(callbackCtx, ref)
+		_, err := f.host.Snapshot(callbackCtx, "", ref)
 		return err
 	}))
 	work, err := use.Enter(ctx)
@@ -44,6 +44,27 @@ func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
 	_, err = use.Close(ctx)
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), frame.ErrClosed, "route survived its original use")
+}
+
+func TestWatchBeginsWithTheViewOfItsRealm(t *testing.T) {
+	ctx := testContext(t)
+	contract, err := frame.NewContract[string]("watch.realm", "1")
+	testcheck.NoError(t, err)
+	driver := realmValueDriver{contract: contract, bound: true}
+	host := testHost(t, framehost.Config{Drivers: []framehost.Driver{driver}})
+	testcheck.NoError(t, host.Register(contract))
+	plugin := installNative(t, host, "provider", frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
+	_, err = activate(ctx, host, framehost.PlanRequest{Realm: "own", Roots: []frame.ExportRef{source("provider", plugin, "main", "value", contract.Ref())}})
+	testcheck.NoError(t, err)
+	for realm, visible := range map[framehost.RealmID]int{"own": 1, "other": 0, "": 0} {
+		initial, watch, err := host.Watch(ctx, realm, contract.Ref())
+		testcheck.NoError(t, err)
+		watch.Close()
+		members, err := initial.Candidates(contract.Ref())
+		if err != nil || len(members) != visible {
+			t.Errorf("Realm %q sees %d members instead of %d: %v", realm, len(members), visible, err)
+		}
+	}
 }
 
 func TestWatchOverflowRequiresResnapshot(t *testing.T) {
@@ -65,11 +86,11 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 			}, nil
 		},
 	})
-	_, err := host.Activate(ctx, source("watch", plugin, "main", "initial", point.Ref()))
+	_, err := activate(ctx, host, exportRoots(source("watch", plugin, "main", "initial", point.Ref())))
 	testcheck.NoError(t, err)
-	initial, watch, err := host.Watch(ctx, point.Ref(), other.Ref())
+	initial, watch, err := host.Watch(ctx, "", point.Ref(), other.Ref())
 	testcheck.NoError(t, err)
-	_, unrelated, err := host.Watch(ctx, other.Ref())
+	_, unrelated, err := host.Watch(ctx, "", other.Ref())
 	testcheck.NoError(t, err)
 	revision, err := initial.Revision(point.Ref())
 	if err != nil || watch.Err() != nil {
@@ -88,7 +109,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 		t.Fatal("overflow did not close the stream")
 	}
 	testcheck.ErrorIs(t, watch.Err(), framehost.ErrResyncRequired, "revision gap silently dropped")
-	_, replacement, err := host.Watch(ctx, other.Ref())
+	_, replacement, err := host.Watch(ctx, "", other.Ref())
 	testcheck.NoError(t, err)
 	result, err := host.Publish(ctx, preparePublication(t, host, setup.InstanceID(), frame.Offer("changed", other).Value("changed", "changed")))
 	testcheck.NoError(t, err)
@@ -127,7 +148,7 @@ func newEventDeliveryFixture[T any](t *testing.T, limits framehost.Limits) event
 	})
 	sender := source("event", plugin, "main", "source", event.Ref())
 	receiver := source("event", plugin, "main", "receiver", event.Ref())
-	binding, err := host.Activate(ctx, sender, receiver)
+	binding, err := activate(ctx, host, exportRoots(sender, receiver))
 	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	return eventDeliveryFixture[T]{host: host, hostLifetime: hostLifetime, instanceLifetime: instanceLifetime, event: event, source: sender, receiver: receiver, binding: binding, owner: owner, scope: scope}
@@ -414,7 +435,7 @@ func TestPublicationPreparationCancelsItsAdmissionWait(t *testing.T) {
 				return []frame.ExportValue{frame.Offer("member", point).Value("original", "value")}, nil
 			},
 		})
-		_, err := host.Activate(t.Context(), source("provider", plugin, "main", "member", point.Ref()))
+		_, err := activate(t.Context(), host, exportRoots(source("provider", plugin, "main", "member", point.Ref())))
 		testcheck.NoError(t, err)
 		entered, resume, left := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		go func() {
@@ -484,7 +505,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				},
 			})
 			providerSource := source("provider", provider, "main", "input", point.Ref())
-			_, err := host.Activate(ctx, providerSource)
+			_, err := activate(ctx, host, exportRoots(providerSource))
 			testcheck.NoError(t, err)
 			var setups atomic.Int64
 			plugins := []*frame.Plugin{provider}
@@ -508,7 +529,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				plugins = append(plugins, consumer)
 				root = source(id, consumer, "main", "output", service.Ref())
 			}
-			plan, err := host.Plan(ctx, root)
+			plan, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			owner, grant := ownerAndScope(t, host)
 			testcheck.NoError(t, host.Admission().Admit(ctx, func(admitted context.Context) error {
@@ -522,7 +543,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				retained, err = binding.Canonical()
 				return err
 			}))
-			snapshot, err := host.Snapshot(ctx, point.Ref())
+			snapshot, err := host.Snapshot(ctx, "", point.Ref())
 			testcheck.NoError(t, err)
 			candidates, err := framehost.Candidates(snapshot, point)
 			if err != nil || len(candidates) != 1 {
@@ -622,9 +643,9 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 	})
 	root := source("consumer", consumer, "main", "output", service.Ref())
 	finished := make(chan error, 1)
-	go func() { _, err := host.Activate(ctx, root); finished <- err }()
+	go func() { _, err := activate(ctx, host, exportRoots(root)); finished <- err }()
 	testcheck.Await(t, ctx, entered, "entered")
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 1 {
@@ -654,7 +675,7 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 			}, nil
 		},
 	})
-	_, err = host.ActivateUnit(t.Context(), "", frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"})
+	_, err = activate(t.Context(), host, unitRoot(frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}))
 	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	config := framehost.UseConfig{Owner: owner, Scope: scope}
@@ -670,7 +691,7 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := source("provider", plugin, "main", test.name, test.contract)
 			if test.declared {
-				plan, err := host.Plan(t.Context(), root)
+				plan, err := host.Plan(t.Context(), exportRoots(root))
 				testcheck.NoError(t, err)
 				_, err = plan.Snapshot()
 				testcheck.ErrorIs(t, err, nil, "declared plan cannot reconstruct its slot")
@@ -679,7 +700,7 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 				_, err = use.Close(t.Context())
 				testcheck.NoError(t, err)
 			}
-			snapshot, err := host.Snapshot(t.Context(), test.contract)
+			snapshot, err := host.Snapshot(t.Context(), "", test.contract)
 			testcheck.NoError(t, err)
 			candidates, err := snapshot.Candidates(test.contract)
 			testcheck.NoError(t, err)
@@ -744,7 +765,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 				return []frame.ExportValue{frame.Offer("member", point).Value(blockedPublicationMetadata{JSON: encoded}, "value")}, nil
 			},
 		})
-		_, err = host.Activate(t.Context(), source("publisher", plugin, "main", "member", point.Ref()))
+		_, err = activate(t.Context(), host, exportRoots(source("publisher", plugin, "main", "member", point.Ref())))
 		testcheck.NoError(t, err)
 		entered, resume := make(chan struct{}), make(chan struct{})
 		finished := make(chan error, 1)
@@ -793,12 +814,12 @@ func TestWithdrawnPayloadsLiveOnlyThroughTheirAcceptedUse(t *testing.T) {
 		},
 	})
 	owner, scope := ownerAndScope(t, host)
-	running, err := host.StartUnit(ctx, scope, frame.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
+	running, err := start(ctx, host, scope, frame.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, running.Stop(testContext(t))) })
 	_, err = host.Publish(ctx, preparePublication(t, host, running.ID(), offer("dynamic")))
 	testcheck.NoError(t, err)
-	snapshot, err := host.Snapshot(ctx, point.Ref())
+	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)
 	if err != nil || len(candidates) != 2 {
@@ -862,7 +883,7 @@ func scopedPublisher(t *testing.T) (framehost.Host, framehost.ScopeGrant, frameh
 	})
 	grant, err := host.Admission().OpenScope(t.Context(), "publisher-scope")
 	testcheck.NoError(t, err)
-	running, err := host.StartUnit(t.Context(), grant, frame.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
+	running, err := start(t.Context(), host, grant, frame.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
 		unblock()

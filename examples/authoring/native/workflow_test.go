@@ -109,8 +109,7 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "additional-validator", Plugin: addition, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = workbench.Host().Activate(ctx, frame.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()})
-	testcheck.NoError(t, err)
+	testcheck.NoError(t, activateExport(ctx, workbench.Host(), frame.ExportRef{InstallationID: "additional-validator", Release: addition.Revision(), UnitID: "validation", Export: "extra", Contract: point.Ref()}))
 	if view, err := prepared.Acquire(ctx, authorOwner(t), reference); !errors.Is(err, framehost.ErrStaleBinding) || view != nil {
 		t.Fatalf("stale multi-Point decision reached conversion: view=%v, %v", view, err)
 	}
@@ -229,8 +228,7 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: Installation, Plugin: plugin, Configuration: encoded, Enabled: true})
 	testcheck.NoError(t, err)
 	root := frame.ExportRef{InstallationID: Installation, Release: plugin.Revision(), UnitID: "converter", Export: "uppercase", Contract: contracts.Converters.Ref()}
-	_, err = host.Activate(ctx, root)
-	testcheck.ErrorIs(t, err, fs.ErrNotExist, "missing template did not fail partial setup")
+	testcheck.ErrorIs(t, activateExport(ctx, host, root), fs.ErrNotExist, "missing template did not fail partial setup")
 	for _, observed := range host.Observations() {
 		if observed.Source.UnitID == "converter" {
 			testcheck.NoError(t, host.WaitInstanceRetired(ctx, observed.ID))
@@ -241,7 +239,7 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 			t.Fatalf("failed converter retained its provider: %+v", observed)
 		}
 	}
-	snapshot, err := host.Snapshot(ctx, contracts.Converters.Ref())
+	snapshot, err := host.Snapshot(ctx, "", contracts.Converters.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, contracts.Converters)
 	if err != nil || len(candidates) != 0 {
@@ -254,8 +252,7 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	if observed := host.Observations(); len(observed) != 0 {
 		t.Fatalf("original file root survived configuration replacement: %+v", observed)
 	}
-	_, err = host.Activate(ctx, root)
-	testcheck.ErrorIs(t, err, nil, "corrected original configuration did not repair setup")
+	testcheck.ErrorIs(t, activateExport(ctx, host, root), nil, "corrected original configuration did not repair setup")
 	t.Log("missing template released the file import before configuration repair and successful reactivation")
 }
 
@@ -327,7 +324,9 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 		testcheck.NoError(t, err)
 		scope, err := host.Admission().OpenScope(t.Context(), "polling")
 		testcheck.NoError(t, err)
-		running, err := host.StartUnit(t.Context(), scope, installed.Unit("poll"))
+		plan, err := host.Plan(t.Context(), framehost.PlanRequest{UnitRoots: []frame.UnitRef{installed.Unit("poll")}})
+		testcheck.NoError(t, err)
+		running, err := host.Start(t.Context(), scope, plan)
 		testcheck.NoError(t, err)
 		callbackContext := <-entered
 		testcheck.ErrorIs(t, frame.ContextError(callbackContext), nil, "polling retained the finished preparation context")
@@ -435,8 +434,7 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	_, err = workbench.Host().Install(ctx, framehost.InstallationConfig{ID: "interrupted", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	root := frame.ExportRef{InstallationID: "interrupted", Release: plugin.Revision(), UnitID: "validation", Export: "interrupt", Contract: point.Ref()}
-	_, err = workbench.Host().Activate(ctx, root)
-	testcheck.NoError(t, err)
+	testcheck.NoError(t, activateExport(ctx, workbench.Host(), root))
 	prepared, err := workbench.Prepare(ctx)
 	testcheck.NoError(t, err)
 	owner := authorOwner(t)
@@ -455,12 +453,21 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	assertDirectoryEmpty(t, output)
 }
 
+func activateExport(ctx context.Context, host framehost.Host, root frame.ExportRef) error {
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
+	if err != nil {
+		return err
+	}
+	_, err = host.Activate(ctx, plan)
+	return err
+}
+
 func withAuthoredReader(t *testing.T, check func(context.Context, document.FileReader, string)) {
 	t.Helper()
 	workbench, config, _, _, ctx := authorWorkbench(t)
 	host := workbench.Host()
 	source := host.DeclaredExports(workbench.Contracts().Files.Ref())[0]
-	plan, err := host.Plan(ctx, source)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{source}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.WithUse(ctx, workbench.scope, plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, source, func(ctx context.Context, reader document.FileReader) error {

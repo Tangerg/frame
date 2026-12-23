@@ -92,22 +92,23 @@ cannot establish a refusal. Input rejection before dispatch remains distinct.
 
 ## Execution boundaries
 
-1. Read one catalog Snapshot and apply the application's selection policy to
-   its candidates; provenance and Point metadata belong to that read.
-2. Activate the chosen roots. A fixed empty provider list selects absence for an
-   optional slot; the binding records the actual providers in slot order.
-3. Prepare the graph in its approved Realm. The Host reserves the preparation,
+1. Plan the roots. A fixed empty provider list selects absence for an optional
+   slot; the plan records the actual providers in slot order.
+2. Activate the plan in its approved Realm. The Host reserves the preparation,
    validates the exports and publishes readiness with membership. Reuse requires
    the same setup identities and Realm affinity.
-4. Acquire the plan with an owner and scope. The Host checks the grant and the
+3. To choose among Point members, read one catalog Snapshot, apply the
+   application's selection policy to its candidates and capture the result as a
+   plan; provenance and Point metadata belong to that read.
+4. Acquire a plan with an owner and scope. The Host checks the grant and the
    whole held graph before and after slow work; a child Use inherits execution,
    Realm and scope, and a fenced scope authorizes nothing new.
 5. Borrow the object during its Access interval. Withdrawal closes admission;
    accepted Uses keep their objects until retirement. An Event delivery enters
    each participating Use once and rechecks it after the callback.
 
-`StartUnit` reserves a start claim on the original instance; copies share it and
-the final stop retires the instance. [Host lifecycle and catalog](../runtime/host/README.md)
+`Start` reserves a start claim on the root instance of a plan; copies share it
+and the final stop retires the instance. [Host lifecycle and catalog](../runtime/host/README.md)
 
 ## Installation and recovery
 

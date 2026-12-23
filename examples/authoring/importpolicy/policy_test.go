@@ -36,8 +36,7 @@ func TestBuildcheckAuthorUpdatesPolicyAfterARealCheck(t *testing.T) {
 		t.Fatalf("update lost the original analyzer retirement: %v, %v", retiring, err)
 	}
 	noError(t, engine.Host().WaitInstanceRetired(ctx, retiring[0]))
-	_, err = engine.Host().Activate(ctx, policyExport(engine, original))
-	noError(t, err)
+	activatePolicy(t, engine, original)
 	engine.Source().Replace(sourceWithFormat)
 	if result, err := engine.Run(ctx); err != nil || len(result.Diagnostics) != 0 {
 		t.Fatalf("the new installation retained the old policy: %+v, %v", result, err)
@@ -71,7 +70,7 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 	})
 	acquire := func(installation host.InstallationRecord, scope host.ScopeGrant) host.Use {
 		t.Helper()
-		plan, err := engine.Host().Plan(ctx, policyExport(engine, installation))
+		plan, err := engine.Host().Plan(ctx, host.PlanRequest{Roots: []frame.ExportRef{policyExport(engine, installation)}})
 		noError(t, err)
 		use, err := engine.Host().Acquire(ctx, plan, host.UseConfig{Owner: owner, Scope: scope})
 		noError(t, err)
@@ -141,9 +140,16 @@ func installPolicy(t *testing.T, engine buildcheck.Engine, id frame.Installation
 	t.Helper()
 	installation, err := engine.Host().Install(t.Context(), policyInstallation(t, id, plugin, policy))
 	noError(t, err)
-	_, err = engine.Host().Activate(t.Context(), policyExport(engine, installation))
-	noError(t, err)
+	activatePolicy(t, engine, installation)
 	return installation
+}
+
+func activatePolicy(t *testing.T, engine buildcheck.Engine, installation host.InstallationRecord) {
+	t.Helper()
+	plan, err := engine.Host().Plan(t.Context(), host.PlanRequest{Roots: []frame.ExportRef{policyExport(engine, installation)}})
+	noError(t, err)
+	_, err = engine.Host().Activate(t.Context(), plan)
+	noError(t, err)
 }
 
 func policyInstallation(t *testing.T, id frame.InstallationID, plugin *frame.Plugin, policy Policy) host.InstallationConfig {

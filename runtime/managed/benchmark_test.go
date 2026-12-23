@@ -21,7 +21,7 @@ func BenchmarkManagedProcessRetirement(b *testing.B) {
 	var activation, useDrain, physicalRetirement, settlementRead time.Duration
 	b.ReportAllocs()
 	for b.Loop() {
-		plan, err := env.host.Plan(ctx, env.ref)
+		plan, err := env.host.Plan(ctx, exportRoots(env.ref))
 		testcheck.NoError(b, err)
 		started := time.Now()
 		use, err := env.host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})

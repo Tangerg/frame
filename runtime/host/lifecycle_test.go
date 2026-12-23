@@ -33,7 +33,7 @@ func TestHostCloseJoinsOriginalChildRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := testHost(t, framehost.Config{Lifetime: lifetime})
-	_, watch, err := host.Watch(ctx)
+	_, watch, err := host.Watch(ctx, "")
 	testcheck.NoError(t, err)
 	defer watch.Close()
 	cause := errors.New("original application stopped")
@@ -66,7 +66,7 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 			point, err := frame.NewPoint[string, string]("example.host-lifetime", "1")
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.Register(point))
-			_, watch, err := host.Watch(ctx, point.Ref())
+			_, watch, err := host.Watch(ctx, "", point.Ref())
 			testcheck.NoError(t, err)
 			defer watch.Close()
 			cause := frame.ErrClosed
@@ -82,13 +82,13 @@ func TestHostAdmissionEndsWithItsOriginalLifetime(t *testing.T) {
 			_, err = lifetime.BeginClose(frame.ErrClosed).WaitReleased(ctx)
 			testcheck.NoError(t, err)
 			testcheck.ErrorIs(t, host.Register(point), frame.ErrClosed, "closed lifetime admitted a declaration")
-			_, err = host.Plan(ctx)
+			_, err = host.Plan(ctx, exportRoots())
 			testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lifetime admitted a plan")
-			_, err = host.Activate(ctx)
+			_, err = activate(ctx, host, exportRoots())
 			testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lifetime admitted activation")
-			_, err = host.Snapshot(ctx, point.Ref())
+			_, err = host.Snapshot(ctx, "", point.Ref())
 			testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lifetime admitted a snapshot")
-			if _, next, err := host.Watch(ctx, point.Ref()); !errors.Is(err, frame.ErrClosed) {
+			if _, next, err := host.Watch(ctx, "", point.Ref()); !errors.Is(err, frame.ErrClosed) {
 				if next.Valid() {
 					next.Close()
 				}
@@ -115,13 +115,13 @@ func TestHostWatchResourceBudgetTracksActualSubscriptions(t *testing.T) {
 	lifetime, err := frame.NewLifetimeWithLimits(context.Background(), frame.LifetimeLimits{MaxResources: 1})
 	testcheck.NoError(t, err)
 	host := testHost(t, framehost.Config{Lifetime: lifetime, Limits: framehost.Limits{MaxWatches: 2}})
-	_, watch, err := host.Watch(ctx)
+	_, watch, err := host.Watch(ctx, "")
 	testcheck.NoError(t, err)
-	if snapshot, extra, err := host.Watch(ctx); !errors.Is(err, frame.ErrCapacity) || snapshot != (framehost.Snapshot{}) || extra.Valid() {
+	if snapshot, extra, err := host.Watch(ctx, ""); !errors.Is(err, frame.ErrCapacity) || snapshot != (framehost.Snapshot{}) || extra.Valid() {
 		t.Fatalf("watch escaped its lifetime capacity: %v, %v, %v", snapshot, extra, err)
 	}
 	watch.Close()
-	_, replacement, err := host.Watch(ctx)
+	_, replacement, err := host.Watch(ctx, "")
 	testcheck.ErrorIs(t, err, nil, "closed watch retained its resource capacity")
 	replacement.Close()
 }
@@ -135,7 +135,7 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
 			root, cleanups := installCleanupProbe(t, host, "retiring", "original resource")
-			_, err := host.ActivateUnit(t.Context(), "", root)
+			_, err := activate(t.Context(), host, unitRoot(root))
 			testcheck.NoError(t, err)
 			original := host.Observations()[0].ID
 			host.Admission().RequireRecovery(errors.New("storage requires reconciliation"))
@@ -147,7 +147,7 @@ func TestRetirementRemainsAvailableDuringRecovery(t *testing.T) {
 			testcheck.ErrorIs(t, err, nil, "recovery blocked original retirement")
 			testcheck.NoError(t, host.WaitInstanceRetired(testContext(t), original))
 			testcheck.Equal(t, cleanups.Load(), 1, "original cleanup count")
-			_, err = host.ActivateUnit(t.Context(), "", root)
+			_, err = activate(t.Context(), host, unitRoot(root))
 			testcheck.ErrorIs(t, err, framehost.ErrRecoveryRequired, "retirement reopened new admission")
 		})
 	}
@@ -257,7 +257,7 @@ func TestHostClosePreservesNestedResourceCause(t *testing.T) {
 		_, err := setup.Own(frame.Resource{Name: "plugin resource", Close: func(context.Context) (frame.ReleaseState, error) { return frame.ResourceReleased, original }})
 		return nil, err
 	}})
-	_, err = host.ActivateUnit(ctx, "", frame.UnitRef{InstallationID: "failure", Release: plugin.Revision(), UnitID: "main"})
+	_, err = activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "failure", Release: plugin.Revision(), UnitID: "main"}))
 	testcheck.NoError(t, err)
 	outcome, err := host.Close(ctx)
 	if !outcome.Released || !errors.Is(err, original) || !errors.Is(err, frame.ErrCloseFailed) {
@@ -284,9 +284,9 @@ func TestNestedUseClosePreservesEachOriginalCauseOnce(t *testing.T) {
 	})
 	scope, err := host.Admission().OpenScope(ctx, "nested-consumer")
 	testcheck.NoError(t, err)
-	root, err := host.AcquireUnit(ctx, "", unit, framehost.UseConfig{Owner: owner, Scope: scope})
+	root, err := acquire(ctx, host, unitRoot(unit), framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
-	plan, err := host.PlanUnit(ctx, root.Realm(), unit, nil)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Realm: root.Realm(), UnitRoots: []frame.UnitRef{unit}})
 	testcheck.NoError(t, err)
 	deepest := root
 	for range 8 {
@@ -337,7 +337,7 @@ func TestInterruptedPreparationSettlesItsOriginalInstance(t *testing.T) {
 					})
 					ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 					defer cancel()
-					_, err := host.ActivateUnit(ctx, "", frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
+					_, err := activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}))
 					testcheck.ErrorIs(t, err, exit.want, "interrupted preparation lost its conclusion")
 					testcheck.NoError(t, ctx.Err())
 					testcheck.Await(t, ctx, cleanup, "the original instance did not release its resource")

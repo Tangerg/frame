@@ -207,7 +207,7 @@ func (a application) acquire(t testing.TB) framehost.Use {
 }
 
 func (a application) prepare(ctx context.Context) (framehost.Use, error) {
-	plan, err := a.host.Plan(ctx, a.export)
+	plan, err := a.host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{a.export}})
 	if err != nil {
 		return framehost.Use{}, err
 	}
@@ -622,7 +622,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		testcheck.Check(t, err)
 	})
 	acquire := func(target remote.Target) (framehost.Use, error) {
-		plan, err := host.Plan(ctx, target.Unit.Export(output, contracts.ref.Ref()))
+		plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{target.Unit.Export(output, contracts.ref.Ref())}})
 		if err != nil {
 			return framehost.Use{}, err
 		}

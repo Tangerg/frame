@@ -25,17 +25,23 @@ type startClaim struct {
 	retired <-chan struct{}
 }
 
-func (h *hostState) StartUnit(ctx context.Context, grant ScopeGrant, root frame.UnitRef) (RunningUnit, error) {
+// Start prepares the one root unit of a resolved plan under the grant of its
+// owner and claims the execution.
+func (h *hostState) Start(ctx context.Context, grant ScopeGrant, plan BindingPlan) (RunningUnit, error) {
+	declared, err := plan.declared()
+	if err != nil {
+		return RunningUnit{}, err
+	}
+	root, err := declared.rootUnit()
+	if err != nil {
+		return RunningUnit{}, err
+	}
 	work, err := h.lifetime.Enter(ctx)
 	if err != nil {
 		return RunningUnit{}, err
 	}
 	defer work.Finish()
 	if err := h.admission.ValidateScope(grant); err != nil {
-		return RunningUnit{}, err
-	}
-	plan, err := h.plan(work.Context(), "", nil, nil, []frame.UnitRef{root})
-	if err != nil {
 		return RunningUnit{}, err
 	}
 	var running RunningUnit
@@ -48,15 +54,7 @@ func (h *hostState) StartUnit(ctx context.Context, grant ScopeGrant, root frame.
 	var preparation *bindingPreparation
 	err = h.admission.Admit(work.Context(), func(admitted context.Context) error {
 		var err error
-		h.mu.Lock()
-		if current := h.resident.current(root, ""); current != nil {
-			err = current.validateStartLocked(grant)
-		}
-		h.mu.Unlock()
-		if err != nil {
-			return err
-		}
-		preparation, err = h.planPreparation(admitted, "", preparationScope{grant: grant, start: root}, h.plannedBinding(plan))
+		preparation, err = h.planPreparation(admitted, declared.realm, preparationScope{grant: grant, start: root}, h.plannedBinding(declared))
 		if err != nil {
 			return err
 		}
@@ -85,22 +83,12 @@ func (h *hostState) StartUnit(ctx context.Context, grant ScopeGrant, root frame.
 	return running, nil
 }
 
-func (i *unitInstance) validateStartLocked(grant ScopeGrant) error {
-	if !i.isCurrentLocked() {
-		return ErrStaleBinding
-	}
-	if !i.startGrant.Valid() || i.startGrant != grant {
-		return ErrFenced
-	}
-	return nil
-}
-
 func (i *unitInstance) claimStartLocked(grant ScopeGrant) (RunningUnit, error) {
-	if err := i.validateStartLocked(grant); err != nil {
-		return RunningUnit{}, err
+	if !i.isCurrentLocked() {
+		return RunningUnit{}, ErrStaleBinding
 	}
-	if err := i.host.admission.ValidateScope(grant); err != nil {
-		return RunningUnit{}, err
+	if i.startGrant != grant {
+		return RunningUnit{}, ErrFenced
 	}
 	hold, err := i.hold()
 	if err != nil {

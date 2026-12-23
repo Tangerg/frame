@@ -27,6 +27,30 @@ import (
 
 const echoMember = "document.echo"
 
+func exportRoots(roots ...frame.ExportRef) framehost.PlanRequest {
+	return framehost.PlanRequest{Roots: roots}
+}
+
+func unitRoot(root frame.UnitRef) framehost.PlanRequest {
+	return framehost.PlanRequest{UnitRoots: []frame.UnitRef{root}}
+}
+
+func activate(ctx context.Context, host framehost.Host, request framehost.PlanRequest) (framehost.BindingPlan, error) {
+	plan, err := host.Plan(ctx, request)
+	if err != nil {
+		return framehost.BindingPlan{}, err
+	}
+	return host.Activate(ctx, plan)
+}
+
+func start(ctx context.Context, host framehost.Host, grant framehost.ScopeGrant, root frame.UnitRef) (framehost.RunningUnit, error) {
+	plan, err := host.Plan(ctx, unitRoot(root))
+	if err != nil {
+		return framehost.RunningUnit{}, err
+	}
+	return host.Start(ctx, grant, plan)
+}
+
 func echoContract() (frame.Capability, error) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: echoMember, Kind: frame.Query, Target: "document", Description: "Read the exact document text."})
 	if err != nil {
@@ -294,7 +318,7 @@ func storedExit(t testing.TB, record framehost.AttemptRecord) runner.ExitReceipt
 
 func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.T) {
 	e := newEnvironment(t, false)
-	binding, err := e.host.Plan(e.ctx, e.ref)
+	binding, err := e.host.Plan(e.ctx, exportRoots(e.ref))
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(e.ctx)
 	scope, err := e.host.Admission().OpenScope(e.ctx, "document")
@@ -338,7 +362,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 	e := newConfiguredEnvironment(t, false, nil, errors.New("outcome_unknown"))
 	e.source.program.Env = append(e.source.program.Env, failPreparationEnv+"=1")
-	_, err := e.host.Activate(e.ctx, e.ref)
+	_, err := activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "failed preparation")
 	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	attempts, err := e.store.Attempts(e.ctx)
@@ -349,7 +373,7 @@ func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 
 func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 	e := newEnvironment(t, false)
-	_, err := e.host.Activate(e.ctx, e.ref)
+	_, err := activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.NoError(t, err)
 	attempt := originalAttempt(t, e)
 	exited, err := e.runner.CloseAttempt(e.ctx, attempt)
@@ -364,7 +388,7 @@ func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 	if err != nil || record.State() != framehost.AttemptReleased || storedExit(t, record).ProofID != exited.ProofID {
 		t.Fatalf("retirement lost the original exit: %+v %v", record, err)
 	}
-	if _, err := e.host.Activate(e.ctx, e.ref); err != nil || e.source.programCalls.Load() != 2 {
+	if _, err := activate(e.ctx, e.host, exportRoots(e.ref)); err != nil || e.source.programCalls.Load() != 2 {
 		t.Fatalf("original retirement prevented a fresh execution: creations=%d %v", e.source.programCalls.Load(), err)
 	}
 }
@@ -372,7 +396,7 @@ func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 func TestDisableDuringRealProcessSetupCannotPublishOrActivate(t *testing.T) {
 	e := newEnvironment(t, true)
 	result := make(chan error, 1)
-	go func() { _, err := e.host.Activate(e.ctx, e.ref); result <- err }()
+	go func() { _, err := activate(e.ctx, e.host, exportRoots(e.ref)); result <- err }()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	waiting := true
@@ -429,7 +453,7 @@ func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 		e.source.program.Env[0] = "reused\x00environment"
 		delete(e.source.program.Metadata, "selection")
 	}
-	_, err = e.host.Activate(e.ctx, e.ref)
+	_, err = activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.ErrorIs(t, err, nil, "source reuse changed the selected command")
 	testcheck.Equal(t, protocol.metadata["selection"], original, "source reuse changed the selected metadata")
 }
@@ -451,7 +475,7 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 		_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true})
 		testcheck.NoError(t, err)
 		root := frame.ExportRef{InstallationID: installation, Release: plugin.Revision(), UnitID: "backend", Export: declaration.Exports[0].Name, Contract: declaration.Exports[0].Contract}
-		_, err = e.host.Activate(e.ctx, root)
+		_, err = activate(e.ctx, e.host, exportRoots(root))
 		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, direction+": process profile accepted a synchronous shared object")
 	}
 	testcheck.Equal(t, e.source.programCalls.Load(), 0, "incompatible profile reached executable selection")
@@ -459,7 +483,7 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "incompatible profile reached the actual backend setup")
 	// The same real runner, store and driver must still admit Portable
 	// execution after rejecting the native contracts.
-	prepared, err := e.host.Activate(e.ctx, e.ref)
+	prepared, err := activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.NoError(t, err)
 	binding, err := prepared.Snapshot()
 	testcheck.NoError(t, err)
@@ -481,7 +505,7 @@ func TestUnsupportedPortableDescriptorDoesNotCreateAnAttempt(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "data", Plugin: definition, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = e.host.Activate(e.ctx, frame.ExportRef{InstallationID: "data", Release: definition.Revision(), UnitID: "backend", Export: "data", Contract: ref})
+	_, err = activate(e.ctx, e.host, exportRoots(frame.ExportRef{InstallationID: "data", Release: definition.Revision(), UnitID: "backend", Export: "data", Contract: ref}))
 	testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "descriptor not refused")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 0 {
@@ -549,7 +573,7 @@ func TestContentCapacityIsReservedBeforeSourceAcquisition(t *testing.T) {
 	}, true)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, err := host.ActivateUnit(ctx, "application", unit)
+	_, err := activate(ctx, host, unitRoot(unit))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "saturated resource admission")
 	testcheck.Equal(t, acquisitions.Load(), 0, "source acquired content before its cleanup capacity was reserved")
 }
@@ -567,7 +591,7 @@ func TestSourceFailureRetainsItsReturnedContentLease(t *testing.T) {
 			return releaseFailure
 		}}, resolutionFailure
 	}, false)
-	_, err = host.ActivateUnit(t.Context(), "application", unit)
+	_, err = activate(t.Context(), host, unitRoot(unit))
 	testcheck.ErrorIs(t, err, resolutionFailure, "source failure was lost")
 	if outcome, err := host.Close(t.Context()); outcome.Released || !errors.Is(err, releaseFailure) {
 		t.Fatalf("failed content cleanup lost its owner: %+v %v", outcome, err)
@@ -589,7 +613,7 @@ func TestSourceFailureReleasesOnlyReturnedContent(t *testing.T) {
 			}
 			return managed.Program{ReleaseContent: func() error { releases.Add(1); return nil }}, failure
 		}, false)
-		_, err := host.ActivateUnit(t.Context(), "application", unit)
+		_, err := activate(t.Context(), host, unitRoot(unit))
 		testcheck.ErrorIs(t, err, failure, "source failure")
 		if outcome, err := host.Close(t.Context()); !outcome.Released || (releases.Load() == 1) != returned {
 			t.Fatalf("content release ownership: returned=%t %+v releases=%d error=%v", returned, outcome, releases.Load(), err)

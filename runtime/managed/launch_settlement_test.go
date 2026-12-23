@@ -70,7 +70,7 @@ func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
 	unit := installTestUnit(t, t.Context(), other, "other-provider", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.LocalProcess},
 	})
-	if _, err := other.ActivateUnit(t.Context(), "", unit); !errors.Is(err, framehost.ErrFenced) || e.source.programCalls.Load() != 0 {
+	if _, err := activate(t.Context(), other, unitRoot(unit)); !errors.Is(err, framehost.ErrFenced) || e.source.programCalls.Load() != 0 {
 		t.Fatalf("foreign setup reached the program source: calls=%d, err=%v", e.source.programCalls.Load(), err)
 	}
 }
@@ -96,7 +96,7 @@ func TestPreparationRequiresAConnectionBeforeDurableCreation(t *testing.T) {
 	unit := installTestUnit(t, t.Context(), e.host, "empty-connection", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: capacityProfile},
 	})
-	_, err = e.host.ActivateUnit(t.Context(), "", unit)
+	_, err = activate(t.Context(), e.host, unitRoot(unit))
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "nil prepared connection")
 	e.assertNotDispatched(t)
 }
@@ -109,7 +109,7 @@ func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	unit := installTestUnit(t, t.Context(), e.host, "capacity-provider", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: capacityProfile},
 	})
-	_, err = e.host.ActivateUnit(t.Context(), "", unit)
+	_, err = activate(t.Context(), e.host, unitRoot(unit))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "preparation did not reach the original resource limit")
 	e.assertNotDispatched(t)
 }
@@ -245,7 +245,7 @@ func (e *settlementEnvironment) assertReleased(t *testing.T, kind string) {
 func TestInvalidProgramDoesNotRecordAnAttempt(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	e.source.program.Args = []string{"\xff"}
-	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	_, err := activate(t.Context(), e.host, unitRoot(e.unit))
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "program admission")
 	if outcome, err := e.host.Close(t.Context()); !outcome.Released {
 		t.Fatalf("invalid program cleanup: %+v %v", outcome, err)
@@ -262,7 +262,7 @@ func TestOriginalUndispatchedLaunchReleasesApprovedAttempt(t *testing.T) {
 	e.runner.launch = func(context.Context, runner.LaunchRequest) (runner.Observation, error) {
 		return runner.Observation{}, errors.Join(runner.ErrNotDispatched, cause)
 	}
-	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	_, err := activate(t.Context(), e.host, unitRoot(e.unit))
 	testcheck.ErrorIs(t, err, cause, "undispatched launch")
 	e.assertReleased(t, "not-dispatched")
 }
@@ -278,7 +278,7 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 	testcheck.NoError(t, err)
 	_, err = e.runner.CloseAttempt(t.Context(), occupied.AttemptRef)
 	testcheck.NoError(t, err)
-	_, err = e.host.ActivateUnit(t.Context(), "application", e.unit)
+	_, err = activate(t.Context(), e.host, unitRoot(e.unit))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "capacity refusal")
 	e.assertRunnerExit(t, runner.NotCreated)
 }
@@ -293,7 +293,7 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 		}
 		return runner.Observation{}, runner.ErrNotDispatched
 	}
-	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	_, err := activate(t.Context(), e.host, unitRoot(e.unit))
 	testcheck.ErrorIs(t, err, runner.ErrUnknown, "unknown launch")
 	if outcome, _ := e.host.Close(t.Context()); outcome.Released {
 		t.Fatal("unknown dispatch released its original dependency")
@@ -314,7 +314,7 @@ func TestReturningRunnerReleasesOriginalExecutionAndContent(t *testing.T) {
 	e := newSettlementEnvironment(t)
 	e.runner.unreachable.Store(true)
 	defer e.runner.unreachable.Store(false)
-	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	_, err := activate(t.Context(), e.host, unitRoot(e.unit))
 	testcheck.Error(t, err, "fixture activation unexpectedly attached")
 	first, err := e.host.Close(t.Context())
 	if first.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) || e.contentReleased.Load() != 0 {
@@ -340,7 +340,7 @@ func TestReconcileContinuesTheStoredExitHandoff(t *testing.T) {
 		}
 		return nil
 	}
-	_, err := e.host.ActivateUnit(t.Context(), "application", e.unit)
+	_, err := activate(t.Context(), e.host, unitRoot(e.unit))
 	testcheck.Error(t, err, "fixture activation unexpectedly attached")
 	if outcome, err := e.host.Close(t.Context()); outcome.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 		t.Fatalf("lost acknowledgement released the original resource: %+v %v", outcome, err)
@@ -366,7 +366,7 @@ func TestCallerCancellationJoinsADispatchedCreation(t *testing.T) {
 		joined <- ctx.Done() == nil
 		return e.runner.Server.Launch(ctx, request)
 	}
-	_, err := e.host.ActivateUnit(activation, "application", e.unit)
+	_, err := activate(activation, e.host, unitRoot(e.unit))
 	testcheck.Error(t, err, "fixture activation unexpectedly attached")
 	if !<-joined {
 		t.Fatal("a dispatched creation remained cancelable by its caller")
@@ -386,7 +386,7 @@ func TestWithdrawnCreationLeavesTheQueueUndispatched(t *testing.T) {
 		return runner.Observation{}, runner.ErrNotDispatched
 	}
 	first := make(chan error, 1)
-	go func() { _, err := e.host.ActivateUnit(t.Context(), "application", e.unit); first <- err }()
+	go func() { _, err := activate(t.Context(), e.host, unitRoot(e.unit)); first <- err }()
 	testcheck.Await(t, t.Context(), creating, "creating")
 
 	grant, err := e.host.Admission().OpenScope(t.Context(), "document")
@@ -394,7 +394,7 @@ func TestWithdrawnCreationLeavesTheQueueUndispatched(t *testing.T) {
 	waiting, withdraw := context.WithCancelCause(t.Context())
 	defer withdraw(nil)
 	second := make(chan error, 1)
-	go func() { _, err := e.host.StartUnit(waiting, grant, queued); second <- err }()
+	go func() { _, err := start(waiting, e.host, grant, queued); second <- err }()
 	e.awaitAttempt(t, queued, framehost.AttemptApproved)
 	cause := errors.New("owner stopped waiting for its turn")
 	withdraw(cause)
@@ -537,7 +537,7 @@ func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
 	const requestBytes = 256
 	authority := &exitCapacityRunner{identity: runner.Identity{ID: "original-runner"}}
 	host, store, unit := exitCapacityHost(t, requestBytes, authority)
-	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	_, err := activate(t.Context(), host, unitRoot(unit))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized attempt was not refused")
 	if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("refused preparation kept its original instance: %+v, %v", outcome, err)
@@ -564,7 +564,7 @@ func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 		},
 	}
 	host, store, unit := exitCapacityHost(t, requestBytes, authority)
-	_, err := host.ActivateUnit(t.Context(), "application", unit)
+	_, err := activate(t.Context(), host, unitRoot(unit))
 	testcheck.NoError(t, err)
 	if outcome, err := host.Close(t.Context()); !outcome.Released || err != nil {
 		t.Fatalf("runner diagnostics prevented original release: released=%t error=%v", outcome.Released, err)
@@ -784,7 +784,7 @@ func TestReconcileAndCloseDeadlineCannotReplaceProtocolCleanup(t *testing.T) {
 	defer release()
 	connection := &cleanupConnection{started: make(chan struct{}), finishClose: func(context.Context) error { <-finish; return nil }}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, nil)
-	_, err := e.host.Activate(e.ctx, e.ref)
+	_, err := activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.NoError(t, err)
 	ref := originalAttempt(t, e)
 	_, err = e.runner.CloseAttempt(e.ctx, ref)
@@ -822,7 +822,7 @@ func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 	closeDiagnostic := errors.New("original protocol close deadline")
 	connection := &cleanupConnection{finishClose: func(ctx context.Context) error { <-ctx.Done(); return closeDiagnostic }}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, closeDiagnostic)
-	_, err := e.host.Activate(e.ctx, e.ref)
+	_, err := activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.NoError(t, err)
 	ref := originalAttempt(t, e)
 	wait, cancel := context.WithTimeout(e.ctx, 4*time.Second)
@@ -864,7 +864,7 @@ func TestCloseDeadlineKeepsOwnershipOfLateProtocolPreparation(t *testing.T) {
 	}}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, nil)
 	activated := make(chan error, 1)
-	go func() { _, err := e.host.Activate(e.ctx, e.ref); activated <- err }()
+	go func() { _, err := activate(e.ctx, e.host, exportRoots(e.ref)); activated <- err }()
 	testcheck.Await(t, e.ctx, entered, "entered")
 	wait, cancel := context.WithTimeout(e.ctx, 100*time.Millisecond)
 	defer cancel()

@@ -251,7 +251,9 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 	}
 	testcheck.NoError(t, host.Restore(t.Context(), []*frame.Plugin{plugin}))
 	testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
-	_, err = host.ActivateUnit(t.Context(), "", records[0].Unit("main"))
+	plan, err := host.Plan(t.Context(), framehost.PlanRequest{UnitRoots: []frame.UnitRef{records[0].Unit("main")}})
+	testcheck.NoError(t, err)
+	_, err = host.Activate(t.Context(), plan)
 	testcheck.NoError(t, err)
 	testcheck.Equal(t, setups.Load(), 1, "original committed enable did not admit setup")
 }

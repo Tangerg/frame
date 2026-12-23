@@ -31,7 +31,7 @@ func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
 		},
 	})
 	ownerRoot := frame.UnitRef{InstallationID: "owner", Release: ownerPlugin.Revision(), UnitID: "main"}
-	_, err := host.ActivateUnit(ctx, "", ownerRoot)
+	_, err := activate(ctx, host, unitRoot(ownerRoot))
 	testcheck.NoError(t, err)
 	_, scope := ownerAndScope(t, host)
 	var reverse framehost.Use
@@ -46,12 +46,12 @@ func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 		Setup: func(ctx context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			var err error
-			reverse, err = host.AcquireUnit(ctx, "", ownerRoot, framehost.UseConfig{Owner: setup.Lifetime(), Scope: scope})
+			reverse, err = acquire(ctx, host, unitRoot(ownerRoot), framehost.UseConfig{Owner: setup.Lifetime(), Scope: scope})
 			return nil, err
 		},
 	})
 	root := frame.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
-	use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: originalOwner, Scope: scope})
+	use, err := acquire(ctx, host, unitRoot(root), framehost.UseConfig{Owner: originalOwner, Scope: scope})
 	if use.Valid() || !errors.Is(err, framehost.ErrDependencyCycle) {
 		t.Fatalf("preparation introduced an accepted ownership cycle: valid=%v, error=%v", use.Valid(), err)
 	}
@@ -94,16 +94,16 @@ func TestUseOwnershipBlocksReverseAcquisitionUntilRelease(t *testing.T) {
 	leftRoot := frame.UnitRef{InstallationID: "owners", Release: plugin.Revision(), UnitID: "left"}
 	rightRoot := frame.UnitRef{InstallationID: "owners", Release: plugin.Revision(), UnitID: "right"}
 	for _, root := range []frame.UnitRef{leftRoot, rightRoot} {
-		_, err := host.ActivateUnit(ctx, "", root)
+		_, err := activate(ctx, host, unitRoot(root))
 		testcheck.NoError(t, err)
 	}
 	scope, err := host.Admission().OpenScope(ctx, "borrow")
 	testcheck.NoError(t, err)
-	use, err := host.AcquireUnit(ctx, "", rightRoot, framehost.UseConfig{Owner: left, Scope: scope})
+	use, err := acquire(ctx, host, unitRoot(rightRoot), framehost.UseConfig{Owner: left, Scope: scope})
 	testcheck.NoError(t, err)
 	var acquireErr error
 	cause := &retirementDiagnostic{reenter: func() {
-		reverse, acquireErr = host.AcquireUnit(ctx, "", leftRoot, framehost.UseConfig{Owner: right, Scope: scope})
+		reverse, acquireErr = acquire(ctx, host, unitRoot(leftRoot), framehost.UseConfig{Owner: right, Scope: scope})
 	}}
 	if _, err := use.Lifetime().Own(frame.Resource{Name: "diagnostic", Close: func(context.Context) (frame.ReleaseState, error) {
 		return frame.ResourceReleased, cause
@@ -117,7 +117,7 @@ func TestUseOwnershipBlocksReverseAcquisitionUntilRelease(t *testing.T) {
 		t.Fatalf("diagnostic acquired a cyclic Use: %v", acquireErr)
 	}
 	testcheck.Equal(t, cause.formats.Load(), int32(1), "retirement formatted the original error again")
-	reverse, err = host.AcquireUnit(ctx, "", leftRoot, framehost.UseConfig{Owner: right, Scope: scope})
+	reverse, err = acquire(ctx, host, unitRoot(leftRoot), framehost.UseConfig{Owner: right, Scope: scope})
 	if !reverse.Valid() || err != nil {
 		t.Fatalf("released edge still blocked reverse acquisition: %v", err)
 	}
@@ -140,15 +140,15 @@ func TestDynamicUseCyclesAreRejectedWithoutRetainingInstances(t *testing.T) {
 					},
 				})
 				roots[index] = frame.UnitRef{InstallationID: id, Release: plugin.Revision(), UnitID: "main"}
-				_, err := host.ActivateUnit(ctx, "", roots[index])
+				_, err := activate(ctx, host, unitRoot(roots[index]))
 				testcheck.NoError(t, err)
 			}
 			_, scope := ownerAndScope(t, host)
 			for index := range size - 1 {
-				_, err := host.AcquireUnit(ctx, "", roots[index+1], framehost.UseConfig{Owner: owners[index], Scope: scope})
+				_, err := acquire(ctx, host, unitRoot(roots[index+1]), framehost.UseConfig{Owner: owners[index], Scope: scope})
 				testcheck.ErrorIs(t, err, nil, "acyclic ownership refused")
 			}
-			use, err := host.AcquireUnit(ctx, "", roots[0], framehost.UseConfig{Owner: owners[size-1], Scope: scope})
+			use, err := acquire(ctx, host, unitRoot(roots[0]), framehost.UseConfig{Owner: owners[size-1], Scope: scope})
 			if use.Valid() {
 				_, _ = use.Close(ctx)
 			}
@@ -199,7 +199,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	activate := func(ids ...frame.UnitID) {
 		t.Helper()
 		for _, id := range ids {
-			_, err := host.ActivateUnit(ctx, "", refs[id])
+			_, err := activate(ctx, host, unitRoot(refs[id]))
 			testcheck.NoError(t, err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	acquire := func(id frame.UnitID, config framehost.UseConfig) (framehost.Use, error) {
 		t.Helper()
-		plan, err := host.PlanUnit(ctx, "", refs[id], nil)
+		plan, err := host.Plan(ctx, unitRoot(refs[id]))
 		testcheck.NoError(t, err)
 		return host.Acquire(ctx, plan, config)
 	}
@@ -220,7 +220,7 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 	parent, err := acquire("independent", framehost.UseConfig{Owner: setups["provider"].Lifetime(), Scope: scope})
 	testcheck.NoError(t, err)
-	plan, err := host.PlanUnit(ctx, parent.Realm(), refs["consumer"], nil)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{Realm: parent.Realm(), UnitRoots: []frame.UnitRef{refs["consumer"]}})
 	testcheck.NoError(t, err)
 	if use, err := host.AcquireChild(ctx, parent, plan); !errors.Is(err, framehost.ErrDependencyCycle) || use.Valid() {
 		t.Fatalf("nested owner cycle accepted: use=%v error=%v", use, err)
@@ -266,12 +266,12 @@ func TestUseOwnerRejectsForeignDependencyAuthority(t *testing.T) {
 	secondRoot := frame.UnitRef{InstallationID: "second", Release: secondPlugin.Revision(), UnitID: "main"}
 	owner, firstScope := ownerAndScope(t, first)
 	_, secondScope := ownerAndScope(t, second)
-	firstUse, err := first.AcquireUnit(ctx, "", firstRoot, framehost.UseConfig{Owner: owner, Scope: firstScope})
+	firstUse, err := acquire(ctx, first, unitRoot(firstRoot), framehost.UseConfig{Owner: owner, Scope: firstScope})
 	testcheck.NoError(t, err)
-	secondUse, err := second.AcquireUnit(ctx, "", secondRoot, framehost.UseConfig{Owner: owner, Scope: secondScope})
+	secondUse, err := acquire(ctx, second, unitRoot(secondRoot), framehost.UseConfig{Owner: owner, Scope: secondScope})
 	testcheck.ErrorIs(t, err, nil, "external owner could not compose independent Hosts")
 	for _, foreign := range []frame.Lifetime{setup.Lifetime(), firstUse.Lifetime()} {
-		use, err := second.AcquireUnit(ctx, "", secondRoot, framehost.UseConfig{Owner: foreign, Scope: secondScope})
+		use, err := acquire(ctx, second, unitRoot(secondRoot), framehost.UseConfig{Owner: foreign, Scope: secondScope})
 		if use.Valid() {
 			_, _ = use.Close(ctx)
 		}
@@ -297,7 +297,7 @@ func TestHostRejectsForeignDependencyLifetime(t *testing.T) {
 			return nil, nil
 		},
 	})
-	_, err := host.ActivateUnit(ctx, "", frame.UnitRef{InstallationID: "owner", Release: plugin.Revision(), UnitID: "main"})
+	_, err := activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "owner", Release: plugin.Revision(), UnitID: "main"}))
 	testcheck.NoError(t, err)
 	foreign, err := framehost.New(ctx, framehost.Config{Lifetime: lifetime})
 	if foreign.Valid() {
@@ -379,7 +379,7 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 			host := testHost(t, framehost.Config{Authority: protectionAuthority(protection), Limits: framehost.Limits{MaxUses: 1}})
 			root, cleanups := installCleanupProbe(t, host, "provider", "original provider")
 			owner, scope := ownerAndScope(t, host)
-			use, err := host.AcquireUnit(testContext(t), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+			use, err := acquire(testContext(t), host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() != scenario.published || !errors.Is(err, scenario.acquireErr) {
 				t.Fatalf("approval conclusion: published=%v, error=%v", use.Valid(), err)
 			}
@@ -403,7 +403,7 @@ func TestUseApprovalConclusionOwnsSettlement(t *testing.T) {
 			}
 			if !scenario.recovery {
 				localOwner, scope := ownerAndScope(t, host)
-				local, err := host.AcquireUnit(testContext(t), "", root, framehost.UseConfig{Owner: localOwner, Scope: scope})
+				local, err := acquire(testContext(t), host, unitRoot(root), framehost.UseConfig{Owner: localOwner, Scope: scope})
 				testcheck.ErrorIs(t, err, nil, "concluded approval blocked subsequent admission")
 				if outcome, err := local.Close(testContext(t)); !outcome.Released || err != nil {
 					t.Fatalf("subsequent borrow did not retire: %+v, %v", outcome, err)
@@ -449,7 +449,7 @@ func TestInterruptedUseApprovalKeepsOriginalSettlement(t *testing.T) {
 							t.Errorf("approval panic changed: %v", recovered)
 						}
 					}()
-					use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+					use, err := acquire(t.Context(), host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 					if interruption != "error" || use.Valid() || !errors.Is(err, approvalFailure) {
 						t.Errorf("interrupted approval conclusion: use=%v, error=%v", use, err)
 					}
@@ -550,7 +550,7 @@ func acquireProtectedUse(t *testing.T, protection framehost.ExecutionProtection)
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 		Setup:       func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil },
 	})
-	use, err := host.AcquireUnit(testContext(t), "realm", frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
+	use, err := acquire(testContext(t), host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}}}, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
 	testcheck.NoError(t, err)
 	return host, owner, use
 }
@@ -829,9 +829,15 @@ func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 		})
 		root := source("consumer", consumer, "main", "value", contract.Ref())
 		first, second := make(chan error, 1), make(chan error, 1)
-		go func() { _, err := host.ActivateIn(t.Context(), "realm-a", root); first <- err }()
+		go func() {
+			_, err := activate(t.Context(), host, framehost.PlanRequest{Realm: "realm-a", Roots: []frame.ExportRef{root}})
+			first <- err
+		}()
 		<-entered
-		go func() { _, err := host.ActivateIn(t.Context(), "realm-b", root); second <- err }()
+		go func() {
+			_, err := activate(t.Context(), host, framehost.PlanRequest{Realm: "realm-b", Roots: []frame.ExportRef{root}})
+			second <- err
+		}()
 		synctest.Wait()
 		var refused error
 		select {
@@ -847,7 +853,7 @@ func TestPendingConsumerRetainsItsOriginalProviderInstances(t *testing.T) {
 		if !errors.Is(refused, framehost.ErrInUse) || driver.preparations.Load() != 1 {
 			t.Fatalf("pending consumer acquired competing provider instances: preparations=%d error=%v", driver.preparations.Load(), refused)
 		}
-		if _, err := host.ActivateIn(t.Context(), "realm-a", root); err != nil || driver.preparations.Load() != 1 {
+		if _, err := activate(t.Context(), host, framehost.PlanRequest{Realm: "realm-a", Roots: []frame.ExportRef{root}}); err != nil || driver.preparations.Load() != 1 {
 			t.Fatalf("original preparation was replaced: preparations=%d error=%v", driver.preparations.Load(), err)
 		}
 	})
@@ -891,7 +897,7 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 			}
 			consumer := forward("consumer", dependency)
 			root := source("consumer", consumer, "main", "value", contract.Ref())
-			prepared, err := host.ActivateIn(ctx, "realm-a", root)
+			prepared, err := activate(ctx, host, framehost.PlanRequest{Realm: "realm-a", Roots: []frame.ExportRef{root}})
 			testcheck.NoError(t, err)
 			accepted, err = prepared.Snapshot()
 			testcheck.NoError(t, err)
@@ -906,10 +912,10 @@ func TestBindingPreparationRetainsExactProviderInstances(t *testing.T) {
 			config := framehost.UseConfig{Owner: owner, Scope: scope}
 			switch entry {
 			case "activation":
-				_, err = host.ActivateIn(ctx, "realm-b", root)
+				_, err = activate(ctx, host, framehost.PlanRequest{Realm: "realm-b", Roots: []frame.ExportRef{root}})
 			case "declaration":
 				var use framehost.Use
-				use, err = host.AcquireUnit(ctx, "realm-b", root.UnitRef, config)
+				use, err = acquire(ctx, host, framehost.PlanRequest{Realm: "realm-b", UnitRoots: []frame.UnitRef{root.UnitRef}}, config)
 				if use.Valid() {
 					_, _ = use.Close(ctx)
 				}
@@ -988,7 +994,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				owner, scope := ownerAndScope(t, host)
 				activate := func(realm framehost.RealmID) string {
 					t.Helper()
-					plan, err := host.ActivateIn(ctx, realm, root)
+					plan, err := activate(ctx, host, framehost.PlanRequest{Realm: realm, Roots: []frame.ExportRef{root}})
 					testcheck.NoError(t, err)
 					id, err := plan.RootInstance()
 					testcheck.NoError(t, err)
@@ -996,7 +1002,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				}
 				first, second := activate("realm-a"), activate("realm-b")
 				for _, realm := range []framehost.RealmID{"realm-a", "realm-b"} {
-					plan, err := host.PlanWith(ctx, realm, nil, root)
+					plan, err := host.Plan(ctx, framehost.PlanRequest{Realm: realm, Roots: []frame.ExportRef{root}})
 					testcheck.NoError(t, err)
 					accepted, err = plan.Snapshot()
 					testcheck.NoError(t, err)
@@ -1051,9 +1057,9 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 			plugin := installNative(t, host, "provider", frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}})
 			root := frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
 			owner, scope := ownerAndScope(t, host)
-			parent, err := host.AcquireUnit(t.Context(), "original-realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+			parent, err := acquire(t.Context(), host, framehost.PlanRequest{Realm: "original-realm", UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			testcheck.NoError(t, err)
-			plan, err := host.PlanUnit(t.Context(), parent.Realm(), root, nil)
+			plan, err := host.Plan(t.Context(), framehost.PlanRequest{Realm: parent.Realm(), UnitRoots: []frame.UnitRef{root}})
 			testcheck.NoError(t, err)
 			child, err := host.AcquireChild(t.Context(), parent, plan)
 			testcheck.NoError(t, err)
@@ -1065,7 +1071,7 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 			if binding := grandchild.Binding(); len(binding.UnitRoots) != 1 || binding.UnitRoots[0] != root || len(host.Observations()) != 1 {
 				t.Fatalf("descendant prepared another unit or execution: %+v", binding)
 			}
-			other, err := host.PlanUnit(t.Context(), "other-realm", root, nil)
+			other, err := host.Plan(t.Context(), framehost.PlanRequest{Realm: "other-realm", UnitRoots: []frame.UnitRef{root}})
 			testcheck.NoError(t, err)
 			if use, err := host.AcquireChild(t.Context(), parent, other); use.Valid() || !errors.Is(err, frame.ErrContractMismatch) {
 				t.Fatalf("child acquired a plan for another realm: %v, %v", use, err)
@@ -1077,7 +1083,7 @@ func TestAcquireChildInheritsTheOriginalExecution(t *testing.T) {
 			if use, err := host.AcquireChild(t.Context(), parent, plan); use.Valid() || !errors.Is(err, frame.ErrClosed) {
 				t.Fatalf("closed parent admitted another descendant: %v, %v", use, err)
 			}
-			if use, err := host.AcquireUnit(t.Context(), "", root, framehost.UseConfig{}); use.Valid() || !errors.Is(err, frame.ErrInvalid) {
+			if use, err := acquire(t.Context(), host, unitRoot(root), framehost.UseConfig{}); use.Valid() || !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("missing owner was not refused at the boundary: %v, %v", use, err)
 			}
 		})

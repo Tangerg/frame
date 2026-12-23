@@ -169,7 +169,7 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 		testcheck.NoError(t, err)
 		grant, err := h.Admission().OpenScope(t.Context(), "worker-owner")
 		testcheck.NoError(t, err)
-		running, err := h.StartUnit(t.Context(), grant, record.Unit(declaration.ID))
+		running, err := start(t.Context(), h, grant, record.Unit(declaration.ID))
 		testcheck.NoError(t, err)
 		defer func() {
 			testcheck.Check(t, resource.ConfirmReleased(nil))
@@ -205,18 +205,18 @@ func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
 	record, err := h.Install(t.Context(), config)
 	testcheck.NoError(t, err)
 	root := record.Unit(unit.ID)
-	plan, err := h.PlanUnit(t.Context(), "", root, nil)
+	plan, err := h.Plan(t.Context(), unitRoot(root))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, h.Uninstall(t.Context(), config.ID, nil))
 	config.Plugin = define(&replacement)
 	_, err = h.Install(t.Context(), config)
 	testcheck.NoError(t, err)
-	_, err = h.ActivatePlan(t.Context(), "", plan)
+	_, err = h.Activate(t.Context(), plan)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "retained plan admitted another definition")
 	if original != 0 || replacement != 0 {
 		t.Fatal("stale plan entered author code")
 	}
-	if _, err := h.ActivateUnit(t.Context(), "", root); err != nil || replacement != 1 {
+	if _, err := activate(t.Context(), h, unitRoot(root)); err != nil || replacement != 1 {
 		t.Fatalf("current declaration activation: calls=%d, error=%v", replacement, err)
 	}
 }
@@ -251,7 +251,7 @@ func TestDeclaredPlanCannotActivateReplacementDriver(t *testing.T) {
 	}
 	original := install(first.Profile())
 	root := original.Unit(unitID)
-	plan, err := h.PlanUnit(t.Context(), "", root, nil)
+	plan, err := h.Plan(t.Context(), unitRoot(root))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, h.Uninstall(t.Context(), original.ID, nil))
 	install(replacement.Profile())
@@ -259,12 +259,12 @@ func TestDeclaredPlanCannotActivateReplacementDriver(t *testing.T) {
 		_, err := h.ValidatePlanUnder(ctx, plan)
 		return err
 	}), framehost.ErrStaleBinding, "retained plan could authorize a business record")
-	_, err = h.ActivatePlan(t.Context(), "", plan)
+	_, err = h.Activate(t.Context(), plan)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "retained plan reached another driver")
 	if first.preparations != 0 || replacement.preparations != 0 {
 		t.Fatal("stale plan entered driver preparation")
 	}
-	if _, err := h.ActivateUnit(t.Context(), "", root); err != nil || replacement.preparations != 1 {
+	if _, err := activate(t.Context(), h, unitRoot(root)); err != nil || replacement.preparations != 1 {
 		t.Fatalf("current driver activation: calls=%d, error=%v", replacement.preparations, err)
 	}
 }
@@ -322,7 +322,7 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 				t.Fatalf("captured record changed: %+v", record)
 			}
 			source := frame.ExportRef{InstallationID: record.ID, Release: record.Release, UnitID: "main", Export: "result", Contract: contract.Ref()}
-			plan, err := host.Plan(ctx, source)
+			plan, err := host.Plan(ctx, exportRoots(source))
 			testcheck.NoError(t, err)
 			scope, err := host.Admission().OpenScope(ctx, "capture.consumer")
 			testcheck.NoError(t, err)
@@ -389,7 +389,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 		},
 	})
 	root := source("consumer", consumer, "main", "output", output.Ref())
-	plan, err := host.Plan(ctx, root)
+	plan, err := host.Plan(ctx, exportRoots(root))
 	testcheck.NoError(t, err)
 	owner, scope := ownerAndScope(t, host)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
@@ -498,7 +498,7 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	if refs := host.DeclaredExports(output.Ref()); !slices.Equal(refs, []frame.ExportRef{installed.Unit("main").Export("result", output.Ref())}) {
 		t.Fatalf("restored declarations lost their provider: %+v", refs)
 	}
-	_, err = host.ActivateUnit(t.Context(), "", installed.Unit("main"))
+	_, err = activate(t.Context(), host, unitRoot(installed.Unit("main")))
 	testcheck.NoError(t, err)
 	if actual := <-prepared; !bytes.Equal(actual, updated) {
 		t.Errorf("restoration executed a superseded configuration: prepared=%q committed=%q", actual, updated)
@@ -692,7 +692,7 @@ func TestRestorationRequiresOriginalExecutionExitProof(t *testing.T) {
 			},
 		})
 		root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-		_, err := host.ActivateUnit(t.Context(), "", root)
+		_, err := activate(t.Context(), host, unitRoot(root))
 		testcheck.NoError(t, err)
 		testcheck.NoError(t, host.Retire(t.Context(), "worker"))
 		synctest.Wait()
@@ -835,7 +835,7 @@ func TestInstallationWithdrawalRetiresAfterDurableCommit(t *testing.T) {
 					})
 					activated := make(chan error, 1)
 					go func() {
-						_, err := host.ActivateUnit(t.Context(), "", frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"})
+						_, err := activate(t.Context(), host, unitRoot(frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}))
 						activated <- err
 					}()
 					<-entered
@@ -871,7 +871,7 @@ func TestCommittedWithdrawalDrainsUses(t *testing.T) {
 		host := testHost(t, framehost.Config{Authority: installationAuthority(storage)})
 		root, cleanups := installCleanupProbe(t, host, "worker", "original resource")
 		owner, scope := ownerAndScope(t, host)
-		use, err := host.AcquireUnit(t.Context(), "", root, framehost.UseConfig{Owner: owner, Scope: scope})
+		use, err := acquire(t.Context(), host, unitRoot(root), framehost.UseConfig{Owner: owner, Scope: scope})
 		testcheck.NoError(t, err)
 		testcheck.NoError(t, host.Disable(t.Context(), "worker", nil))
 		work, err := use.Enter(t.Context())
@@ -923,7 +923,7 @@ func TestCommittedWithdrawalRetainsOriginalExitProof(t *testing.T) {
 			},
 		})
 		root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-		_, err := host.ActivateUnit(t.Context(), "", root)
+		_, err := activate(t.Context(), host, unitRoot(root))
 		testcheck.NoError(t, err)
 		testcheck.NoError(t, host.Disable(t.Context(), "worker", nil))
 		synctest.Wait()
@@ -931,12 +931,12 @@ func TestCommittedWithdrawalRetainsOriginalExitProof(t *testing.T) {
 			t.Errorf("withdrawal did not retain the original unconfirmed exit: closing=%t cleanups=%d outcome=%+v", closing, cleanups.Load(), outcome)
 		}
 		testcheck.NoError(t, host.Enable(t.Context(), "worker", nil))
-		if _, err := host.ActivateUnit(t.Context(), "", root); !errors.Is(err, framehost.ErrInUse) || preparations.Load() != 1 {
+		if _, err := activate(t.Context(), host, unitRoot(root)); !errors.Is(err, framehost.ErrInUse) || preparations.Load() != 1 {
 			t.Errorf("installation commit substituted for original exit proof: preparations=%d error=%v", preparations.Load(), err)
 		}
 		testcheck.NoError(t, original.ConfirmReleased(nil))
 		testcheck.NoError(t, host.WaitRetired(t.Context(), "worker"))
-		if _, err := host.ActivateUnit(t.Context(), "", root); err != nil || preparations.Load() != 2 {
+		if _, err := activate(t.Context(), host, unitRoot(root)); err != nil || preparations.Load() != 2 {
 			t.Fatalf("late original proof did not admit fresh preparation: preparations=%d error=%v", preparations.Load(), err)
 		}
 		testcheck.NoError(t, host.Retire(t.Context(), "worker"))
@@ -975,7 +975,7 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 			if operation != "install" {
 				testcheck.NoError(t, apply())
 				root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-				_, err := host.ActivateUnit(ctx, "", root)
+				_, err := activate(ctx, host, unitRoot(root))
 				testcheck.NoError(t, err)
 				instanceID = <-prepared
 				if operation == "disable" {
@@ -1047,7 +1047,7 @@ func TestInterruptedEnableRecoversOriginalTransition(t *testing.T) {
 	}
 	testcheck.NoError(t, host.Restore(t.Context(), []*frame.Plugin{plugin}))
 	testcheck.NoError(t, host.Admission().Recover(t.Context(), func(context.Context) error { return nil }))
-	if _, err := host.ActivateUnit(t.Context(), "", records[0].Unit("main")); err != nil || prepared.Load() != 1 {
+	if _, err := activate(t.Context(), host, unitRoot(records[0].Unit("main"))); err != nil || prepared.Load() != 1 {
 		t.Fatalf("recovered enable retained the old fence: setups=%d, error=%v", prepared.Load(), err)
 	}
 }

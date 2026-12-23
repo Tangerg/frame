@@ -89,7 +89,7 @@ const reconnectDelay = 100 * time.Millisecond
 func (c *Client) Inspect(ctx context.Context, text string) (Report, error) {
 	var report Report
 	err := inspectWithReconnect(ctx, func() (admitted bool, err error) {
-		plan, err := c.host.Plan(ctx, c.export)
+		plan, err := c.host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{c.export}})
 		if err != nil {
 			return false, err
 		}

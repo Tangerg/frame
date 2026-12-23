@@ -46,7 +46,7 @@ func TestBridgeChildRecoveryHelper(t *testing.T) {
 	for _, id := range []string{"provider-a", "provider-b"} {
 		plan := e.start(id)
 		root := frame.ExportRef{InstallationID: frame.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-		binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
+		binding, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 		testcheck.NoError(t, err)
 		child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child:"+id, binding, parent.Scope())
 		testcheck.NoError(t, err)

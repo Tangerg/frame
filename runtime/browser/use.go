@@ -82,7 +82,7 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 		if owner != (ExitScope{}) {
 			return plan, owner, nil
 		}
-		return b.activate(ctx, session, binding.Roots[0].UnitRef, plan)
+		return b.activate(ctx, binding.Roots[0].UnitRef, plan)
 	})
 }
 
@@ -93,17 +93,17 @@ func (b *Bridge) ActivateUnit(ctx context.Context, token string, root frame.Unit
 	if err != nil {
 		return ExitScope{}, err
 	}
-	plan, err := b.config.Host.PlanUnit(ctx, session.realm, root, nil)
+	plan, err := b.config.Host.Plan(ctx, framehost.PlanRequest{Realm: session.realm, UnitRoots: []frame.UnitRef{root}})
 	if err != nil {
 		return ExitScope{}, err
 	}
-	_, execution, err := b.activate(ctx, session, root, plan)
+	_, execution, err := b.activate(ctx, root, plan)
 	return execution, err
 }
 
 // activate reads the root's driver after planning. Activation rechecks the
 // plan's installation generations before it can dispatch any setup.
-func (b *Bridge) activate(ctx context.Context, session *realmSession, root frame.UnitRef, plan framehost.BindingPlan) (framehost.BindingPlan, ExitScope, error) {
+func (b *Bridge) activate(ctx context.Context, root frame.UnitRef, plan framehost.BindingPlan) (framehost.BindingPlan, ExitScope, error) {
 	driver, err := b.config.Host.UnitDriver(root)
 	if err != nil {
 		return framehost.BindingPlan{}, ExitScope{}, err
@@ -111,7 +111,7 @@ func (b *Bridge) activate(ctx context.Context, session *realmSession, root frame
 	if driver != b {
 		return framehost.BindingPlan{}, ExitScope{}, framehost.ErrUnavailable
 	}
-	plan, err = b.config.Host.ActivatePlan(ctx, session.realm, plan)
+	plan, err = b.config.Host.Activate(ctx, plan)
 	if err != nil {
 		return framehost.BindingPlan{}, ExitScope{}, err
 	}

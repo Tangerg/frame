@@ -53,7 +53,7 @@ func benchmarkGraph(b *testing.B, count int) (framehost.Host, framehost.BindingP
 	if _, err := host.Install(ctx, framehost.InstallationConfig{ID: "benchmark", Plugin: plugin, Enabled: true}); err != nil {
 		b.Fatal(err)
 	}
-	binding, err := host.Activate(ctx, ref(count-1))
+	binding, err := activate(ctx, host, exportRoots(ref(count-1)))
 	testcheck.NoError(b, err)
 	scope, err := host.Admission().OpenScope(ctx, "benchmark")
 	testcheck.NoError(b, err)
@@ -68,7 +68,7 @@ func BenchmarkPlanDependencyChain(b *testing.B) {
 			testcheck.NoError(b, err)
 			b.ReportAllocs()
 			for b.Loop() {
-				_, err := host.Plan(b.Context(), snapshot.Roots...)
+				_, err := host.Plan(b.Context(), exportRoots(snapshot.Roots...))
 				testcheck.NoError(b, err)
 			}
 		})
@@ -116,7 +116,7 @@ func BenchmarkBorrowBesideSharedRoots(b *testing.B) {
 			for _, unit := range snapshot.Units[len(snapshot.Units)-count:] {
 				roots = append(roots, unit.Source.Export("value", snapshot.Roots[0].Contract))
 			}
-			binding, err := host.Activate(b.Context(), roots...)
+			binding, err := activate(b.Context(), host, exportRoots(roots...))
 			testcheck.NoError(b, err)
 			owner := frame.NewLifetime(b.Context())
 			defer owner.Close(context.Background())
@@ -230,7 +230,7 @@ func BenchmarkTwoPointSelectionAndAcquire(b *testing.B) {
 			installed, err := host.Install(ctx, framehost.InstallationConfig{ID: "providers", Plugin: plugin, Enabled: true})
 			testcheck.NoError(b, err)
 			for _, unit := range units {
-				if _, err := host.StartUnit(ctx, scope, installed.Unit(unit.Declaration.ID)); err != nil {
+				if _, err := start(ctx, host, scope, installed.Unit(unit.Declaration.ID)); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -241,7 +241,7 @@ func BenchmarkTwoPointSelectionAndAcquire(b *testing.B) {
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				snapshot, err := host.Snapshot(ctx, refs...)
+				snapshot, err := host.Snapshot(ctx, "", refs...)
 				testcheck.NoError(b, err)
 				selected := make([]framehost.SelectionRef, 0, len(points))
 				for _, point := range points {

@@ -14,6 +14,7 @@ import (
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func authorFixture(t *testing.T) browserauthor.Artifact {
@@ -113,7 +114,9 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	if err != nil || len(dependencies) != 0 {
 		t.Fatalf("sealed plan retained dependencies: %+v %v", dependencies, err)
 	}
-	_, err = host.ActivateUnit(ctx, credentials.Realm, view)
+	next, err := host.Plan(ctx, framehost.PlanRequest{Realm: credentials.Realm, UnitRoots: []frame.UnitRef{view}})
+	testcheck.NoError(t, err)
+	_, err = host.Activate(ctx, next)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "sealed Realm admitted another activation")
 	untouched, err := bridge.Poll(ctx, other.Token, browser.PollRequest{})
 	if err != nil || untouched.Sealed {

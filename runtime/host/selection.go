@@ -54,11 +54,9 @@ type Selection[M, V any] struct{ value SelectionRef }
 
 func (s Selection[M, V]) Ref() SelectionRef { return s.value }
 
-func (h *hostState) Snapshot(ctx context.Context, points ...frame.ContractRef) (Snapshot, error) {
-	return h.SnapshotIn(ctx, "", points...)
-}
-
-func (h *hostState) SnapshotIn(ctx context.Context, realm RealmID, points ...frame.ContractRef) (Snapshot, error) {
+// Snapshot reads what a consumer in realm can choose from. A consumer outside
+// every Realm passes none.
+func (h *hostState) Snapshot(ctx context.Context, realm RealmID, points ...frame.ContractRef) (Snapshot, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return Snapshot{}, err
 	}

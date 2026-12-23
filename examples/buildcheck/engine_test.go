@@ -46,7 +46,9 @@ func install(t *testing.T, ctx context.Context, e buildcheck.Engine, id string, 
 	for _, export := range exports {
 		roots = append(roots, frame.ExportRef{InstallationID: frame.InstallationID(id), Release: plugin.Revision(), UnitID: "main", Export: export.Name, Contract: export.Contract})
 	}
-	_, err = e.Host().Activate(ctx, roots...)
+	plan, err := e.Host().Plan(ctx, framehost.PlanRequest{Roots: roots})
+	testcheck.NoError(t, err)
+	_, err = e.Host().Activate(ctx, plan)
 	testcheck.NoError(t, err)
 }
 
@@ -286,7 +288,9 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	_, err = e.Host().Install(ctx, framehost.InstallationConfig{ID: "mutable-around", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	root := frame.ExportRef{InstallationID: "mutable-around", Release: plugin.Revision(), UnitID: "main", Export: "tail", Contract: e.Contracts().Around.Ref()}
-	_, err = e.Host().Activate(ctx, root)
+	plan, err := e.Host().Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
+	testcheck.NoError(t, err)
+	_, err = e.Host().Activate(ctx, plan)
 	testcheck.NoError(t, err)
 	type outcome struct {
 		result buildcheck.Result
@@ -295,7 +299,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	finished := make(chan outcome, 1)
 	go func() { result, err := e.Run(ctx); finished <- outcome{result, err} }()
 	testcheck.Await(t, ctx, entered, "around did not reach its original admitted call")
-	snapshot, err := e.Host().Snapshot(ctx, e.Contracts().Around.Ref())
+	snapshot, err := e.Host().Snapshot(ctx, "", e.Contracts().Around.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, e.Contracts().Around)
 	testcheck.NoError(t, err)

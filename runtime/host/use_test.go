@@ -25,7 +25,7 @@ func TestUseRetirementEndsItsAdmissionAndChildren(t *testing.T) {
 	})
 	owner, scope := ownerAndScope(t, host)
 	root := frame.UnitRef{InstallationID: "use-handle", Release: plugin.Revision(), UnitID: "main"}
-	plan, err := host.PlanUnit(ctx, "", root, nil)
+	plan, err := host.Plan(ctx, unitRoot(root))
 	testcheck.NoError(t, err)
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
@@ -66,11 +66,11 @@ func TestChildAdmissionCapturesOriginalParentBeforePreparation(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	root := frame.UnitRef{InstallationID: "use-parent", Release: plugin.Revision(), UnitID: "parent"}
 	var err error
-	parent, err = host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
+	parent, err = acquire(ctx, host, unitRoot(root), framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	original := parent
 	root.UnitID = "child"
-	plan, err := host.PlanUnit(ctx, "", root, nil)
+	plan, err := host.Plan(ctx, unitRoot(root))
 	testcheck.NoError(t, err)
 	child, err := host.AcquireChild(ctx, parent, plan)
 	testcheck.ErrorIs(t, err, nil, "preparation replaced the admitted parent")
@@ -99,7 +99,7 @@ func TestWithUseRetainsEarlyRetirementFailures(t *testing.T) {
 				}
 			})
 			plugin := installNative(t, host, "worker", frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil }})
-			plan, err := host.PlanUnit(t.Context(), "", frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}, nil)
+			plan, err := host.Plan(t.Context(), unitRoot(frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}))
 			testcheck.NoError(t, err)
 			grant, err := host.Admission().OpenScope(t.Context(), "scope-owner")
 			testcheck.NoError(t, err)
@@ -171,7 +171,7 @@ func TestUseRetiresWhenItsOriginalLifetimeCloses(t *testing.T) {
 					Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 					Setup:       func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil },
 				})
-				plan, err := host.PlanUnit(ctx, "", frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}, nil)
+				plan, err := host.Plan(ctx, unitRoot(frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}))
 				testcheck.NoError(t, err)
 				owner, scope := ownerAndScope(t, host)
 				config := framehost.UseConfig{Owner: owner, Scope: scope}
@@ -218,7 +218,7 @@ func TestConfirmedUseRetirementWinsCanceledWait(t *testing.T) {
 		Setup:       func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil },
 	})
 	owner, scope := ownerAndScope(t, host)
-	use, err := host.AcquireUnit(ctx, "", frame.UnitRef{InstallationID: "retired", Release: plugin.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope})
+	use, err := acquire(ctx, host, unitRoot(frame.UnitRef{InstallationID: "retired", Release: plugin.Revision(), UnitID: "main"}), framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	original, err := use.Close(ctx)
 	if err != nil || !original.Released {
@@ -278,7 +278,7 @@ func TestUseOwnerCancellationSettlesOnceAcrossAdmission(t *testing.T) {
 			scope, err := host.Admission().OpenScope(ctx, "test-caller")
 			testcheck.NoError(t, err)
 			unit := frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-			use, err := host.AcquireUnit(ctx, "test-realm", unit, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "test-execution"})
+			use, err := acquire(ctx, host, framehost.PlanRequest{Realm: "test-realm", UnitRoots: []frame.UnitRef{unit}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "test-execution"})
 			var outcome frame.CloseOutcome
 			if duringAdmission {
 				if use.Valid() || !errors.Is(err, frame.ErrClosed) {
@@ -341,11 +341,11 @@ func TestUseFollowsInstallationScopeForPreactivatedInstance(t *testing.T) {
 					},
 				})
 				root := source("provider", plugin, "main", "value", point.Ref())
-				_, err = host.Activate(ctx, root)
+				_, err = activate(ctx, host, exportRoots(root))
 				testcheck.NoError(t, err)
-				plan, err := host.Plan(ctx, root)
+				plan, err := host.Plan(ctx, exportRoots(root))
 				if scenario.captured {
-					snapshot, snapshotErr := host.Snapshot(ctx, point.Ref())
+					snapshot, snapshotErr := host.Snapshot(ctx, "", point.Ref())
 					testcheck.NoError(t, snapshotErr)
 					candidates, selectionErr := framehost.Candidates(snapshot, point)
 					testcheck.NoError(t, selectionErr)
@@ -403,9 +403,9 @@ func TestInstallationScopeFenceKeepsOriginalFailedSettlement(t *testing.T) {
 			},
 		})
 		root := frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-		_, err := host.ActivateUnit(ctx, "", root)
+		_, err := activate(ctx, host, unitRoot(root))
 		testcheck.NoError(t, err)
-		plan, err := host.PlanUnit(ctx, "realm", root, nil)
+		plan, err := host.Plan(ctx, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{root}})
 		testcheck.NoError(t, err)
 		owner := frame.NewLifetime(t.Context())
 		defer owner.Close(context.Background())
@@ -497,7 +497,7 @@ func TestUseRetiresAfterOriginalAuthorityCancellation(t *testing.T) {
 				})
 				owner, grant := ownerAndScope(t, host)
 				root := frame.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}
-				use, err := host.AcquireUnit(ctx, "realm", root, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
+				use, err := acquire(ctx, host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: grant, ExecutionID: "original-execution"})
 				testcheck.NoError(t, err)
 				defer use.Close(context.Background())
 				originalContext := use.Context()
@@ -558,7 +558,7 @@ func TestHostOwnedUseConsumesOneResource(t *testing.T) {
 	root, cleanups := installCleanupProbe(t, host, "worker", "worker")
 	grant, err := host.Admission().OpenScope(ctx, "caller")
 	testcheck.NoError(t, err)
-	use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: lifetime, Scope: grant})
+	use, err := acquire(ctx, host, unitRoot(root), framehost.UseConfig{Owner: lifetime, Scope: grant})
 	testcheck.ErrorIs(t, err, nil, "one instance and its host-owned use exceeded two resources")
 	if outcome, err := use.Close(ctx); err != nil || !outcome.Released {
 		t.Fatalf("host-owned use did not release: %+v, %v", outcome, err)
@@ -631,7 +631,7 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 				root, cleanups := installCleanupProbe(t, host, "provider", "original provider")
 				scope, err := host.Admission().OpenScope(t.Context(), "consumer")
 				testcheck.NoError(t, err)
-				use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+				use, err := acquire(t.Context(), host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 				if use.Valid() || !errors.Is(err, frame.ErrClosed) {
 					t.Errorf("closed owner published its grant: %v, %v", use, err)
 				}
@@ -701,7 +701,7 @@ func TestUseReservesLocalCapacityBeforeProtection(t *testing.T) {
 			scope, err := host.Admission().OpenScope(t.Context(), "consumer")
 			testcheck.NoError(t, err)
 			root := frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-			use, err := host.AcquireUnit(t.Context(), "realm", root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+			use, err := acquire(t.Context(), host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() || !errors.Is(err, frame.ErrCapacity) || protection.approvals.Load() != 0 {
 				t.Fatalf("protection preceded its local capacity: %v, %v, approvals=%d", use, err, protection.approvals.Load())
 			}
@@ -739,7 +739,7 @@ func TestInvalidUseIdentityIsRejectedBeforePreparation(t *testing.T) {
 			})
 			owner, scope := ownerAndScope(t, host)
 			root := frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}
-			use, err := host.AcquireUnit(t.Context(), test.realm, root, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: test.execution})
+			use, err := acquire(t.Context(), host, framehost.PlanRequest{Realm: test.realm, UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: test.execution})
 			if use.Valid() || !errors.Is(err, frame.ErrInvalid) {
 				t.Fatalf("invalid use identity was admitted: %v", err)
 			}
@@ -782,7 +782,7 @@ func TestUseAdmissionReadsOriginalOwners(t *testing.T) {
 				},
 			})
 			root := source("consumer", consumer, "main", "call", output.Ref())
-			plan, err := host.Plan(ctx, root)
+			plan, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 			testcheck.NoError(t, err)
@@ -857,7 +857,7 @@ func TestUseGrantRechecksRuntimeAfterApproval(t *testing.T) {
 				return framehost.Committed, nil
 			}
 			owner, scope := ownerAndScope(t, host)
-			use, err := host.AcquireUnit(ctx, "approval", frame.UnitRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
+			use, err := acquire(ctx, host, framehost.PlanRequest{Realm: "approval", UnitRoots: []frame.UnitRef{{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "main"}}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "original-execution"})
 			if use.Valid() || !errors.Is(err, frame.ErrClosed) {
 				if use.Valid() {
 					_, _ = use.Close(ctx)
@@ -900,7 +900,7 @@ func TestCaptureRespectsOriginalProviderGrantAndWithdrawal(t *testing.T) {
 				},
 			})
 			dependency := source("provider", provider, "main", "value", input.Ref())
-			running, err := host.StartUnit(ctx, scope, dependency.UnitRef)
+			running, err := start(ctx, host, scope, dependency.UnitRef)
 			testcheck.NoError(t, err)
 			if transitive {
 				middle := installNative(t, host, "middle", frame.Unit{
@@ -920,11 +920,11 @@ func TestCaptureRespectsOriginalProviderGrantAndWithdrawal(t *testing.T) {
 				},
 			})
 			root := source("consumer", consumer, "main", "read", output.Ref())
-			initial, err := host.AcquireUnit(ctx, "", root.UnitRef, config)
+			initial, err := acquire(ctx, host, unitRoot(root.UnitRef), config)
 			testcheck.NoError(t, err)
 			_, err = initial.Close(ctx)
 			testcheck.NoError(t, err)
-			snapshot, err := host.Snapshot(ctx, output.Ref())
+			snapshot, err := host.Snapshot(ctx, "", output.Ref())
 			testcheck.NoError(t, err)
 			candidates, err := snapshot.Candidates(output.Ref())
 			testcheck.NoError(t, err)
@@ -961,7 +961,7 @@ func TestCaptureRespectsOriginalProviderGrantAndWithdrawal(t *testing.T) {
 				}
 				t.Errorf("captured admission extended an original draining provider: use=%v error=%v", next, err)
 			}
-			if next, err := host.AcquireUnit(ctx, "", root.UnitRef, config); next.Valid() || err == nil {
+			if next, err := acquire(ctx, host, unitRoot(root.UnitRef), config); next.Valid() || err == nil {
 				if next.Valid() {
 					defer next.Close(context.Background())
 				}
@@ -997,7 +997,7 @@ func TestRootWithdrawalPrecedesReleaseAndCannotFollowASuccessor(t *testing.T) {
 	owner, scope := ownerAndScope(t, host)
 	acquire := func() (framehost.Use, framehost.InstanceRef) {
 		t.Helper()
-		use, err := host.AcquireUnit(ctx, "", root, framehost.UseConfig{Owner: owner, Scope: scope})
+		use, err := acquire(ctx, host, unitRoot(root), framehost.UseConfig{Owner: owner, Scope: scope})
 		testcheck.NoError(t, err)
 		ref, err := use.RootInstance(ctx, root)
 		testcheck.NoError(t, err)

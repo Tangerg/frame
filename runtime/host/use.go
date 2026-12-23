@@ -58,6 +58,9 @@ type useBorrow struct {
 	members       []*publication
 	index         memberIndex
 	instanceHolds []instanceHold
+	// reach names each instance of the held graphs once, because every admission
+	// inside the Use checks them all.
+	reach         []*unitInstance
 	stops         []func() bool
 	hostResource  frame.ResourceHandle
 	ownerResource frame.ResourceHandle
@@ -176,11 +179,9 @@ func (u *useBorrow) validate() error {
 	if err := u.host.admission.ValidateScope(u.scope); err != nil {
 		return err
 	}
-	for _, hold := range u.instanceHolds {
-		for _, instance := range hold.instance.graph {
-			if instance.lifetime.IsClosing() {
-				return frame.ErrClosed
-			}
+	for _, instance := range u.reach {
+		if instance.lifetime.IsClosing() {
+			return frame.ErrClosed
 		}
 	}
 	return nil
@@ -418,26 +419,26 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	if err := h.validateUseOwnerLocked(use.owner, slices.Values(instances)); err != nil {
 		return err
 	}
-	for _, instance := range instances {
-		if err := use.holdLocked(instance); err != nil {
-			return err
-		}
-	}
-	return nil
+	return use.holdLocked(instances)
 }
 
-func (u *useBorrow) holdLocked(instance *unitInstance) error {
-	for _, member := range instance.graph {
-		if !member.accepts(u.scope) {
+// holdLocked holds the roots of this Use, whose frozen graphs cannot change
+// until it releases them.
+func (u *useBorrow) holdLocked(roots []*unitInstance) error {
+	for _, root := range roots {
+		hold, err := root.hold()
+		if err != nil {
+			return err
+		}
+		u.instanceHolds = append(u.instanceHolds, hold)
+		u.stops = append(u.stops, hold.onInstanceCancel(func(cause error) { u.lifetime.BeginClose(cause) }))
+	}
+	u.reach = uniteGraphs(u.instanceHolds)
+	for _, instance := range u.reach {
+		if !instance.accepts(u.scope) {
 			return ErrFenced
 		}
 	}
-	hold, err := instance.hold()
-	if err != nil {
-		return err
-	}
-	u.instanceHolds = append(u.instanceHolds, hold)
-	u.stops = append(u.stops, hold.onInstanceCancel(func(cause error) { u.lifetime.BeginClose(cause) }))
 	return nil
 }
 

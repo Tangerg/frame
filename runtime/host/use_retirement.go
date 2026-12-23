@@ -79,6 +79,7 @@ func (u *useBorrow) release(diagnostic error) {
 	u.members = nil
 	u.index = memberIndex{}
 	u.instanceHolds = nil
+	u.reach = nil
 	u.stops = nil
 	u.hostResource = frame.ResourceHandle{}
 	u.ownerResource = frame.ResourceHandle{}

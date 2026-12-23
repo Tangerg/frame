@@ -104,6 +104,32 @@ func BenchmarkNativeValueBorrow(b *testing.B) {
 	}
 }
 
+// Admission inside a Use follows the instances it can reach, not how many of
+// its roots share them.
+func BenchmarkBorrowBesideSharedRoots(b *testing.B) {
+	for _, count := range []int{1, 32} {
+		b.Run(fmt.Sprintf("roots-%d", count), func(b *testing.B) {
+			host, chain, scope := benchmarkGraph(b, 32)
+			snapshot, err := chain.Snapshot()
+			testcheck.NoError(b, err)
+			var roots []frame.ExportRef
+			for _, unit := range snapshot.Units[len(snapshot.Units)-count:] {
+				roots = append(roots, unit.Source.Export("value", snapshot.Roots[0].Contract))
+			}
+			binding, err := host.Activate(b.Context(), roots...)
+			testcheck.NoError(b, err)
+			owner := frame.NewLifetime(b.Context())
+			defer owner.Close(context.Background())
+			use, err := host.Acquire(b.Context(), binding, framehost.UseConfig{Owner: owner, Scope: scope})
+			testcheck.NoError(b, err)
+			b.ReportAllocs()
+			for b.Loop() {
+				testcheck.NoError(b, framehost.BorrowExport(b.Context(), use, snapshot.Roots[0], func(context.Context, int) error { return nil }))
+			}
+		})
+	}
+}
+
 func BenchmarkBindingAcquireAndClose(b *testing.B) {
 	for _, count := range []int{1, 8, 32} {
 		b.Run(fmt.Sprintf("units-%d", count), func(b *testing.B) {

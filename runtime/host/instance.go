@@ -249,21 +249,28 @@ func (i *unitInstance) holdProvidersLocked(planned map[frame.UnitRef]*unitInstan
 	return resources, nil
 }
 
-// Each direct provider has already frozen its graph. Sharing a provider
-// through several imports must name its execution only once in the snapshot.
-func (i *unitInstance) freezeGraph() {
+// uniteGraphs names each instance of the held graphs once, providers first.
+func uniteGraphs(holds []instanceHold) []*unitInstance {
+	var united []*unitInstance
 	seen := make(map[*unitInstance]bool)
-	i.graphRealm = i.realm
-	for _, hold := range i.providerHolds {
-		i.graphRealm = cmp.Or(i.graphRealm, hold.instance.graphRealm)
-		for _, provider := range hold.instance.graph {
-			if !seen[provider] {
-				seen[provider] = true
-				i.graph = append(i.graph, provider)
+	for _, hold := range holds {
+		for _, instance := range hold.instance.graph {
+			if !seen[instance] {
+				seen[instance] = true
+				united = append(united, instance)
 			}
 		}
 	}
-	i.graph = append(i.graph, i)
+	return united
+}
+
+// Each direct provider has already frozen its graph.
+func (i *unitInstance) freezeGraph() {
+	i.graphRealm = i.realm
+	for _, hold := range i.providerHolds {
+		i.graphRealm = cmp.Or(i.graphRealm, hold.instance.graphRealm)
+	}
+	i.graph = append(uniteGraphs(i.providerHolds), i)
 	source := i.binding.Source
 	i.snapshot = BindingSnapshot{
 		Roots: lo.Map(i.unit.Exports, func(export frame.ExportDeclaration, _ int) frame.ExportRef {

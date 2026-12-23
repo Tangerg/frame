@@ -1,14 +1,20 @@
 import { FrameError, type Lifetime } from "@frame/sdk";
-import type { ExitScope } from "../protocol.generated.js";
+import type { CommandID, ExitScope } from "../protocol.generated.js";
 import type { ControlChannel } from "./control.js";
+import { onRelease } from "./scope.js";
 
-/** The exits that a Runtime owes its Host, each from the start of its scope to the acknowledged proof. */
-export class ProofOutbox {
+/** What only a Runtime can tell its Host: a scope has exited, or nothing will come of a command. */
+type Statement =
+  { readonly method: "prove"; readonly input: ExitScope } | { readonly method: "withdraw"; readonly input: CommandID };
+
+/** The statements that a Runtime owes its Host, each until it is acknowledged. */
+export class Outbox {
   readonly recorded = new EventTarget();
   readonly #capacity: number;
+  // Every scope will have to state its exit, so it takes its place from the start.
   readonly #running = new Set<ExitScope>();
-  // Proofs leave in the order of the exits: a Use exits before the scope that owns it.
-  readonly #pending = new Map<ExitScope, () => void>();
+  // Statements leave in the order in which they became true: a Use exits before the scope that owns it.
+  readonly #pending = new Map<Statement, () => void>();
   #delivery?: Promise<void>;
 
   constructor(capacity: number) {
@@ -24,23 +30,34 @@ export class ProofOutbox {
       throw new FrameError("capacity", "unacknowledged proof capacity reached");
     const lifetime = open();
     this.#running.add(scope);
-    lifetime.observeExit((outcome) => {
-      if (outcome.status !== "released") return;
+    onRelease(lifetime, () => {
       this.#running.delete(scope);
-      this.#pending.set(scope, settled);
-      this.recorded.dispatchEvent(new Event("recorded"));
+      this.#record({ method: "prove", input: scope }, settled);
     });
     return lifetime;
   }
 
-  get pending(): readonly ExitScope[] {
-    return Object.freeze([...this.#pending.keys()]);
+  /** Gives up what a command creates. Settled runs once the Host holds nothing of it and never will. */
+  withdraw(command: CommandID, settled: () => void): void {
+    this.#record({ method: "withdraw", input: command }, settled);
+  }
+
+  #record(statement: Statement, settled: () => void): void {
+    this.#pending.set(statement, settled);
+    this.recorded.dispatchEvent(new Event("recorded"));
+  }
+
+  /** The exits that the Host has yet to acknowledge. */
+  get proofs(): readonly ExitScope[] {
+    const proofs: ExitScope[] = [];
+    for (const { method, input } of this.#pending.keys()) if (method === "prove") proofs.push(input);
+    return Object.freeze(proofs);
   }
   get empty(): boolean {
     return this.#running.size + this.#pending.size === 0;
   }
 
-  /** Joins the delivery in progress, which also takes the proofs recorded while it lasts. */
+  /** Joins the delivery in progress, which also takes the statements recorded while it lasts. */
   flush(channel: () => ControlChannel): Promise<void> {
     if (this.#delivery) return this.#delivery;
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -51,24 +68,24 @@ export class ProofOutbox {
 
   async #deliver(channel: () => ControlChannel): Promise<void> {
     try {
-      for (const [scope, settled] of this.#pending) {
-        await this.#prove(scope, channel);
-        this.#pending.delete(scope);
+      for (const [statement, settled] of this.#pending) {
+        await this.#state(statement, channel);
+        this.#pending.delete(statement);
         settled();
       }
     } finally {
-      // Cleared in the turn of the last check, so that a later proof never joins a delivery that has ended.
+      // Cleared in the turn of the last check, so that a later statement never joins a delivery that has ended.
       this.#delivery = undefined;
     }
   }
 
-  async #prove(scope: ExitScope, channel: () => ControlChannel): Promise<void> {
+  async #state({ method, input }: Statement, channel: () => ControlChannel): Promise<void> {
     for (;;) {
       const current = channel();
       try {
-        return await current.request("prove", scope);
+        return await current.request(method, input);
       } catch (error) {
-        // The channel that replaced this one states the exit again.
+        // The channel that replaced this one states it again.
         if (!current.retired) throw error;
       }
     }

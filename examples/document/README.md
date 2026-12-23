@@ -112,7 +112,7 @@ windows and cache deletion are never exit evidence. **Reconnect Host** lets a
 surviving page deliver old proofs after reconstruction, limited to cleanup.
 After release, **Reload page** becomes available and a fresh approval needs the
 token again. `PreviewConnection` owns the idle, opening, opened, resident and
-released states; `PreviewSession` owns the acquisition and its Use. Changing the
+released states; `PreviewSession` owns the Use of the mounted preview. Changing the
 task ID clears the previous result and retires its preview Use through the
 original session.
 

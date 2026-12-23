@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { defineUnit, Lifetime } from "@frame/sdk";
-import type { AcquireRequest, ControlInputs, ExitScope, ReadyReport } from "../protocol.generated.js";
+import type { ControlInputs, ExitScope, ReadyReport } from "../protocol.generated.js";
 import type { RealmError } from "./error.js";
 import { HTTPControl } from "./http.js";
 import { ControlPump } from "./pump.js";
@@ -16,23 +16,27 @@ interface Request {
 }
 
 const execution: ExitScope = { executionId: "execution" };
-const use: ExitScope = { ...execution, useId: "use" };
+const use: ExitScope = { ...execution, useId: "use-1" };
 const approved = plan("execution", "unit", { exports: [{ name: "files", contract: files.ref }] });
-const acquisition: AcquireRequest = { operationId: "acquisition", owner: execution, reads: [], selections: [] };
+const acquisition = { owner: execution, reads: [], selections: [] };
 
+const sends = (method: Request["method"]) => (request: Request) => request.method === method;
 const admits = (useId?: string) => (request: Request) =>
   request.method === "admit" && (request.input as ExitScope).useId === useId;
 
-/** Every request that work of the Runtime waits for, and the exits it owes if it closes meanwhile. */
-const requests = [
-  { name: "a read", is: ({ method }: Request) => method === "poll", exits: [] },
-  { name: "the admission of an execution", is: admits(), exits: [execution] },
-  { name: "a ready report", is: ({ method }: Request) => method === "ready", exits: [execution] },
-  { name: "an acquisition", is: ({ method }: Request) => method === "acquire", exits: [execution] },
-  { name: "the admission of a Use", is: admits(use.useId), exits: [use, execution] },
-  { name: "an exit", is: ({ method }: Request) => method === "prove", exits: [use, use, execution] },
+/** Requests that are repeated until they are answered, and what a Runtime that closes meanwhile states. */
+const lasting = [
+  { name: "a read", is: sends("poll"), exits: [], withdrawals: [] },
+  { name: "the admission of an execution", is: admits(), exits: [execution], withdrawals: [] },
+  { name: "a ready report", is: sends("ready"), exits: [execution], withdrawals: [] },
+  { name: "an exit", is: sends("prove"), exits: [use, use, execution], withdrawals: [] },
 ] as const;
-type Suspended = (typeof requests)[number];
+/** Requests of an acquisition, which is given up instead. */
+const acquiring = [
+  { name: "an acquisition", is: sends("acquire"), exits: [execution], withdrawals: [{ slot: 0, turn: 1 }] },
+  { name: "the admission of a Use", is: admits(use.useId), exits: [use, execution], withdrawals: [] },
+] as const;
+type Suspended = (typeof lasting | typeof acquiring)[number];
 
 /** One Host behind two endpoints. The original one never answers the first of the suspended requests. */
 async function recoveryFixture({ name, is }: Suspended) {
@@ -40,10 +44,11 @@ async function recoveryFixture({ name, is }: Suspended) {
   const suspended = Promise.withResolvers<void>();
   const disconnected = Promise.withResolvers<void>();
   let held = false;
+  let uses = 0;
   const reported = () => (received.find(({ method }) => method === "ready")!.input as ReadyReport).objects;
   const answers: Partial<Record<Request["method"], () => unknown>> = {
     poll: () => idle,
-    acquire: () => ({ id: use.useId, owner: execution, objects: reported().map(({ objectId }) => objectId) }),
+    acquire: () => ({ id: `use-${++uses}`, owner: execution, objects: reported().map(({ objectId }) => objectId) }),
   };
   const server = createServer(async (request, response) => {
     const { method, input } = JSON.parse((await request.setEncoding("utf8").toArray()).join("")) as Request;
@@ -120,7 +125,7 @@ async function recoveryFixture({ name, is }: Suspended) {
 }
 
 describe("an unanswered control request", () => {
-  it.each(requests)("moves $name to the channel that replaces its own", async (suspended) => {
+  it.each(lasting)("moves $name to the channel that replaces its own", async (suspended) => {
     const f = await recoveryFixture(suspended);
     await f.runtime.reconnect(f.replacement);
     await f.disconnected;
@@ -135,13 +140,32 @@ describe("an unanswered control request", () => {
     expect(f.runtime.pendingProofs).toEqual([]);
   });
 
-  it.each(requests)("does not keep the Runtime from closing while it waits for $name", async (suspended) => {
+  it.each(acquiring)("ends $name over the replacement, where its caller may acquire anew", async (suspended) => {
     const f = await recoveryFixture(suspended);
-    await f.pump.close();
-    await f.outcome;
+    await f.runtime.reconnect(f.replacement);
     await f.disconnected;
-    expect(f.received(({ method }) => method === "prove")).toEqual(suspended.exits);
-    expect(f.released).toHaveBeenCalledTimes(f.setup.mock.calls.length);
+    expect(await f.outcome).toBe("outcome_unknown");
+    await f.again();
+    await f.runtime.flushProofs();
+    expect(f.received(sends("withdraw"))).toEqual(suspended.withdrawals);
+    // The execution still runs.
+    expect(f.received(sends("prove"))).toEqual(suspended.exits.slice(0, -1));
+    expect(f.setup).toHaveBeenCalledOnce();
+    await f.pump.close();
     expect(f.runtime.pendingProofs).toEqual([]);
   });
+
+  it.each([...lasting, ...acquiring])(
+    "does not keep the Runtime from closing while it waits for $name",
+    async (suspended) => {
+      const f = await recoveryFixture(suspended);
+      await f.pump.close();
+      await f.outcome;
+      await f.disconnected;
+      expect(f.received(sends("prove"))).toEqual(suspended.exits);
+      expect(f.received(sends("withdraw"))).toEqual(suspended.withdrawals);
+      expect(f.released).toHaveBeenCalledTimes(f.setup.mock.calls.length);
+      expect(f.runtime.pendingProofs).toEqual([]);
+    },
+  );
 });

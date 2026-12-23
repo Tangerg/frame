@@ -5,5 +5,5 @@ export type { EventRoute } from "./route.js";
 export type { Publication } from "./publication.js";
 export { type ModuleLease } from "./modules.js";
 export { select, type Choice } from "./selection.js";
-export { isControlRefusal, type ConnectionState } from "./control.js";
+export type { ConnectionState } from "./control.js";
 export { RealmError, type RealmErrorCode } from "./error.js";

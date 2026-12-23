@@ -2,7 +2,7 @@ import type { ContractRef } from "@frame/sdk";
 import type { AcquireRequest, ExitScope, Snapshot } from "../../protocol.generated.js";
 import { retryable } from "../../retryable.js";
 import { RealmError } from "../error.js";
-import { isControlRefusal, type RealmSession, type Use } from "../index.js";
+import type { RealmSession, Use } from "../index.js";
 
 export interface Query<T> {
   readonly points: readonly ContractRef[];
@@ -12,13 +12,11 @@ export interface Query<T> {
 
 /** Calls one query within one Use. */
 export class QueryTask<T> {
-  /** Releases the Use, including one that a lost reply left at the Host. */
+  /** Releases the Use, once a run that is still to acquire it has ended. */
   readonly close = retryable(() => this.#close());
   readonly #session: RealmSession;
   readonly #owner: ExitScope;
   readonly #query: Query<T>;
-  // Kept until the Host has answered it, so that asking again never acquires a second Use.
-  #request?: AcquireRequest;
   #use?: Use;
   #call?: Promise<T>;
   #closing = false;
@@ -37,34 +35,21 @@ export class QueryTask<T> {
   }
 
   async #start(): Promise<T> {
-    let use: Use;
     try {
-      use = await this.#acquire();
+      this.#use = await this.#acquire();
       this.#assertOpen();
     } catch (error) {
       this.#call = undefined;
       throw error;
     }
-    return this.#query.call(use);
+    return this.#query.call(this.#use);
   }
 
   async #acquire(): Promise<Use> {
-    this.#request ??= await this.#choose();
-    try {
-      this.#use = await this.#session.acquire(this.#request);
-      this.#request = undefined;
-      return this.#use;
-    } catch (error) {
-      if (isControlRefusal(error)) this.#request = undefined;
-      throw error;
-    }
-  }
-
-  async #choose(): Promise<AcquireRequest> {
     const snapshot = await this.#session.snapshot(this.#query.points);
     this.#assertOpen();
     const selections = this.#query.select(snapshot);
-    return { operationId: crypto.randomUUID(), owner: this.#owner, reads: snapshot.reads, selections };
+    return this.#session.acquire({ owner: this.#owner, reads: snapshot.reads, selections });
   }
 
   #assertOpen(): void {
@@ -73,13 +58,7 @@ export class QueryTask<T> {
 
   async #close(): Promise<void> {
     this.#closing = true;
-    // A run that has yet to acquire its Use ends before the call and reports why.
     if (!this.#use) await this.#call?.catch(() => {});
-    try {
-      if (this.#request) await this.#acquire();
-    } catch (error) {
-      if (this.#request) throw error;
-    }
     if (!this.#use) return;
     const outcome = await this.#use.close();
     if (outcome.status !== "released")

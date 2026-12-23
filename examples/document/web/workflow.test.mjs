@@ -73,10 +73,8 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   let releasedPreviewUses = 0;
   let snapshotLost = false;
   let loseAcquire = false;
-  let lostRequest, lostGrant;
-  let replayed = false,
-    recovered = false;
-  let prematureSnapshot = false;
+  let lostCommand;
+  const withdrawn = [];
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input, origin);
     if (url.pathname === "/api/realm/open") realmOpens++;
@@ -111,20 +109,11 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       }
       if (message.method === "acquire" && loseAcquire) {
         loseAcquire = false;
-        lostRequest = message.input;
-        lostGrant = await reply.json();
+        lostCommand = message.input.command;
         throw new Error("acquire acknowledgement lost after host commit");
       }
-      if (lostRequest && !recovered && message.method === "snapshot") prematureSnapshot = true;
-      if (message.method === "acquire" && lostRequest && !replayed) {
-        assert.deepEqual(message.input, lostRequest);
-        assert.equal((await reply.clone().json()).id, lostGrant.id);
-        replayed = true;
-      }
-      if (message.method === "prove" && message.input.useId) {
-        releasedPreviewUses++;
-        if (lostGrant && message.input.useId === lostGrant.id) recovered = true;
-      }
+      if (message.method === "withdraw") withdrawn.push(message.input);
+      if (message.method === "prove" && message.input.useId) releasedPreviewUses++;
     }
     return reply;
   };
@@ -177,19 +166,12 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
   loseAcquire = true;
   element("run").click();
   await until(
-    () => !element("run").disabled && !!lostRequest,
-    () => host.diagnostics,
-  );
-  assert.match(element("error").textContent, /control transport/);
-  assert.equal(releasedPreviewUses, 1);
-  element("reconnect").click();
-  await until(
-    () => !element("reconnect").disabled && recovered,
+    () => !element("run").disabled && withdrawn.length > 0,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.ok(replayed, "recovery must reuse the original acquire request and grant");
-  assert.equal(releasedPreviewUses, 2);
-  assert.equal(prematureSnapshot, false, "uncertain grants must be settled before selecting again");
+  assert.match(element("error").textContent, /control transport/);
+  assert.deepEqual(withdrawn, [lostCommand], "the Host must end the acquisition that nobody holds");
+  assert.equal(releasedPreviewUses, 1);
   element("run").click();
   await until(
     () => window.document.querySelector("iframe.document-preview"),
@@ -337,12 +319,7 @@ test("dynamic native publication exits through its original execution and resend
       (metadata) => metadata,
     );
     assert.equal(choice.publicationIds.length, 1);
-    const use = await session.acquire({
-      operationId: crypto.randomUUID(),
-      owner,
-      reads: snapshot.reads,
-      selections: [choice],
-    });
+    const use = await session.acquire({ owner, reads: snapshot.reads, selections: [choice] });
     await use.with(publication.object, point, (value) => {
       assert.equal(value, native, "the approved Use must retain the original native object");
     });

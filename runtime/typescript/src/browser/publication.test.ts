@@ -26,13 +26,14 @@ async function publicationFixture() {
     add,
     publication,
     request: {
+      command: { slot: 0, turn: 1 },
       executionId: "author",
       export: { name: "added", contract: additions.ref },
       objectId,
       metadataJson: '{"title":"added"}',
     },
     /** A Use of the added member, which the Host can select as soon as it has it. */
-    use: () => f.runtime.accept(f.acquired("author", { objects: [objectId] })),
+    borrow: () => f.use("author", { objects: [objectId] }),
   };
 }
 
@@ -40,7 +41,7 @@ it("publishes the same member again until the Host has answered", async () => {
   const f = await publicationFixture();
   f.host.publish.mockRejectedValueOnce(new RealmError("outcome_unknown", "publication acknowledgement lost"));
   await expect(f.publication.publish()).rejects.toMatchObject({ code: "outcome_unknown" });
-  const use = await f.use();
+  const use = await f.borrow();
   await f.publication.publish();
   expect(f.host.publish.mock.calls.map(([request]) => request)).toEqual([f.request, f.request]);
   expect(await use.with(f.publication.object, additions, read)).toBe("added");
@@ -53,9 +54,9 @@ it("ends only the member that the Host refuses", async () => {
   f.host.publish.mockRejectedValueOnce(new RealmError("invalid_plan", "export is already published"));
   await expect(f.publication.publish()).rejects.toMatchObject({ code: "invalid_plan" });
   await expect(f.publication.publish()).rejects.toMatchObject({ code: "closed" });
-  await expect(f.use()).rejects.toMatchObject({ code: "stale_binding" });
+  await expect(f.borrow()).rejects.toMatchObject({ code: "stale_binding" });
   await f.add().publish();
-  const base = await f.runtime.accept(f.acquired("author"));
+  const base = await f.use("author");
   expect(await base.with(base.objects[0]!, additions, read)).toBe("base");
   await f.runtime.close();
 });
@@ -63,20 +64,32 @@ it("ends only the member that the Host refuses", async () => {
 it("keeps a withdrawn member for the Use that still borrows it", async () => {
   const f = await publicationFixture();
   await f.publication.publish();
-  const use = await f.use();
+  const use = await f.borrow();
   f.host.withdraw.mockRejectedValueOnce(new RealmError("outcome_unknown", "withdrawal acknowledgement lost"));
   await expect(f.publication.withdraw()).rejects.toMatchObject({ code: "outcome_unknown" });
   // Until the Host has answered, it may still select the member.
-  await (await f.use()).close();
+  await (await f.borrow()).close();
   await f.publication.withdraw();
   await f.publication.withdraw();
-  const { executionId, objectId } = f.request;
-  expect(f.host.withdraw.mock.calls.map(([request]) => request)).toEqual([
-    { executionId, objectId },
-    { executionId, objectId },
-  ]);
+  const { command } = f.request;
+  expect(f.host.withdraw.mock.calls.map(([withdrawn]) => withdrawn)).toEqual([command, command]);
   expect(await use.with(f.publication.object, additions, read)).toBe("added");
-  await expect(f.use()).rejects.toMatchObject({ code: "stale_binding" });
+  await expect(f.borrow()).rejects.toMatchObject({ code: "stale_binding" });
+  await f.runtime.close();
+});
+
+it("lets a new member take the next turn only after the Host has withdrawn the original", async () => {
+  const f = await publicationFixture();
+  await f.publication.publish();
+  f.host.withdraw.mockRejectedValueOnce(new RealmError("outcome_unknown", "withdrawal acknowledgement lost"));
+  await expect(f.publication.withdraw()).rejects.toMatchObject({ code: "outcome_unknown" });
+  await f.add().publish();
+  await f.publication.withdraw();
+  await setImmediate();
+  await f.add().publish();
+  const [original, meanwhile, next] = f.host.publish.mock.calls.map(([{ command }]) => command);
+  expect(meanwhile!.slot).not.toBe(original!.slot);
+  expect(next).toEqual({ slot: original!.slot, turn: original!.turn + 1 });
   await f.runtime.close();
 });
 

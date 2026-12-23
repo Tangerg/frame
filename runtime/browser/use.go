@@ -13,12 +13,11 @@ import (
 // browserUse is one Host Use that only its Runtime can end once admitted.
 type browserUse struct {
 	exitState
-	entry       *browserExecution
-	parent      *browserUse
-	operationID string
-	held        framehost.Use
-	resource    frame.ResourceHandle
-	acquired    AcquiredUse
+	entry    *browserExecution
+	parent   *browserUse
+	held     framehost.Use
+	resource frame.ResourceHandle
+	acquired AcquiredUse
 
 	projectionBytes int64
 }
@@ -47,22 +46,23 @@ func (u *browserUse) through(ancestor *browserUse) bool {
 
 // Acquire borrows the publications that a Runtime selected from its reads.
 func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireRequest) (AcquiredUse, error) {
-	return b.acquire(ctx, token, request.OperationID, request, func(session *realmSession) (framehost.BindingPlan, ExitScope, error) {
+	return b.acquire(ctx, token, request.Command, request, func(ctx context.Context, session *realmSession) (framehost.BindingPlan, ExitScope, error) {
 		plan, err := b.capture(ctx, session.realm, request)
 		return plan, request.Owner, err
 	})
 }
 
-// acquirePlanRequest is the canonical identity of an AcquirePlan operation.
+// acquirePlanRequest is the canonical identity of what AcquirePlan is asked for.
 type acquirePlanRequest struct {
 	Binding string
 	Owner   ExitScope
 }
 
-// AcquirePlan borrows what the application planned for this Realm. The reads of
-// its preparation stay attached until the Host approves the execution. Without
-// an owner the Use belongs to the plan's single root, which is prepared first.
-func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, plan framehost.BindingPlan, owner ExitScope) (AcquiredUse, error) {
+// AcquirePlan borrows what the application planned for this Realm, under the
+// command that the Realm's Runtime issued for it. The reads of its preparation
+// stay attached until the Host approves the execution. Without an owner the Use
+// belongs to the plan's single root, which is prepared first.
+func (b *Bridge) AcquirePlan(ctx context.Context, token string, command CommandID, plan framehost.BindingPlan, owner ExitScope) (AcquiredUse, error) {
 	binding, err := plan.Snapshot()
 	if err != nil {
 		return AcquiredUse{}, err
@@ -75,7 +75,7 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token, operationID string, pla
 		return AcquiredUse{}, err
 	}
 	request := acquirePlanRequest{Binding: identity.String(), Owner: owner}
-	return b.acquire(ctx, token, operationID, request, func(session *realmSession) (framehost.BindingPlan, ExitScope, error) {
+	return b.acquire(ctx, token, command, request, func(ctx context.Context, session *realmSession) (framehost.BindingPlan, ExitScope, error) {
 		if plan.Realm() != session.realm {
 			return framehost.BindingPlan{}, ExitScope{}, fmt.Errorf("%w: plan belongs to another realm", frame.ErrInvalid)
 		}
@@ -119,27 +119,44 @@ func (b *Bridge) activate(ctx context.Context, root frame.UnitRef, plan framehos
 	return plan, ExitScope{ExecutionID: id}, err
 }
 
-func (b *Bridge) acquire(ctx context.Context, token, operationID string, request any, bind func(*realmSession) (framehost.BindingPlan, ExitScope, error)) (AcquiredUse, error) {
-	session, err := b.anySession(token)
+func (b *Bridge) acquire(ctx context.Context, token string, command CommandID, request any, bind func(context.Context, *realmSession) (framehost.BindingPlan, ExitScope, error)) (AcquiredUse, error) {
+	created, err := b.perform(ctx, token, command, request, func(ctx context.Context, session *realmSession) (creation, error) {
+		if err := b.checkLive(session); err != nil {
+			return nil, err
+		}
+		plan, owner, err := bind(ctx, session)
+		if err != nil {
+			return nil, err
+		}
+		acquired, err := b.acquireUse(ctx, session, plan, owner)
+		if err != nil {
+			return nil, err
+		}
+		return acquisition{bridge: b, session: session, acquired: acquired}, nil
+	})
 	if err != nil {
 		return AcquiredUse{}, err
 	}
-	if !frame.ValidName(operationID) {
-		return AcquiredUse{}, frame.ErrInvalid
-	}
-	return session.acquisitions.once(ctx, operationID, request, func() (AcquiredUse, error) {
-		if err := b.checkLive(session); err != nil {
-			return AcquiredUse{}, err
-		}
-		plan, owner, err := bind(session)
-		if err != nil {
-			return AcquiredUse{}, err
-		}
-		return b.acquireUse(ctx, session, operationID, plan, owner)
-	})
+	return created.(acquisition).acquired, nil
 }
 
-func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, operationID string, plan framehost.BindingPlan, owner ExitScope) (AcquiredUse, error) {
+type acquisition struct {
+	bridge   *Bridge
+	session  *realmSession
+	acquired AcquiredUse
+}
+
+// withdraw settles the Use on the word of the Runtime that gives it up, just as
+// the proof of its exit would.
+func (a acquisition) withdraw(ctx context.Context) error {
+	entry, use, live := a.bridge.liveScope(a.session, a.acquired.Scope())
+	if !live {
+		return nil
+	}
+	return a.bridge.settleUses(ctx, a.bridge.exitUses(entry, use))
+}
+
+func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, plan framehost.BindingPlan, owner ExitScope) (AcquiredUse, error) {
 	b.mu.Lock()
 	entry, parent, live := session.liveScopeLocked(owner)
 	serving := live && entry.lends(parent)
@@ -160,7 +177,7 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, operatio
 		return AcquiredUse{}, err
 	}
 	use := &browserUse{
-		entry: entry, parent: parent, operationID: operationID, held: held,
+		entry: entry, parent: parent, held: held,
 		acquired: AcquiredUse{ID: held.ID(), Owner: owner, Objects: []string{}},
 	}
 	if err := b.registerUse(ctx, use); err != nil {
@@ -225,6 +242,5 @@ func (b *Bridge) forgetUseLocked(use *browserUse) {
 		return
 	}
 	entry.uses = slices.Delete(entry.uses, index, index+1)
-	entry.session.acquisitions.forget(use.operationID)
 	entry.session.projectionBytes -= use.projectionBytes
 }

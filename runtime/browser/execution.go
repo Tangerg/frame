@@ -30,8 +30,7 @@ type browserExecution struct {
 	// because a Use of this very execution would then wait for itself.
 	owner frame.Lifetime
 	// uses keeps registration order: a Use follows the one it is delegated through.
-	uses         []*browserUse
-	publications commands[framehost.Publication]
+	uses []*browserUse
 
 	projectionBytes int64
 }

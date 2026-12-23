@@ -73,7 +73,6 @@ export function connectRealm(options: RealmOptions) {
     },
     acquire: runtime.acquire.bind(runtime),
     acquireFrom: runtime.acquireFrom.bind(runtime),
-    accept: runtime.accept.bind(runtime),
     route: runtime.route.bind(runtime),
     publication: runtime.publication.bind(runtime),
     flushProofs: runtime.flushProofs.bind(runtime),

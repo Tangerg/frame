@@ -27,5 +27,5 @@ func (b *Bridge) Route(ctx context.Context, token string, scope ExitScope, sourc
 		!slices.Contains(members, source) || !slices.Contains(members, receiver) {
 		return RouteGrant{}, frame.ErrContractMismatch
 	}
-	return RouteGrant{Contract: event, Use: use.acquired}, nil
+	return RouteGrant{Contract: event, Use: scope}, nil
 }

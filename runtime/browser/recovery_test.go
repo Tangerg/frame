@@ -41,19 +41,19 @@ func TestBridgeChildRecoveryHelper(t *testing.T) {
 	}
 	e := openBridge(t, path, false)
 	parentPlan := e.start("parent")
-	_, parent := e.acquire(parentPlan, "parent-use")
+	_, parent := e.acquire(parentPlan)
 	fixture := childRecoveryFixture{Parent: recoveryFixture{Credentials: e.credentials, Plan: parentPlan, Use: parent}}
 	for _, id := range []string{"provider-a", "provider-b"} {
 		plan := e.start(id)
 		root := frame.ExportRef{InstallationID: frame.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 		binding, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 		testcheck.NoError(t, err)
-		child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child:"+id, binding, parent.Scope())
+		child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), binding, parent.Scope())
 		testcheck.NoError(t, err)
 		fixture.Providers = append(fixture.Providers, childRecoveryProvider{Plan: plan, Use: child})
 	}
 	otherPlan := e.start("unrelated")
-	_, other := e.acquire(otherPlan, "unrelated-use")
+	_, other := e.acquire(otherPlan)
 	fixture.Unrelated = childRecoveryProvider{Plan: otherPlan, Use: other}
 	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(fixture))
 	// The parent kills the actual process after it receives the durable Uses.
@@ -166,7 +166,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	if err != nil || !projection.Sealed {
 		t.Fatalf("old Realm stayed open in the new epoch: %+v %v", projection, err)
 	}
-	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "after-crash", Owner: fixture.Parent.Use.Scope()})
+	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{Command: e.command(), Owner: fixture.Parent.Use.Scope()})
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old parent admitted new work after reconstruction")
 	replacement, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []frame.Unit{{Declaration: e.plugin.Units()[0].Declaration}}})
 	testcheck.NoError(t, err)
@@ -232,7 +232,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	if err != nil || len(before.Fences) != 0 {
 		t.Fatalf("ready execution was already fenced: %+v %v", before, err)
 	}
-	_, use := e.acquire(plan, "last-use")
+	_, use := e.acquire(plan)
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, use.Scope()))
 	fault, err := sql.Open("sqlite", path)
 	testcheck.NoError(t, err)
@@ -265,58 +265,6 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 0 {
 		t.Fatalf("settled execution remained pending: %+v %v", pending, err)
 	}
-}
-
-type interruptedPublicationMetadata string
-
-var errPublicationCodec = errors.New("publication metadata interrupted")
-
-func (m interruptedPublicationMetadata) MarshalJSON() ([]byte, error) { return json.Marshal(string(m)) }
-func (interruptedPublicationMetadata) JSONSchemaModel() any           { return "" }
-func (m *interruptedPublicationMetadata) UnmarshalJSON(raw []byte) error {
-	var decoded string
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return err
-	}
-	switch decoded {
-	case "panic":
-		panic(errPublicationCodec)
-	}
-	*m = interruptedPublicationMetadata(decoded)
-	return nil
-}
-
-func TestInterruptedPublicationLeavesNothingBehind(t *testing.T) {
-	point, err := frame.NewPoint[interruptedPublicationMetadata, browser.Object]("test.interrupted-publication", "1")
-	testcheck.NoError(t, err)
-	e := openBridge(t, filepath.Join(t.TempDir(), "state.db"), true)
-	testcheck.NoError(t, e.host.Register(point))
-	e.plugin, err = frame.Define(frame.Definition{Revision: value.Hash([]byte("interrupted-publication")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "interrupted", Contract: point.Ref()}}}}}})
-	testcheck.NoError(t, err)
-	plan, activated := e.beginActivation("publisher")
-	report := e.readyReport(plan)
-	report.Objects[2].MetadataJSON = `"safe"`
-	testcheck.NoError(t, e.bridge.Ready(e.ctx, e.credentials.Token, report))
-	testcheck.NoError(t, <-activated)
-	request := e.dynamicMember(plan)
-	request.Export.Contract, request.MetadataJSON = point.Ref(), `"panic"`
-	done := make(chan struct{})
-	var returned bool
-	var panicked any
-	go func() {
-		defer close(done)
-		defer func() { panicked = recover() }()
-		_ = e.bridge.Publish(e.ctx, e.credentials.Token, request)
-		returned = true
-	}()
-	testcheck.Await(t, e.ctx, done, "done")
-	if returned || panicked != errPublicationCodec {
-		t.Fatalf("unexpected interruption: returned=%v panic=%v", returned, panicked)
-	}
-	testcheck.Equal(t, e.published(point.Ref(), "dynamic"), false, "interrupted publication reached the catalog")
-	request.MetadataJSON = `"safe"`
-	testcheck.ErrorIs(t, e.bridge.Publish(e.ctx, e.credentials.Token, request), nil, "interrupted publication kept its object's name")
-	testcheck.Equal(t, e.published(point.Ref(), "dynamic"), true, "acknowledged publication is not visible")
 }
 
 func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {

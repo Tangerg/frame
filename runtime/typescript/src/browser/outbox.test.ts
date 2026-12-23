@@ -1,8 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { Lifetime } from "@frame/sdk";
-import type { ExitScope } from "../protocol.generated.js";
+import type { CommandID, ExitScope } from "../protocol.generated.js";
 import { ControlChannel } from "./control.js";
-import { ProofOutbox } from "./outbox.js";
+import { Outbox } from "./outbox.js";
 import { fixture, hostControl, type HostMethods } from "./runtime.test.fixture.js";
 
 type Prove = HostMethods["prove"];
@@ -10,7 +10,7 @@ type Prove = HostMethods["prove"];
 const channelTo = (prove: Prove) => new ControlChannel(hostControl({ ...fixture({}).host, prove }));
 
 function outboxFixture(capacity: number) {
-  const outbox = new ProofOutbox(capacity);
+  const outbox = new Outbox(capacity);
   return {
     outbox,
     owe(executionId: string) {
@@ -28,13 +28,13 @@ it("holds the place of a scope until its exit is acknowledged", async () => {
   const refused = () => outbox.owe({ executionId: "excess" }, open, () => {});
   expect(refused).toThrow(expect.objectContaining({ code: "capacity" }));
   await lifetime.close();
-  expect(outbox.pending).toEqual([scope]);
+  expect(outbox.proofs).toEqual([scope]);
   expect(refused).toThrow(expect.objectContaining({ code: "capacity" }));
   expect(open).not.toHaveBeenCalled();
   expect(settled).not.toHaveBeenCalled();
   await outbox.flush(() => channelTo(async () => {}));
   expect(settled).toHaveBeenCalledOnce();
-  expect(outbox.pending).toEqual([]);
+  expect(outbox.proofs).toEqual([]);
   expect(outbox.empty).toBe(true);
   owe("next");
   expect(outbox.empty).toBe(false);
@@ -58,8 +58,26 @@ it("joins one delivery, which states every exit in order and also takes those re
   expect(outbox.empty).toBe(true);
 });
 
+it("states exits and withdrawals in the order in which they became true", async () => {
+  const { outbox, owe } = outboxFixture(3);
+  const [first, second] = [owe("first"), owe("second")];
+  const command: CommandID = { slot: 0, turn: 1 };
+  const withdrawn = vi.fn();
+  await first.lifetime.close();
+  outbox.withdraw(command, withdrawn);
+  await second.lifetime.close();
+  expect(outbox.proofs).toEqual([first.scope, second.scope]);
+  const stated: unknown[] = [];
+  const state = async (input: unknown) => void stated.push(input);
+  const channel = new ControlChannel(hostControl({ ...fixture({}).host, prove: state, withdraw: state }));
+  await outbox.flush(() => channel);
+  expect(stated).toEqual([first.scope, command, second.scope]);
+  expect(withdrawn).toHaveBeenCalledOnce();
+  expect(outbox.empty).toBe(true);
+});
+
 it("never joins a delivery that has ended", async () => {
-  const outbox = new ProofOutbox(1);
+  const outbox = new Outbox(1);
   const prove = vi.fn<Prove>(async () => {});
   const channel = channelTo(prove);
   const flush = () => void outbox.flush(() => channel);
@@ -87,7 +105,7 @@ it("keeps an unacknowledged exit and what follows it for the next delivery", asy
   prove.mockRejectedValueOnce(failure);
   const channel = channelTo(prove);
   await expect(outbox.flush(() => channel)).rejects.toBe(failure);
-  expect(outbox.pending).toEqual([first.scope, second.scope]);
+  expect(outbox.proofs).toEqual([first.scope, second.scope]);
   await outbox.flush(() => channel);
   expect(prove.mock.calls.map(([scope]) => scope)).toEqual([first.scope, first.scope, second.scope]);
   expect(first.settled).toHaveBeenCalledOnce();

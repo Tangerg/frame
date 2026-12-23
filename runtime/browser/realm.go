@@ -35,12 +35,12 @@ type realmOpening struct {
 // realmSession is a resident Realm. Once sealed, it starts no new work
 // and only drains the executions it already admitted.
 type realmSession struct {
-	realm        framehost.RealmID
-	sealed       bool
-	revision     uint64
-	changes      chan struct{}
-	executions   map[string]*browserExecution
-	acquisitions commands[AcquiredUse]
+	realm      framehost.RealmID
+	sealed     bool
+	revision   uint64
+	changes    chan struct{}
+	executions map[string]*browserExecution
+	commands   commands
 
 	projectionBytes int64
 }

@@ -2,7 +2,7 @@ import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { FrameError, Lifetime } from "@frame/sdk";
 import { PROTOCOL, type ReadyReport } from "../protocol.generated.js";
-import { isControlRefusal } from "./control.js";
+import { askHost, ControlChannel } from "./control.js";
 import { RealmError } from "./error.js";
 import { HTTPControl, type HTTPControlOptions } from "./http.js";
 import { idle } from "./runtime.test.fixture.js";
@@ -65,9 +65,10 @@ describe("an authenticated control request", () => {
   it("is refused before transmission when it exceeds the message limit", async () => {
     const fetch = vi.fn<Fetch>();
     const { control } = transport(fetch, { maximumMessageBytes: 64 });
-    const refused = await control.request("ready", report).catch((error: unknown) => error);
-    expect(refused).toMatchObject({ code: "capacity" });
-    expect(isControlRefusal(refused)).toBe(true);
+    const execution = new Lifetime("execution");
+    const asking = askHost(execution, new ControlChannel(control), "ready", report);
+    await expect(asking).rejects.toMatchObject({ code: "capacity" });
+    expect(execution.closing).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -91,9 +92,11 @@ describe("an authenticated control request", () => {
     await requested;
     await closing;
     // The Host has not answered this one, so it is not a refusal.
-    const late = await control.request("ready", report).catch((error: unknown) => error);
-    expect(late).toMatchObject({ code: "unavailable", cause: expect.any(FrameError) });
-    expect(isControlRefusal(late)).toBe(false);
+    const execution = new Lifetime("execution");
+    const late = askHost(execution, new ControlChannel(control), "ready", report);
+    await expect(late).rejects.toMatchObject({ code: "unavailable", cause: expect.any(FrameError) });
+    expect(execution.closing).toBe(false);
+    await execution.close();
     expect(fetch).toHaveBeenCalledOnce();
   });
 });

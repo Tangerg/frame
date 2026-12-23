@@ -1,5 +1,6 @@
 import { RealmError } from "./error.js";
 import type { ContractRef, Lifetime } from "@frame/sdk";
+import { onRelease } from "./scope.js";
 
 /** Names a value that this Realm provides. The Host knows it by its objectId alone. */
 export interface ObjectRef {
@@ -22,9 +23,7 @@ export class RealmObjects {
   provide(name: string, contract: ContractRef, value: unknown, lifetime: Lifetime): ObjectRef {
     const reference = Object.freeze({ objectId: crypto.randomUUID(), name, contract });
     this.#provided.set(reference.objectId, { reference, value, lifetime });
-    lifetime.observeExit((outcome) => {
-      if (outcome.status === "released") this.#provided.delete(reference.objectId);
-    });
+    onRelease(lifetime, () => this.#provided.delete(reference.objectId));
     return reference;
   }
 

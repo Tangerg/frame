@@ -52,7 +52,7 @@ func TestSnapshotReadsConfiguredPointsForALiveRealm(t *testing.T) {
 func TestAcquisitionRefusesAChoiceAfterAnyOfItsReadsMoved(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("view")
-	request := e.selectionRequest(plan, "moved")
+	request := e.selectionRequest(plan)
 	request.Selections = request.Selections[:1]
 	unselected := request.Reads[1].Point
 	added := e.dynamicMember(plan)
@@ -71,7 +71,7 @@ func TestAcquisitionRefusesAChoiceAfterAnyOfItsReadsMoved(t *testing.T) {
 func TestAcquisitionSelectsPublishedMembersWithoutConsumingTheSnapshot(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("view")
-	forged := e.selectionRequest(plan, "forged")
+	forged := e.selectionRequest(plan)
 	original := forged.Selections[0].PublicationIDs
 	forged.Selections[0].PublicationIDs = []string{"never-published"}
 	for range 2 {
@@ -79,8 +79,8 @@ func TestAcquisitionSelectsPublishedMembersWithoutConsumingTheSnapshot(t *testin
 		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a member that was never published was acquired")
 	}
 	forged.Selections[0].PublicationIDs = original
-	for _, operation := range []string{"first", "second"} {
-		forged.OperationID = operation
+	for range 2 {
+		forged.Command = e.command()
 		_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, forged)
 		testcheck.ErrorIs(t, err, nil, "another acquisition consumed the snapshot")
 	}
@@ -89,7 +89,7 @@ func TestAcquisitionSelectsPublishedMembersWithoutConsumingTheSnapshot(t *testin
 func TestBridgeRealmSealingRetainsAcquiredUseUntilOriginalProof(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("sealed")
-	_, acquired := e.acquire(plan, "original-acquire")
+	_, acquired := e.acquire(plan)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	uses, err := e.store.Uses(e.ctx)
 	if err != nil || len(uses) != 1 || uses[0].Released() {

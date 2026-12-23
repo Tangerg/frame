@@ -4,6 +4,7 @@ import { Lifetime, sameContract, type Awaitable, type Contribution, type Event, 
 import type {
   AcquiredUse,
   AcquireRequest,
+  CommandID,
   ExitScope,
   LocalPlan,
   Poll,
@@ -11,14 +12,15 @@ import type {
   RouteGrant,
 } from "../protocol.generated.js";
 import { retryable } from "../retryable.js";
+import { Commands } from "./command.js";
 import { ControlChannel, type ConnectionState, type HostControl } from "./control.js";
 import { BrowserExecution, type UnitAdapters } from "./execution.js";
 import { RealmObjects } from "./objects.js";
-import { ProofOutbox } from "./outbox.js";
+import { Outbox } from "./outbox.js";
 import { openPublication, type Publication } from "./publication.js";
-import { eventRoute, type EventRoute } from "./route.js";
+import { openRoute, type EventRoute } from "./route.js";
 import { RealmScope } from "./scope.js";
-import { BrowserUse, type Use } from "./use.js";
+import { openUse, type Use } from "./use.js";
 
 export interface RuntimeOptions extends UnitAdapters {
   readonly control: HostControl;
@@ -30,13 +32,16 @@ export interface RuntimeOptions extends UnitAdapters {
  * its first admission request until the Host has acknowledged its exit.
  */
 export class Runtime {
-  /** Settles once everything is released and the Host has acknowledged every exit. */
+  /** Settles once everything is released and the Host has acknowledged all that this Runtime owed it. */
   readonly close = retryable(() => this.#close());
   readonly #adapters: UnitAdapters;
-  readonly #outbox: ProofOutbox;
+  readonly #outbox: Outbox;
+  readonly #commands = new Commands();
   readonly #objects = new RealmObjects();
   readonly #executions = new Map<string, BrowserExecution>();
-  readonly #uses = new Map<string, BrowserUse>();
+  readonly #uses = new Map<string, RealmScope>();
+  // An acquisition may end in a statement, which a closing Runtime has to wait for.
+  readonly #acquisitions = new Lifetime("realm acquisitions");
   // The first projection names the Realm, which every later channel has to serve.
   #realm?: RealmID;
   #channel: ControlChannel;
@@ -46,7 +51,7 @@ export class Runtime {
 
   constructor(options: RuntimeOptions) {
     this.#adapters = options;
-    this.#outbox = new ProofOutbox(options.proofCapacity);
+    this.#outbox = new Outbox(options.proofCapacity);
     this.#channel = new ControlChannel(options.control);
   }
 
@@ -57,10 +62,10 @@ export class Runtime {
     return this.#connection;
   }
   get pendingProofs(): readonly ExitScope[] {
-    return this.#outbox.pending;
+    return this.#outbox.proofs;
   }
 
-  observeProofs(recorded: () => void, signal: AbortSignal): void {
+  observeOutbox(recorded: () => void, signal: AbortSignal): void {
     this.#outbox.recorded.addEventListener("recorded", recorded, { signal });
   }
 
@@ -91,58 +96,81 @@ export class Runtime {
   }
 
   #scope({ executionId, useId }: ExitScope): RealmScope | undefined {
-    return (useId === undefined ? this.#executions.get(executionId) : this.#uses.get(useId))?.scope;
+    return useId === undefined ? this.#executions.get(executionId)?.scope : this.#uses.get(useId);
   }
 
-  #openScope(name: ExitScope): RealmScope {
+  #servingScope(name: ExitScope): RealmScope {
     const scope = this.#scope(name);
-    if (!scope || scope.lifetime.closing)
-      throw new RealmError("stale_binding", "this Runtime no longer runs the named scope");
+    if (!scope?.serves) throw new RealmError("stale_binding", "this Runtime does not run the named scope");
     return scope;
   }
 
   /** Asks the Host for a Use of what the application selected. */
-  async acquire(request: AcquireRequest): Promise<Use> {
-    const { lifetime } = this.#openScope(request.owner);
+  async acquire(request: Omit<AcquireRequest, "command">): Promise<Use> {
+    const { lifetime } = this.#servingScope(request.owner);
     const { control } = this.#channel;
-    return this.acquireFrom((signal) => control.request("acquire", request, signal), lifetime.signal);
+    return this.acquireFrom(
+      (command, signal) => control.request("acquire", { ...request, command }, signal),
+      lifetime.signal,
+    );
   }
 
-  /** Takes its turn in this Realm's acquisitions for a Use that the application's own endpoint selects. */
-  async acquireFrom(select: (signal: AbortSignal) => Promise<AcquiredUse>, owner?: AbortSignal): Promise<Use> {
+  /**
+   * Takes its turn in this Realm's acquisitions for a Use that the application's own
+   * endpoint acquires under the given command. Either the caller gets the Use, or
+   * this Runtime has the Host end whatever the command created or still might.
+   */
+  async acquireFrom(
+    select: (command: CommandID, signal: AbortSignal) => Promise<AcquiredUse>,
+    owner?: AbortSignal,
+  ): Promise<Use> {
     this.assertConnected();
-    return this.accept(await this.#channel.acquire(select, owner));
+    return this.#acquisitions.withWork(async () => {
+      const { scope, objects } = await this.#receive(select, owner);
+      try {
+        await scope.admit(this.#channel);
+        return openUse(scope, objects, this.#objects, () => this.assertConnected());
+      } catch (error) {
+        scope.lifetime.beginClose();
+        throw error;
+      }
+    });
   }
 
-  /** Opens a Use that the Host acquired for this Runtime. Accepting it again returns the same Use. */
-  async accept(received: AcquiredUse): Promise<Use> {
-    this.assertConnected();
-    const acquired = captureProtocol("AcquiredUse", received);
-    const { id, owner } = acquired;
-    let use = this.#uses.get(id);
-    if (!use) {
-      const { lifetime } = this.#openScope(owner);
+  /** Once this Runtime holds the Use, its exit speaks for it. Until then only the command can. */
+  async #receive(
+    select: (command: CommandID, signal: AbortSignal) => Promise<AcquiredUse>,
+    abort?: AbortSignal,
+  ): Promise<{ scope: RealmScope; objects: readonly string[] }> {
+    const command = this.#commands.take();
+    try {
+      const received = await this.#channel.acquire((signal) => select(command, signal), abort);
+      const { id, owner, objects } = captureProtocol("AcquiredUse", received);
+      const { lifetime } = this.#servingScope(owner);
       const scope = this.#hold(
         { executionId: owner.executionId, useId: id },
         () => lifetime.branch(`use:${id}`),
         () => this.#uses.delete(id),
       );
-      use = new BrowserUse(acquired, scope);
-      this.#uses.set(id, use);
+      this.#uses.set(id, scope);
+      this.#commands.release(command);
+      return { scope, objects };
+    } catch (error) {
+      this.#outbox.withdraw(command, () => this.#commands.release(command));
+      throw error;
     }
-    return use.open(this.#channel, this.#objects, () => this.assertConnected());
   }
 
-  /** Opens the Use that carries a native event and delivers to the listener within it. */
-  async route<T>(
-    received: RouteGrant,
+  /** Delivers a native event to the listener within the Use that carries it. */
+  route<T>(
+    grant: RouteGrant,
     event: Event<T>,
     listener: (payload: T, signal: AbortSignal) => Awaitable<void>,
-  ): Promise<EventRoute<T>> {
-    const { contract, use } = captureProtocol("RouteGrant", received);
+  ): EventRoute<T> {
+    const { contract, use } = captureProtocol("RouteGrant", grant);
     if (!sameContract(event.ref, contract))
       throw new RealmError("contract_mismatch", "the approved route carries another event");
-    return eventRoute(await this.accept(use), listener, () => this.assertConnected());
+    return openRoute(this.#servingScope(use).lifetime, listener, () => this.assertConnected());
   }
 
   /** Provides one more member of a Point that the execution's Unit declares. The caller publishes it. */
@@ -152,7 +180,8 @@ export class Runtime {
     name: string,
     contribution: Contribution<M, V>,
   ): Publication {
-    return openPublication(this.#openScope({ executionId }), point, name, contribution, this.#objects, this);
+    const execution = this.#servingScope({ executionId });
+    return openPublication(execution, point, name, contribution, this.#objects, this.#commands, this);
   }
 
   disconnect(): void {
@@ -249,7 +278,9 @@ export class Runtime {
     this.#connection = "closed";
     this.#replacement?.retire();
     this.disconnect();
+    const acquisitions = this.#acquisitions.close();
     const exits = [...this.#executions.values()].map(({ scope }) => scope.lifetime.beginClose());
+    await acquisitions;
     const outcomes = await Promise.all(exits.map((exit) => exit.settled()));
     await this.flushProofs();
     if (!this.#outbox.empty)

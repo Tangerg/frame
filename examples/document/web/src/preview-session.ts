@@ -1,14 +1,7 @@
 import { Point, type ContractRef, type Lifetime } from "@frame/sdk";
-import {
-  connectRealm,
-  isControlRefusal,
-  type RealmSession,
-  type RealmTransport,
-  select,
-  type Use,
-} from "@frame/runtime/browser";
+import { connectRealm, type RealmSession, type RealmTransport, select, type Use } from "@frame/runtime/browser";
 import { compareJSONNumbers } from "@frame/sdk/json";
-import type { AcquireRequest, ExitScope } from "@frame/runtime/protocol";
+import type { ExitScope } from "@frame/runtime/protocol";
 import { decodeWireValue, type Converted, type Credentials, type PreviewMetadata } from "./api.generated.ts";
 import { DocumentServer } from "./document-server.ts";
 import { SerialActions } from "./serial-actions.ts";
@@ -23,8 +16,6 @@ interface Preview {
   mount(element: HTMLElement, document: Converted, theme: string, owner: Lifetime): void;
 }
 
-type PreviewState = { status: "acquiring"; request: AcquireRequest } | { status: "mounted"; use: Use };
-
 export class PreviewSession {
   readonly #server: DocumentServer;
   readonly #session: RealmSession;
@@ -33,7 +24,7 @@ export class PreviewSession {
   #credentials: Credentials;
   // The execution that the Host named as the owner of every Use of the preview.
   #owner?: ExitScope;
-  #preview?: PreviewState;
+  #preview?: Use;
 
   constructor(
     server: DocumentServer,
@@ -73,10 +64,7 @@ export class PreviewSession {
     if (this.#session.connection === "closed") throw new Error("reload this page before opening another Realm");
     await this.#session.reconnect(await this.#resumeTransport(signal));
     signal.throwIfAborted();
-    if (this.#session.connection === "connected") {
-      await this.#previews.run(() => this.#recover());
-      await this.activate(signal);
-    }
+    if (this.#session.connection === "connected") await this.activate(signal);
     return `Original Realm: ${this.#session.connection}`;
   }
 
@@ -104,41 +92,12 @@ export class PreviewSession {
     return this.#session.close();
   }
 
-  async #acquire(request: AcquireRequest): Promise<Use> {
-    this.#preview = { status: "acquiring", request };
-    try {
-      const use = await this.#session.acquire(request);
-      this.#preview = { status: "mounted", use };
-      return use;
-    } catch (error) {
-      // Any other failure leaves open whether the Host has acquired it.
-      if (isControlRefusal(error)) this.#preview = undefined;
-      throw error;
-    }
-  }
-
-  async #closeUse(): Promise<void> {
-    if (this.#preview?.status !== "mounted") return;
-    const outcome = await this.#preview.use.close();
+  async #releasePreview(): Promise<void> {
+    if (!this.#preview) return;
+    const outcome = await this.#preview.close();
     if (outcome.status !== "released") throw new Error("preview release is unconfirmed");
     await this.#session.flushProofs();
     this.#preview = undefined;
-  }
-
-  /** Asks again about an unanswered acquisition, whose Use nobody would close otherwise. */
-  async #recover(): Promise<void> {
-    if (this.#preview?.status !== "acquiring") return;
-    try {
-      await this.#acquire(this.#preview.request);
-    } catch (error) {
-      if (this.#preview) throw error;
-    }
-    await this.#closeUse();
-  }
-
-  async #releasePreview(): Promise<void> {
-    await this.#recover();
-    await this.#closeUse();
   }
 
   async #mount(document: Converted, target: HTMLElement, current: () => boolean, signal: AbortSignal): Promise<void> {
@@ -164,12 +123,8 @@ export class PreviewSession {
       (value) => decodeWireValue("PreviewMetadata", value),
     );
     if (!choice.publicationIds.length) throw new Error("no approved preview is available");
-    const use = await this.#acquire({
-      operationId: crypto.randomUUID(),
-      owner,
-      reads: snapshot.reads,
-      selections: [choice],
-    });
+    const use = await this.#session.acquire({ owner, reads: snapshot.reads, selections: [choice] });
+    this.#preview = use;
     try {
       signal.throwIfAborted();
       const theme = await this.#server.request("theme", undefined, signal);
@@ -177,10 +132,10 @@ export class PreviewSession {
       await use.with(use.objects[0]!, this.#point, (preview) => {
         if (current()) preview.mount(target, document, theme.css, use.lifetime);
       });
-      if (!current()) await this.#closeUse();
+      if (!current()) await this.#releasePreview();
     } catch (error) {
       try {
-        await this.#closeUse();
+        await this.#releasePreview();
       } catch (cleanup) {
         throw new AggregateError([error, cleanup], "preview preparation and cleanup failed");
       }

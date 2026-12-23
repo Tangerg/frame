@@ -297,7 +297,7 @@ func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "late", Plugin: provider, Enabled: true})
 	testcheck.NoError(t, err)
-	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "prepared-use", plan, browser.ExitScope{})
+	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), plan, browser.ExitScope{})
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "browser adapter converted a fresh plan into a restored binding")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 0 {
@@ -311,14 +311,22 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 	root := frame.ExportRef{InstallationID: "component", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
-	acquired, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "component-use", plan, browser.ExitScope{})
+	command := e.command()
+	acquired, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, command, plan, browser.ExitScope{})
 	testcheck.NoError(t, err)
-	repeated, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "component-use", plan, browser.ExitScope{})
+	repeated, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, command, plan, browser.ExitScope{})
 	if err != nil || repeated.ID != acquired.ID || acquired.Owner != executionExit(execution) || len(acquired.Objects) != 1 {
 		t.Fatalf("original plan lost its execution or repeated its Use: %+v, %+v, %v", acquired, repeated, err)
 	}
-	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "component-use", plan, executionExit(execution))
-	testcheck.ErrorIs(t, err, frame.ErrConflict, "one operation named two owners")
+	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, command, plan, executionExit(execution))
+	testcheck.ErrorIs(t, err, frame.ErrConflict, "one command named two owners")
+	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "other", Plugin: e.plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	root.InstallationID = "other"
+	other, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
+	testcheck.NoError(t, err)
+	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, command, other, browser.ExitScope{})
+	testcheck.ErrorIs(t, err, frame.ErrConflict, "one command named two plans")
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, acquired.Scope()))
 }
 
@@ -371,7 +379,7 @@ func TestBrowserActivationRefusesNativeRootBeforeSetup(t *testing.T) {
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native activation")
 	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: credentials.Realm, Roots: []frame.ExportRef{root.Export("preview", e.first.Ref())}})
 	testcheck.NoError(t, err)
-	_, err = e.bridge.AcquirePlan(e.ctx, credentials.Token, "native-use", plan, browser.ExitScope{})
+	_, err = e.bridge.AcquirePlan(e.ctx, credentials.Token, e.command(), plan, browser.ExitScope{})
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native acquisition")
 	if called.Load() {
 		t.Fatal("a browser root dispatched native setup")
@@ -390,44 +398,4 @@ func TestReadyValidationFailureRetainsItsCauseAndOriginalReport(t *testing.T) {
 	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 	testcheck.ErrorIs(t, e.bridge.Ready(e.ctx, e.credentials.Token, report), nil, "original Ready report did not recover")
 	testcheck.NoError(t, <-activated)
-}
-
-func TestPublicationIsEvaluatedAnewAfterATemporaryFailure(t *testing.T) {
-	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
-	request := e.dynamicMember(e.start("publisher"))
-	e.host.Admission().RequireRecovery(errors.New("interrupted storage acknowledgement"))
-	testcheck.ErrorIs(t, e.bridge.Publish(e.ctx, e.credentials.Token, request), framehost.ErrRecoveryRequired, "recovering Host published")
-	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
-	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), false, "failed publication changed the catalog")
-	for range 2 {
-		testcheck.ErrorIs(t, e.bridge.Publish(e.ctx, e.credentials.Token, request), nil, "the same request stayed failed after recovery")
-	}
-	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), true, "acknowledged publication is not visible")
-	request.MetadataJSON = `{"label":"changed"}`
-	testcheck.ErrorIs(t, e.bridge.Publish(e.ctx, e.credentials.Token, request), frame.ErrConflict, "one object named two publications")
-}
-
-func TestWithdrawalConvergesOnTheOriginalPublication(t *testing.T) {
-	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
-	plan := e.start("publisher")
-	request := e.dynamicMember(plan)
-	request.ObjectID = strings.Repeat("<", frame.MaxNameBytes)
-	withdrawal := browser.Withdrawal{ExecutionID: plan.ExecutionID, ObjectID: request.ObjectID}
-	testcheck.ErrorIs(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal), nil, "withdrawal of a publication that never happened")
-	testcheck.NoError(t, e.bridge.Publish(e.ctx, e.credentials.Token, request))
-	foreign, err := e.bridge.OpenRealm(e.ctx, "foreign", "0123456789abcdef0123456789abcdef")
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, e.bridge.Withdraw(e.ctx, foreign.Token, withdrawal))
-	cancelled, cancel := context.WithCancel(e.ctx)
-	cancel()
-	testcheck.ErrorIs(t, e.bridge.Withdraw(cancelled, e.credentials.Token, withdrawal), context.Canceled, "cancelled withdrawal was acknowledged")
-	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), true, "another Realm or a cancelled request withdrew the publication")
-	for range 2 {
-		testcheck.ErrorIs(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal), nil, "withdrawal did not converge after cancellation")
-	}
-	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), false, "acknowledged withdrawal left the publication visible")
-	request.ObjectID = "replacement"
-	testcheck.NoError(t, e.bridge.Publish(e.ctx, e.credentials.Token, request))
-	testcheck.NoError(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal))
-	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), true, "old withdrawal removed the replacement")
 }

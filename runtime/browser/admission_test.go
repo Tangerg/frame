@@ -328,16 +328,16 @@ func TestLostProviderEndsOnlyTheUsesThatBorrowIt(t *testing.T) {
 		}
 	})
 	consumer, provider := e.start("consumer"), e.start("provider")
-	_, own := e.acquire(consumer, "own")
+	_, own := e.acquire(consumer)
 	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{provider.Unit.Source.Export("preview", e.first.Ref())}})
 	testcheck.NoError(t, err)
-	borrow := func(operation string) browser.ExitScope {
+	borrow := func() browser.ExitScope {
 		t.Helper()
-		acquired, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, operation, plan, executionExit(consumer))
+		acquired, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), plan, executionExit(consumer))
 		testcheck.NoError(t, err)
 		return acquired.Scope()
 	}
-	borrowed, unclaimed := borrow("borrowed"), borrow("unclaimed")
+	borrowed, unclaimed := borrow(), borrow()
 	testcheck.NoError(t, e.serves(borrowed))
 
 	setups[provider.ExecutionID].Lifetime().BeginClose(errors.New("provider lost"))

@@ -50,7 +50,8 @@ const session = connectRealm({
   Realm has not read, so an idle Realm sends almost nothing. A failed poll pauses
   the session, reaches `onError` and is retried with backoff. A failure of
   `onError` itself goes to the platform's `reportError`.
-- The first projection names the Realm, and every later transport has to serve the
+- Open one session per Realm; it numbers what the Realm asks its Host to create.
+  The first projection names the Realm, and every later transport has to serve the
   same one. `session.reconnect(transport)` reads the projection through the new
   transport, which then takes over; after a failure the current one stays in
   charge. Executions and Uses the Host has fenced close. A sealed Realm, including
@@ -61,18 +62,16 @@ const session = connectRealm({
   Concurrent closes share one attempt. Reload the page afterwards.
 
 Replies are checked with Go-generated decoders. A malformed reply to a mutation is
-`outcome_unknown` and a malformed observation `unavailable`.
-`isControlRefusal(error)` tells whether the Host decided against a request. That is
-final: the request had no effect and has none when it is repeated. After any other
-failure ask again under the same name, which returns what the first request created
-or lets it take effect once.
+`outcome_unknown` and a malformed observation `unavailable`. The Runtime settles
+what a failed request left open at the Host. An application only decides whether to
+ask again.
 
 ## Executions and Uses
 
 Every execution and Use is one lifetime that the Runtime holds from its first
 admission request until the Host has acknowledged its exit. Nothing runs in it
-before the Host admits it. A refusal closes it, an unanswered request is repeated,
-and its exit is stated either way.
+before the Host admits it. A refusal closes it and its exit is stated all the same.
+An execution repeats an unanswered request; a Use closes after one.
 
 - **Imports.** An import slot is `{slot, local}`, `{slot, remote}` or
   `{slot, absent}`; only `absent` supplies `undefined`. `local` is the ID of an
@@ -84,13 +83,15 @@ and its exit is stated either way.
   Lifetime, and closing an execution joins them. A replaced transport interrupts
   neither: the one in charge afterwards reports the same result.
 - **Uses.** `session.acquire(request)` asks the Host for a Use of what the
-  application selected; `acquireFrom` takes one that the application's own endpoint
-  selected, and `accept` one it already received. `Use.objects` lists what the Use
-  borrows in selection order, `Use.with` reaches one object locally, and
-  `Use.scope` names the Use as the owner of a delegated one. Closing a Use ends
-  everything delegated through it.
-- **Routes.** `route(grant, event, listener)` opens the Use that carries a native
-  event and delivers the actual payload object while that Use is open.
+  application selected. `acquireFrom((command, signal) => …)` takes one that the
+  application's own endpoint acquires with `AcquirePlan` under that command. Either
+  one resolves with an open Use or leaves none: after a failure the Runtime has the
+  Host withdraw the command, whether or not its request arrived. `Use.objects`
+  lists what the Use borrows in selection order, `Use.with` reaches one object
+  locally, and `Use.scope` names the Use as the owner of a delegated one. Closing a
+  Use ends everything delegated through it.
+- **Routes.** `route(grant, event, listener)` delivers a native event with its
+  actual payload object for as long as the Use that the grant names is open.
 
 `session.snapshot(points)` is a plain read that holds nothing at the Host, and
 `select` a pure metadata helper. An acquisition repeats the reads its choice was
@@ -99,29 +100,29 @@ made from:
 ```ts
 const snapshot = await session.snapshot([previews.ref]);
 const use = await session.acquire({
-  operationId: crypto.randomUUID(),
   owner,
   reads: snapshot.reads,
   selections: [select(snapshot, previews, previewRule, choosePreview, decodePreviewMetadata)],
 });
 ```
 
-The Host refuses it with `stale_binding` once one of those Points has moved. Read
-again and choose under a new `operationId`. Keep an unanswered request and send
-it again unchanged; its `operationId` never acquires a second Use.
+The Host refuses it with `stale_binding` once one of those Points has moved. After
+any failure read again and choose anew.
 
 ## Publication and exit
 
 `session.publication(executionId, point, name, { metadata, value })` provides one
 more member of a Point the unit declares. `publish()` adds it; repeat that after an
 unknown answer, while a refusal ends the object. `withdraw()` takes the member off
-its Point; existing Uses keep the object until they release.
+its Point and can be repeated as well. Once it resolves, no earlier `publish()` can
+bring the member back; existing Uses keep the object until they release.
 
-A release is the proof. It enters an outbox bounded by `proofCapacity`, which also
-counts the scopes that are still running, and leaves it once the Host acknowledges
-it. An execution's exit covers its Uses and every object it provided. A replaced
-transport hands the pending proofs to its successor. `session.flushProofs()` joins
-their delivery.
+A release is the proof. It enters an outbox in the order of the releases, together
+with the withdrawals of failed acquisitions, and leaves it once the Host
+acknowledges it. `proofCapacity` bounds the outbox and also counts the scopes that
+are still running. An execution's exit covers its Uses and every object it
+provided. A replaced transport hands what is pending to its successor.
+`session.flushProofs()` joins the delivery.
 
 ## ESM modules
 

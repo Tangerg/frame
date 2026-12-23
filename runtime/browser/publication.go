@@ -104,49 +104,39 @@ func (b *Bridge) exportObject(declaration frame.ExportDeclaration, objectID, met
 	return export, nil
 }
 
-// Publish adds a member to a Point that the execution's Unit declares. The
-// object names the publication, and the Host decides whether it still serves.
+// Publish adds a member to a Point that the execution's Unit declares.
 func (b *Bridge) Publish(ctx context.Context, token string, request PublicationRequest) error {
-	session, err := b.anySession(token)
-	if err != nil {
-		return err
-	}
-	entry, _, live := b.liveScope(session, ExitScope{ExecutionID: request.ExecutionID})
-	if !live {
-		return framehost.ErrStaleBinding
-	}
-	_, err = entry.publications.once(ctx, request.ObjectID, request, func() (framehost.Publication, error) {
+	_, err := b.perform(ctx, token, request.Command, request, func(ctx context.Context, session *realmSession) (creation, error) {
+		if _, _, live := b.liveScope(session, ExitScope{ExecutionID: request.ExecutionID}); !live {
+			return nil, framehost.ErrStaleBinding
+		}
 		export, err := b.exportObject(request.Export, request.ObjectID, request.MetadataJSON)
 		if err != nil {
-			return framehost.Publication{}, err
+			return nil, err
 		}
 		prepared, err := b.config.Host.PreparePublication(ctx, request.ExecutionID, export)
 		if err != nil {
-			return framehost.Publication{}, err
+			return nil, err
 		}
-		return b.config.Host.Publish(ctx, prepared)
+		published, err := b.config.Host.Publish(ctx, prepared)
+		if err != nil {
+			return nil, err
+		}
+		return publication{host: b.config.Host, id: published.ID}, nil
 	})
 	return err
 }
 
-// Withdraw ends a publication, including one whose reply is still on its way.
-// An execution takes its publications with it, so an unknown name is withdrawn.
-func (b *Bridge) Withdraw(ctx context.Context, token string, request Withdrawal) error {
-	session, err := b.anySession(token)
-	if err != nil {
-		return err
-	}
-	entry, _, live := b.liveScope(session, ExitScope{ExecutionID: request.ExecutionID})
-	if !live {
+type publication struct {
+	host framehost.Host
+	id   string
+}
+
+// An execution takes its publications with it, so the Host may know this one no more.
+func (p publication) withdraw(ctx context.Context) error {
+	err := p.host.Withdraw(ctx, p.id)
+	if errors.Is(err, framehost.ErrUnavailable) {
 		return nil
 	}
-	publication, published, err := entry.publications.created(ctx, request.ObjectID)
-	if err != nil || !published {
-		return err
-	}
-	if err := b.config.Host.Withdraw(ctx, publication.ID); err != nil && !errors.Is(err, framehost.ErrUnavailable) {
-		return err
-	}
-	entry.publications.forget(request.ObjectID)
-	return nil
+	return err
 }

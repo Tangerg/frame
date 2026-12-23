@@ -42,14 +42,12 @@ test("public TS author tasks use the real Host and original resource owners", { 
     let releasedURL;
     const lostAcquisitionReply = (error) =>
       error.code === "outcome_unknown" && error.cause?.message === "lost acquisition reply";
-    let observeAcquire;
+    let observeControl;
     const originalFetch = globalThis.fetch;
     t.mock.method(globalThis, "fetch", async (input, init) => {
       const response = await originalFetch(input, init);
-      if (observeAcquire && new URL(input).pathname === "/frame/control" && init.body) {
-        const message = JSON.parse(init.body);
-        if (message.method === "acquire") await observeAcquire(message.input, response);
-      }
+      if (observeControl && new URL(input).pathname === "/frame/control" && init.body)
+        await observeControl(JSON.parse(init.body), response);
       return response;
     });
     client = connect(bootstrap, (error) => {
@@ -72,49 +70,58 @@ test("public TS author tasks use the real Host and original resource owners", { 
       await assert.rejects(task.run(), { code: "closed" });
     });
 
-    await t.test("one task recovers a lost acquisition acknowledgement", async () => {
-      const requests = [];
-      observeAcquire = async (request, response) => {
-        requests.push(request);
+    await t.test("a task runs again once the Host has ended the Use of a lost reply", async () => {
+      const acquired = [];
+      const withdrawn = [];
+      observeControl = async ({ method, input }, response) => {
+        if (method === "withdraw" && response.ok) withdrawn.push(input);
+        if (method !== "acquire") return;
         assert.ok(response.ok);
         await response.clone().arrayBuffer();
-        if (requests.length === 1) throw new Error("lost acquisition reply");
+        acquired.push(input.command);
+        if (acquired.length === 1) throw new Error("lost acquisition reply");
       };
       const task = client.createConversion(converter, reference);
       try {
-        assert.equal(requests.length, 0);
+        assert.equal(acquired.length, 0);
         await assert.rejects(task.run(), lostAcquisitionReply);
+        await until(
+          () => withdrawn.length > 0,
+          () => diagnostics,
+        );
+        assert.deepEqual(withdrawn, acquired);
         const [rendered, concurrent] = await Promise.all([task.run(), task.run()]);
         assert.equal(rendered, concurrent);
         await rendered.with((resource) => assert.equal(resource.document.title, "Public author"));
-        assert.equal(requests.length, 2);
-        assert.deepEqual(requests[0], requests[1]);
+        assert.equal(acquired.length, 2);
       } finally {
-        observeAcquire = undefined;
+        observeControl = undefined;
         await task.close();
       }
     });
 
-    await t.test("closing an uncertain task recovers its Use without running conversion", async () => {
-      const requests = [];
+    await t.test("closing a task while it acquires its Use releases that without running the conversion", async () => {
       const before = await client.activity();
-      observeAcquire = async (request, response) => {
-        requests.push(request);
-        assert.ok(response.ok);
-        await response.clone().arrayBuffer();
-        if (requests.length <= 2) throw new Error("lost acquisition reply");
+      const answered = Promise.withResolvers();
+      const delivered = Promise.withResolvers();
+      observeControl = async ({ method }) => {
+        if (method !== "acquire") return;
+        answered.resolve();
+        await delivered.promise;
       };
       const task = client.createConversion(converter, { ...reference, path: "wait.md" });
       try {
-        await assert.rejects(task.run(), lostAcquisitionReply);
-        await assert.rejects(task.close(), lostAcquisitionReply);
-        await task.close();
-        assert.equal(requests.length, 3);
-        assert.deepEqual(requests[0], requests[1]);
-        assert.deepEqual(requests[1], requests[2]);
+        const refused = assert.rejects(task.run(), { code: "closed" });
+        await answered.promise;
+        const closing = task.close();
+        delivered.resolve();
+        await refused;
+        await closing;
+        assert.deepEqual(client.session.pendingProofs, []);
         assert.deepEqual(await client.activity(), before);
       } finally {
-        observeAcquire = undefined;
+        observeControl = undefined;
+        delivered.resolve();
         await task.close();
       }
     });

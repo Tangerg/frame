@@ -53,6 +53,7 @@ type bridgeEnvironment struct {
 	second      frame.Point[testMetadata, browser.Object]
 	plans       []browser.LocalPlan
 	plugin      *frame.Plugin
+	slots       uint16
 }
 
 func openBridge(t *testing.T, path string, cleanup bool) *bridgeEnvironment {
@@ -201,10 +202,10 @@ func (e *bridgeEnvironment) serves(scope browser.ExitScope) error {
 	return e.bridge.Admit(e.ctx, e.credentials.Token, scope)
 }
 
-func (e *bridgeEnvironment) selectionRequest(plan browser.LocalPlan, operation string) browser.AcquireRequest {
+func (e *bridgeEnvironment) selectionRequest(plan browser.LocalPlan) browser.AcquireRequest {
 	e.t.Helper()
 	snapshot := e.snapshot(e.first.Ref(), e.second.Ref())
-	request := browser.AcquireRequest{OperationID: operation, Owner: executionExit(plan), Reads: snapshot.Reads, Selections: []browser.Selection{}}
+	request := browser.AcquireRequest{Command: e.command(), Owner: executionExit(plan), Reads: snapshot.Reads, Selections: []browser.Selection{}}
 	for _, read := range snapshot.Reads {
 		chosen := []string{}
 		for _, candidate := range snapshot.Candidates {
@@ -218,9 +219,9 @@ func (e *bridgeEnvironment) selectionRequest(plan browser.LocalPlan, operation s
 }
 
 // acquire borrows for an execution and has its Runtime take the Use over.
-func (e *bridgeEnvironment) acquire(plan browser.LocalPlan, operation string) (browser.AcquireRequest, browser.AcquiredUse) {
+func (e *bridgeEnvironment) acquire(plan browser.LocalPlan) (browser.AcquireRequest, browser.AcquiredUse) {
 	e.t.Helper()
-	request := e.selectionRequest(plan, operation)
+	request := e.selectionRequest(plan)
 	acquired, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request)
 	testcheck.NoError(e.t, err)
 	testcheck.Equal(e.t, acquired.Owner, request.Owner, "acquired Use changed its owner")
@@ -230,6 +231,7 @@ func (e *bridgeEnvironment) acquire(plan browser.LocalPlan, operation string) (b
 
 func (e *bridgeEnvironment) dynamicMember(plan browser.LocalPlan) browser.PublicationRequest {
 	return browser.PublicationRequest{
+		Command:     e.command(),
 		ExecutionID: plan.ExecutionID, Export: frame.ExportDeclaration{Name: "dynamic", Contract: e.first.Ref()},
 		ObjectID: "dynamic-object", MetadataJSON: `{"label":"dynamic"}`,
 	}
@@ -249,7 +251,7 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	if bytes.Contains(wire, []byte("must-not-reach-js")) || bytes.Contains(wire, []byte(privateDigest.String())) {
 		t.Fatal("plan exposed the private installation configuration or its digest")
 	}
-	request, acquired := e.acquire(plan, "first-use")
+	request, acquired := e.acquire(plan)
 	if !slices.Equal(acquired.Objects, []string{"first:preview", "first:theme"}) {
 		t.Fatalf("multi-Point capture lost objects: %+v", acquired)
 	}
@@ -279,7 +281,7 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 func TestExitMustNameAScopeOfItsOwnExecution(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.db"), true)
 	first, second := e.start("first"), e.start("second")
-	_, acquired := e.acquire(first, "first-use")
+	_, acquired := e.acquire(first)
 	for name, exited := range map[string]browser.ExitScope{
 		"unknown execution":       {ExecutionID: "unissued"},
 		"unknown Use":             {ExecutionID: first.ExecutionID, UseID: "unissued"},
@@ -294,9 +296,9 @@ func TestExecutionProofSettlesUnknownUseOnlyInOriginalExecution(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	first := e.start("first")
 	second := e.start("second")
-	lost, err := e.bridge.Acquire(e.ctx, e.credentials.Token, e.selectionRequest(first, "lost-ack"))
+	lost, err := e.bridge.Acquire(e.ctx, e.credentials.Token, e.selectionRequest(first))
 	testcheck.NoError(t, err)
-	_, live := e.acquire(second, "live-ack")
+	_, live := e.acquire(second)
 	proof := executionExit(first)
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof))
 	uses, err := e.store.Uses(e.ctx)
@@ -317,11 +319,11 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	parentPlan := e.start("parent")
 	providerPlan := e.start("provider")
-	_, parent := e.acquire(parentPlan, "parent-use")
+	_, parent := e.acquire(parentPlan)
 	root := frame.ExportRef{InstallationID: "provider", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	binding, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
-	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child", binding, parent.Scope())
+	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), binding, parent.Scope())
 	testcheck.NoError(t, err)
 	if child.Owner != parent.Scope() || !slices.Equal(child.Objects, []string{"provider:preview"}) {
 		t.Fatalf("child ownership was replaced by provider ownership: %+v", child)
@@ -343,18 +345,18 @@ func TestParentUseProofClosesUnknownDescendantWithoutClosingExecution(t *testing
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	parentPlan := e.start("parent")
 	providerPlan := e.start("provider")
-	_, parent := e.acquire(parentPlan, "parent-use")
+	_, parent := e.acquire(parentPlan)
 	root := frame.ExportRef{InstallationID: "provider", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	binding, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
-	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child", binding, parent.Scope())
+	child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), binding, parent.Scope())
 	testcheck.NoError(t, err)
-	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "early-grandchild", binding, child.Scope())
+	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), binding, child.Scope())
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a Use without its Runtime took on another")
 	testcheck.NoError(t, e.serves(child.Scope()))
-	grandchild, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "unknown-grandchild", binding, child.Scope())
+	grandchild, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), binding, child.Scope())
 	testcheck.NoError(t, err)
-	_, unrelated := e.acquire(parentPlan, "unrelated-use")
+	_, unrelated := e.acquire(parentPlan)
 	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, parent.Scope()), nil, "parent actual exit could not settle the unobserved descendant")
 	for _, acquired := range []browser.AcquiredUse{parent, child, grandchild} {
 		use, err := e.store.Use(e.ctx, acquired.ID)
@@ -378,11 +380,11 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 	plan := e.start("view")
 	request := e.dynamicMember(plan)
 	testcheck.NoError(t, e.bridge.Publish(e.ctx, e.credentials.Token, request))
-	_, acquired := e.acquire(plan, "dynamic-use")
+	_, acquired := e.acquire(plan)
 	if !slices.Contains(acquired.Objects, request.ObjectID) {
 		t.Fatalf("dynamic Point was not captured: %+v", acquired.Objects)
 	}
-	testcheck.NoError(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{ExecutionID: plan.ExecutionID, ObjectID: request.ObjectID}))
+	testcheck.NoError(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, request.Command))
 	testcheck.ErrorIs(t, e.serves(acquired.Scope()), nil, "withdrawal revoked an already admitted Use")
 	if snapshot := e.snapshot(e.first.Ref()); len(snapshot.Candidates) != 1 {
 		t.Fatalf("withdrawn candidate remained visible: %+v", snapshot)
@@ -395,7 +397,7 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 	plan := e.start("view")
 	request := e.dynamicMember(plan)
 	testcheck.NoError(t, e.bridge.Publish(e.ctx, e.credentials.Token, request))
-	_, acquired := e.acquire(plan, "dynamic-use")
+	_, acquired := e.acquire(plan)
 	if !slices.Contains(acquired.Objects, request.ObjectID) {
 		t.Fatalf("dynamic object was not retained by its original Use: %+v", acquired)
 	}
@@ -467,7 +469,7 @@ func TestBridgeRecoveryHelper(t *testing.T) {
 	}
 	e := openBridge(t, path, false)
 	plan := e.start("old")
-	_, acquired := e.acquire(plan, "old-unknown-ack")
+	_, acquired := e.acquire(plan)
 	if os.Getenv("FRAME_BRIDGE_DESTROYED") == "1" {
 		// The host observed its dedicated child exit, then crashed before its
 		// in-memory resources could finish retiring.
@@ -520,7 +522,7 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 	if err != nil || len(dependencies) != 0 {
 		t.Fatalf("original delegated protection survived confirmed exit: %+v %v", dependencies, err)
 	}
-	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "new"})
+	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{Command: e.command()})
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old Realm admitted work")
 	if err := e.bridge.Prove(e.ctx, credentials.Token, proof); err != nil {
 		t.Fatalf("repeated original proof: %v", err)
@@ -530,7 +532,7 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	ordinary := e.start("shared")
-	_, ordinaryUse := e.acquire(ordinary, "ordinary-use")
+	_, ordinaryUse := e.acquire(ordinary)
 	credentials, document, err := e.bridge.OpenDocument(e.ctx)
 	testcheck.NoError(t, err)
 	owned := *e
@@ -538,7 +540,7 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	local, done := owned.beginInstalledActivation("shared")
 	testcheck.NoError(t, owned.bridge.Ready(owned.ctx, credentials.Token, owned.readyReport(local)))
 	testcheck.NoError(t, <-done)
-	_, localUse := owned.acquire(local, "local-use")
+	_, localUse := owned.acquire(local)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
 	assertRetained := func(expected map[browser.ExitScope]framehost.RealmID) {
 		t.Helper()
@@ -581,7 +583,7 @@ func TestDocumentDestructionLeavesRecoveryForOtherRealms(t *testing.T) {
 	previous := *e
 	previous.credentials = credentials
 	plan := previous.start("previous-document")
-	_, use := previous.acquire(plan, "previous-use")
+	_, use := previous.acquire(plan)
 	defer func() { testcheck.Check(t, earlier.Destroyed(e.ctx)) }()
 	// The original caller recorded its witness and lost the rest of its work.
 	testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, credentials.Realm))
@@ -718,7 +720,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 	testcheck.NoError(t, err)
 	e.credentials = credentials
 	acquire := func(members string) string {
-		return controlBody(`"method":"acquire","input":{"operationId":"acquire","reads":[]` + members + `}`)
+		return controlBody(`"method":"acquire","input":{"command":{"slot":0,"turn":1},"reads":[]` + members + `}`)
 	}
 	owner := `,"owner":{"executionId":"unavailable"}`
 	cases := []struct {
@@ -816,11 +818,11 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	capture("poll", browser.PollRequest{})
 	capture("snapshot", []frame.ContractRef{e.first.Ref()})
 	var acquired browser.AcquiredUse
-	testcheck.NoError(t, json.Unmarshal(capture("acquire", e.selectionRequest(plan, "acquire")), &acquired))
+	testcheck.NoError(t, json.Unmarshal(capture("acquire", e.selectionRequest(plan)), &acquired))
 	capture("admit", acquired.Scope())
 	dynamic := e.dynamicMember(plan)
 	capture("publish", dynamic)
-	capture("withdraw", browser.Withdrawal{ExecutionID: plan.ExecutionID, ObjectID: dynamic.ObjectID})
+	capture("withdraw", dynamic.Command)
 	capture("prove", acquired.Scope())
 
 	var err error

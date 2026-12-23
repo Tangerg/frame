@@ -134,7 +134,7 @@ describe("preparation of an admitted plan", () => {
         ],
       }),
     );
-    const use = await f.runtime.accept(f.acquired("comparison"));
+    const use = await f.use("comparison");
     expect(await use.with(use.objects[0]!, text, (value) => value.text())).toBe("draft -> final");
     await f.runtime.close();
   });
@@ -252,7 +252,7 @@ describe("preparation of an admitted plan", () => {
     });
     await expect(f.runtime.prepare(readerPlan("reader"))).rejects.toMatchObject({ code: "outcome_unknown" });
     // The Host had committed it, so it may hand out the objects before it is asked again.
-    const use = await f.runtime.accept(f.acquired("reader"));
+    const use = await f.use("reader");
     await f.runtime.prepare(readerPlan("reader"));
     expect(f.reports).toEqual([f.reports[0], f.reports[0]]);
     expect(await use.with(use.objects[0]!, files, (value) => value.read())).toBe("reader");
@@ -415,7 +415,7 @@ describe("exit of an execution", () => {
     const f = fixture({ reader, consumer: passthrough() });
     await f.runtime.prepare(readerPlan("provider"));
     await f.runtime.prepare(consumerPlan(f.objects("provider")[0]!));
-    const use = await f.runtime.accept(f.acquired("consumer"));
+    const use = await f.use("consumer");
     await f.fence({ executionId: "provider" });
     expect(await use.with(use.objects[0]!, text, (value) => value.text())).toBe("provider");
     expect(f.runtime.pendingProofs).toEqual([]);
@@ -435,7 +435,7 @@ describe("exit of an execution", () => {
     await f.runtime.prepare(readerPlan("provider"));
     await f.runtime.prepare(readerPlan("sibling"));
     await f.runtime.prepare(consumerPlan(f.objects("provider")[0]!));
-    const sibling = await f.runtime.accept(f.acquired("sibling"));
+    const sibling = await f.use("sibling");
     await f.fence({ executionId: "consumer" }, { executionId: "provider" });
     expect(f.runtime.pendingProofs).toEqual([]);
     expect(await sibling.with(sibling.objects[0]!, files, (value) => value.read())).toBe("sibling");

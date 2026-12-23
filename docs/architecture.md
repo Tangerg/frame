@@ -16,6 +16,7 @@ that performs an operation supplies the evidence of its outcome.
 | Permission to use that graph | Host admission and the original scope generation | A Use retaining the approved instances |
 | Work, cancellation and physical resource release | Original Lifetime | Work handles, the close operation and its release proof |
 | External execution and exit | The Runner, browser Realm or other execution owner | Evidence for the particular attempt in its original authority and epoch |
+| Whether a browser request can still create something | The Bridge, by the latest command in each slot of the Realm | The command that the Runtime repeats or withdraws |
 | Command result, queued task and receipt | Business owner | An observation of the original operation |
 
 ### Go author and host boundaries

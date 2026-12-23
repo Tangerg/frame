@@ -101,6 +101,6 @@ export async function askHost<K extends keyof ControlInputs>(
 }
 
 /** Whether the Host decided against a request, which then had no effect and has none when it is repeated. */
-export function isControlRefusal(error: unknown): boolean {
+function isControlRefusal(error: unknown): boolean {
   return error instanceof RealmError && CONTROL_REFUSAL_CODES.some((code) => code === error.code);
 }

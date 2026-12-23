@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import { defineUnit, Point, Service, type ContractRef, type Unit } from "@frame/sdk";
 import type {
   AcquiredUse,
+  CommandID,
   ControlInputs,
   ControlOutputs,
   ExitScope,
@@ -93,6 +94,7 @@ export function fixture(
   const listed: { plans: LocalPlan[]; fences: ExitScope[] } = { plans: [], fences: [] };
   const reports: ReadyReport[] = [];
   const exits: ExitScope[] = [];
+  const withdrawn: CommandID[] = [];
   const settle = (executionId: string) => {
     listed.plans = listed.plans.filter((plan) => plan.executionId !== executionId);
   };
@@ -111,7 +113,7 @@ export function fixture(
       throw new Error("the test has to select a Use");
     }),
     publish: vi.fn<HostMethods["publish"]>(async () => {}),
-    withdraw: vi.fn<HostMethods["withdraw"]>(async () => {}),
+    withdraw: vi.fn<HostMethods["withdraw"]>(async (command) => void withdrawn.push(command)),
     prove: vi.fn<HostMethods["prove"]>(async (exit) => {
       exits.push(exit);
       if (exit.useId === undefined) settle(exit.executionId);
@@ -130,6 +132,15 @@ export function fixture(
   const objects = (executionId: string) =>
     reports.find((report) => report.executionId === executionId)!.objects.map(({ objectId }) => objectId);
   let uses = 0;
+  /** A Use that the Host acquired, by default of all that the execution has reported. */
+  const acquired = (
+    executionId: string,
+    {
+      id = `use:${++uses}`,
+      owner = { executionId },
+      objects: borrowed = objects(executionId),
+    }: Partial<AcquiredUse> = {},
+  ): AcquiredUse => ({ id, owner, objects: borrowed });
   return {
     runtime,
     host,
@@ -137,18 +148,12 @@ export function fixture(
     listed,
     reports,
     exits,
+    withdrawn,
     objects,
-    /** A Use that the Host acquired, by default of all that the execution has reported. */
-    acquired(
-      executionId: string,
-      {
-        id = `use:${++uses}`,
-        owner = { executionId },
-        objects: borrowed = objects(executionId),
-      }: Partial<AcquiredUse> = {},
-    ): AcquiredUse {
-      return { id, owner, objects: borrowed };
-    },
+    acquired,
+    /** Opens such a Use, which the application's own endpoint acquired. */
+    use: (executionId: string, changes?: Partial<AcquiredUse>) =>
+      runtime.acquireFrom(async () => acquired(executionId, changes)),
     /** Ends what the Host no longer approves. What nothing holds any more has exited afterwards. */
     async fence(...fences: ExitScope[]): Promise<void> {
       listed.fences = fences;

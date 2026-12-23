@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -62,7 +61,7 @@ func TestSealedEmptyRealmReturnsLiveCapacity(t *testing.T) {
 func TestApplicationUseRetainsItsRetiringProviderUntilExecutionProof(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan := e.start("provider")
-	_, acquired := e.acquire(plan, "application-use")
+	_, acquired := e.acquire(plan)
 	testcheck.NoError(t, e.host.RetireInstance(e.ctx, plan.ExecutionID))
 	retained, err := e.store.Use(e.ctx, acquired.ID)
 	if err != nil || retained.Released() {
@@ -127,7 +126,7 @@ func TestPlannedUseIsRefusedBeforeItStartsAProvider(t *testing.T) {
 	} {
 		plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: test.realm, Roots: []frame.ExportRef{root}})
 		testcheck.NoError(t, err)
-		_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, test.name, plan, test.owner)
+		_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), plan, test.owner)
 		testcheck.ErrorIs(t, err, test.want, test.name)
 	}
 	attempts, err := e.store.Attempts(e.ctx)
@@ -267,7 +266,7 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 	publish := func(name string) {
 		t.Helper()
 		testcheck.NoError(t, e.bridge.Publish(e.ctx, e.credentials.Token, browser.PublicationRequest{
-			ExecutionID: plan.ExecutionID, Export: frame.ExportDeclaration{Name: name, Contract: point.Ref()},
+			Command: e.command(), ExecutionID: plan.ExecutionID, Export: frame.ExportDeclaration{Name: name, Contract: point.Ref()},
 			ObjectID: name + "-object", MetadataJSON: `{"label":"` + name + `"}`,
 		}))
 	}
@@ -329,14 +328,14 @@ func TestRouteNamesTheUseThatCarriesAnEventBetweenItsMembers(t *testing.T) {
 	ping, preview := local.Unit.Source.Export("ping", event.Ref()), local.Unit.Source.Export("preview", e.first.Ref())
 	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{ping}})
 	testcheck.NoError(t, err)
-	acquired, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "events", plan, browser.ExitScope{})
+	acquired, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), plan, browser.ExitScope{})
 	testcheck.NoError(t, err)
 	route := func(source, receiver frame.ExportRef) (browser.RouteGrant, error) {
 		return e.bridge.Route(e.ctx, e.credentials.Token, acquired.Scope(), source, receiver)
 	}
 	grant, err := route(ping, ping)
 	testcheck.NoError(t, err)
-	if grant.Contract != event.Ref() || !reflect.DeepEqual(grant.Use, acquired) {
+	if grant.Contract != event.Ref() || grant.Use != acquired.Scope() {
 		t.Fatalf("route named another event or Use: %+v", grant)
 	}
 	for name, receiver := range map[string]frame.ExportRef{"undeclared member": local.Unit.Source.Export("other", event.Ref()), "Point member": preview} {

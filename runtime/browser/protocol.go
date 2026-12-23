@@ -108,14 +108,25 @@ type Selection struct {
 	PublicationIDs []string          `json:"publicationIds"`
 }
 
+// CommandID names one creation that a Runtime asks its Host for: a Use or a
+// publication. A slot holds one command at a time, and the next one in it takes
+// a higher Turn, counted from one. The last Turn of a slot therefore refuses
+// every copy of an earlier request, however late it arrives. A Runtime moves a
+// slot on once it will neither repeat nor withdraw the command in it. The range
+// of Slot bounds what the Host remembers of one Realm.
+type CommandID struct {
+	Slot uint16 `json:"slot"`
+	Turn uint32 `json:"turn"`
+}
+
 // AcquireRequest asks for one Use of the selected publications. Reads covers
 // every Point the choice looked at, including those it selected nothing from.
 // The exit of Owner also ends the Use.
 type AcquireRequest struct {
-	OperationID string      `json:"operationId"`
-	Owner       ExitScope   `json:"owner"`
-	Reads       []PointRead `json:"reads"`
-	Selections  []Selection `json:"selections"`
+	Command    CommandID   `json:"command"`
+	Owner      ExitScope   `json:"owner"`
+	Reads      []PointRead `json:"reads"`
+	Selections []Selection `json:"selections"`
 }
 
 // AcquiredUse names one Use and its objects in selection order. It carries no
@@ -131,23 +142,18 @@ func (u AcquiredUse) Scope() ExitScope {
 	return ExitScope{ExecutionID: u.Owner.ExecutionID, UseID: u.ID}
 }
 
-// PublicationRequest offers one more member of a Point the Unit declares. Its
-// object names the publication, so repeating the request observes the same one.
+// PublicationRequest offers one more member of a Point the Unit declares.
 type PublicationRequest struct {
+	Command      CommandID               `json:"command"`
 	ExecutionID  string                  `json:"executionId"`
 	Export       frame.ExportDeclaration `json:"export"`
 	ObjectID     string                  `json:"objectId"`
 	MetadataJSON string                  `json:"metadataJson"`
 }
 
-type Withdrawal struct {
-	ExecutionID string `json:"executionId"`
-	ObjectID    string `json:"objectId"`
-}
-
 // RouteGrant names the Use that carries a native event between two of its
 // members. The application delivers it; no control method returns one.
 type RouteGrant struct {
 	Contract frame.ContractRef `json:"contract"`
-	Use      AcquiredUse       `json:"use"`
+	Use      ExitScope         `json:"use"`
 }

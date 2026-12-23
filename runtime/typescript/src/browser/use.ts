@@ -1,8 +1,7 @@
 import { RealmError } from "./error.js";
 import { sameContract, type Awaitable, type CloseOutcome, type Contract, type Lifetime } from "@frame/sdk";
-import type { AcquiredUse, ExitScope } from "../protocol.generated.js";
-import type { ControlChannel } from "./control.js";
-import type { ObjectRef, RealmObject, RealmObjects } from "./objects.js";
+import type { ExitScope } from "../protocol.generated.js";
+import type { ObjectRef, RealmObjects } from "./objects.js";
 import { whileOpen, type RealmScope } from "./scope.js";
 
 export interface Use {
@@ -20,11 +19,14 @@ export interface Use {
   wait(signal?: AbortSignal): Promise<CloseOutcome>;
 }
 
-function useView(
+/** Lends the acquired objects within a scope that the Host has admitted. They stay provided until it has exited. */
+export function openUse(
   { name, lifetime }: RealmScope,
-  borrowed: ReadonlyMap<string, RealmObject>,
+  acquired: readonly string[],
+  objects: RealmObjects,
   assertConnected: () => void,
 ): Use {
+  const borrowed = new Map(acquired.map((id) => [id, objects.borrow(id, lifetime)]));
   const open = whileOpen(lifetime, { borrowed, assertConnected });
   return Object.freeze({
     scope: name,
@@ -45,34 +47,4 @@ function useView(
     close: (signal?: AbortSignal) => lifetime.close(signal),
     wait: (signal?: AbortSignal) => lifetime.wait(signal),
   });
-}
-
-/** One Use that the Host acquired for this Runtime. */
-export class BrowserUse {
-  readonly scope: RealmScope;
-  readonly #acquired: AcquiredUse;
-  #view?: Use;
-
-  constructor(acquired: AcquiredUse, scope: RealmScope) {
-    this.#acquired = acquired;
-    this.scope = scope;
-  }
-
-  /** Borrows the objects once the Host has admitted this Runtime. Repeating it returns the same Use. */
-  async open(channel: ControlChannel, objects: RealmObjects, assertConnected: () => void): Promise<Use> {
-    await this.scope.admit(channel);
-    this.#view ??= this.#borrow(objects, assertConnected);
-    return this.#view;
-  }
-
-  #borrow(objects: RealmObjects, assertConnected: () => void): Use {
-    const { lifetime } = this.scope;
-    try {
-      const borrowed = new Map(this.#acquired.objects.map((id) => [id, objects.borrow(id, lifetime)]));
-      return useView(this.scope, borrowed, assertConnected);
-    } catch (error) {
-      lifetime.beginClose();
-      throw error;
-    }
-  }
 }

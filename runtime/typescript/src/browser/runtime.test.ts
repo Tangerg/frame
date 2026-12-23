@@ -49,7 +49,7 @@ describe("replacement of the control channel", () => {
     await expect(f.runtime.reconnect(foreign)).rejects.toMatchObject({ code: "permission_denied" });
     expect(f.runtime.channel.control).toBe(f.control);
     expect(f.runtime.connection).toBe("connected");
-    await f.runtime.accept(f.acquired("reader"));
+    await f.use("reader");
     await f.runtime.close();
   });
 
@@ -123,14 +123,14 @@ describe("replacement of the control channel", () => {
 it("only settles what it runs once the Host has sealed the Realm", async () => {
   const f = fixture({ reader });
   await f.runtime.prepare(readerPlan("reader"));
-  const use = await f.runtime.accept(f.acquired("reader"));
+  const use = await f.use("reader");
   f.host.poll.mockResolvedValue({ ...idle, sealed: true });
   expect(await f.runtime.poll()).toEqual([]);
   expect(f.runtime.connection).toBe("cleanupOnly");
   expect((await use.wait()).status).toBe("released");
   await f.runtime.reconnect(f.control);
   expect(f.runtime.connection).toBe("cleanupOnly");
-  await expect(f.runtime.accept(f.acquired("reader"))).rejects.toMatchObject({ code: "unavailable" });
+  await expect(f.use("reader")).rejects.toMatchObject({ code: "unavailable" });
   await f.runtime.flushProofs();
   expect(f.exits).toEqual([use.scope, { executionId: "reader" }]);
   await f.runtime.close();
@@ -243,8 +243,8 @@ async function closedHandles() {
   const publication = runtime.publication("author", members, "added", contribution({ title: "added" }, added));
   await publication.publish();
   const acquired = { id: "use", owner: { executionId: "author" }, objects: [...objects, publication.object.objectId] };
-  const use = await runtime.accept(acquired);
-  const route = await runtime.route({ contract: updates.ref, use: acquired }, updates, () => {});
+  const use = await runtime.acquireFrom(async () => acquired);
+  const route = runtime.route({ contract: updates.ref, use: use.scope }, updates, () => {});
   const exit = use.lifetime.beginClose();
   await runtime.close();
   return {

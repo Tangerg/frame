@@ -1,25 +1,22 @@
-import type { Awaitable, CloseOutcome } from "@frame/sdk";
+import type { Awaitable, Lifetime } from "@frame/sdk";
 import { whileOpen } from "./scope.js";
-import type { Use } from "./use.js";
 
-/** Delivers a native event within the Use that carries it. */
+/** Delivers a native event for as long as the Use that carries it is open. */
 export interface EventRoute<T> {
   dispatch(payload: T): Promise<void>;
-  close(signal?: AbortSignal): Promise<CloseOutcome>;
 }
 
-export function eventRoute<T>(
-  use: Use,
+export function openRoute<T>(
+  use: Lifetime,
   listener: (payload: T, signal: AbortSignal) => Awaitable<void>,
   assertConnected: () => void,
 ): EventRoute<T> {
-  const open = whileOpen(use.lifetime, { listener, assertConnected });
+  const open = whileOpen(use, { listener, assertConnected });
   return Object.freeze({
     dispatch: async (payload: T) => {
       const { listener, assertConnected } = open();
       assertConnected();
-      await use.lifetime.run((signal) => listener(payload, signal));
+      await use.run((signal) => listener(payload, signal));
     },
-    close: (signal?: AbortSignal) => use.close(signal),
   });
 }

@@ -33,18 +33,16 @@ owner revoked it; the failed Unit never publishes.
 
 - `const converter = await client.activate("converter")` then
   `client.createConversion(converter, reference)` returns a query task before
-  dispatch. The task owns its acquisition identity.
+  dispatch.
 - `task.run()` reads the Converters and Validators Points in one snapshot,
   applies named selection rules and acquires one Use, then returns an
   `Acquired<RenderedDocument>` backed by a Blob URL whose cleanup is reserved
   before creation and owned by that Use.
-- A task that acquired no Use can `run()` again: it repeats a request whose
-  acknowledgement was lost, and otherwise reads and chooses anew. Never create
-  another task to retry an unknown request. A conversion runs once, and later
-  calls join its result.
-- `task.close()` stops conversion, resolves an uncertain acquisition without
-  running the Converter and waits until the Host has acknowledged the Use's exit;
-  a failure stays retryable.
+- A task that acquired no Use can `run()` again, which reads and chooses anew. A
+  conversion runs once, and later calls join its result.
+- `task.close()` stops conversion, joins an acquisition in progress without running
+  the Converter and waits until the Host has acknowledged the Use's exit; a failure
+  stays retryable.
 
 Application requests live in a Lifetime separate from the cleanup transport.
 `client.close()` cancels requests, asks the application endpoint to seal the Host

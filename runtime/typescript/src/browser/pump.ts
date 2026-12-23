@@ -28,7 +28,7 @@ export class ControlPump {
       throw new TypeError("preparation capacity must be a positive safe integer");
     this.#runtime = runtime;
     this.#options = options;
-    runtime.observeProofs(() => this.#flushProofs(), this.#stopping.signal);
+    runtime.observeOutbox(() => this.#flushProofs(), this.#stopping.signal);
   }
 
   /** Reads the Host until the pump closes. */

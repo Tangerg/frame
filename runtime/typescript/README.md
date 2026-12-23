@@ -22,7 +22,7 @@ and their type packages for TypeScript.
 
 ## Migrating a host
 
-Move `connectRealm`, `select`, `isControlRefusal` and session types to
+Move `connectRealm`, `select` and session types to
 `@frame/runtime/browser`. Import `connectAuthor` and `Query` from
 `@frame/runtime/browser/author`. Catch `RealmError` for control failures.
 A local SDK `FrameError` carries no evidence about a dispatched operation.

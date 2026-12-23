@@ -12,6 +12,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdk "github.com/Tangerg/go-sdk/mcp"
@@ -84,17 +85,18 @@ func (t *Transport) Connect(ctx context.Context) (sdk.Connection, error) {
 type frameReader struct {
 	mu      sync.Mutex
 	channel io.ReadCloser
-	scanner *bufio.Scanner
+	lines   *bufio.Reader
 	maximum int
 	pending []byte
 	err     error
 }
 
+// One read drains a full pipe, so a large frame does not cost a system call
+// for every few kilobytes.
+const streamReadBytes = 64 << 10
+
 func newFrameReader(channel io.ReadCloser, maximum int) *frameReader {
-	reader := &frameReader{channel: channel, scanner: bufio.NewScanner(channel), maximum: maximum}
-	reader.scanner.Buffer(make([]byte, min(maximum, bufio.MaxScanTokenSize)), maximum)
-	reader.scanner.Split(reader.splitFrame)
-	return reader
+	return &frameReader{channel: channel, lines: bufio.NewReaderSize(channel, streamReadBytes), maximum: maximum}
 }
 
 func (r *frameReader) Read(p []byte) (int, error) {
@@ -107,7 +109,7 @@ func (r *frameReader) Read(p []byte) (int, error) {
 		r.pending, r.err = r.readFrame()
 	}
 	if r.err != nil {
-		r.pending, r.scanner = nil, nil
+		r.pending, r.lines = nil, nil
 		return 0, r.err
 	}
 	n := copy(p, r.pending)
@@ -119,44 +121,28 @@ func (r *frameReader) Read(p []byte) (int, error) {
 }
 
 func (r *frameReader) readFrame() ([]byte, error) {
-	if r.scanner.Scan() {
-		return r.scanner.Bytes(), nil
+	line, err := boundedio.ReadLine(r.lines, r.maximum)
+	if errors.Is(err, boundedio.ErrTooLarge) {
+		return nil, frameSizeError(r.maximum)
 	}
-	if err := r.scanner.Err(); err != nil {
+	if err != nil {
 		return nil, err
 	}
-	return nil, io.EOF
-}
-
-func (r *frameReader) splitFrame(data []byte, atEOF bool) (int, []byte, error) {
-	if end := bytes.IndexByte(data, '\n'); end >= 0 {
-		size := end + 1
-		if size > r.maximum {
-			return 0, nil, frameSizeError(r.maximum)
-		}
-		// Batch decoding would retain requests and unfinished replies outside
-		// the SDK's original request budget. Strict JSON also prevents ambiguous
-		// names and malformed Unicode from changing during SDK decoding.
-		payload := jsontext.Value(data[:size])
-		if !payload.IsValid() || payload.Kind() != '{' {
-			return 0, nil, fmt.Errorf("%w: MCP frame must contain one complete JSON-RPC object", frame.ErrContractMismatch)
-		}
-		return size, data[:size], nil
+	// Batch decoding would retain requests and unfinished replies outside
+	// the SDK's original request budget. Strict JSON also prevents ambiguous
+	// names and malformed Unicode from changing during SDK decoding.
+	payload := jsontext.Value(line)
+	if !payload.IsValid() || payload.Kind() != '{' {
+		return nil, fmt.Errorf("%w: MCP frame must contain one complete JSON-RPC object", frame.ErrContractMismatch)
 	}
-	if len(data) >= r.maximum {
-		return 0, nil, frameSizeError(r.maximum)
-	}
-	if atEOF && len(data) > 0 {
-		return 0, nil, io.ErrUnexpectedEOF
-	}
-	return 0, nil, nil
+	return line, nil
 }
 
 func (r *frameReader) Close() error {
 	// Interrupt the blocked read before joining its access to the frame buffer.
 	err := r.channel.Close()
 	r.mu.Lock()
-	r.pending, r.scanner, r.err = nil, nil, io.EOF
+	r.pending, r.lines, r.err = nil, nil, io.EOF
 	r.mu.Unlock()
 	return err
 }

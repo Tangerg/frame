@@ -1,32 +1,30 @@
-# PNG metadata author
+# PNG inspector
 
-This author uses the TypeScript SDK to inspect the dimensions in a PNG
-header. The project owns its `image.inspectors` Point, the PNG Unit and its
-read-only query. The Go generator projects the same exact declaration into the
-Host registration and the TypeScript client.
+This browser unit reads the width and height of a PNG image. The example shows a
+project outside this repository that has a contract of its own and uses the packed
+npm packages.
 
-From the source repository root, with the Node version declared by
-[the SDK manifest](../../../sdk/typescript/package.json) and the Go version in `go.mod`:
+Create the project and run it with [`framedev`](../../../cmd/framedev/README.md). You
+need Go, npm and a Node version that `engines.node` in the
+[SDK manifest](../../../sdk/typescript/package.json) allows:
 
 ```sh
 npm ci
 npm run build
-GOWORK=off go install ./cmd/framedev
-work=$(mktemp -d)
-sdk=$(npm pack ./sdk/typescript --silent --pack-destination "$work")
-runtime=$(npm pack ./runtime/typescript --silent --pack-destination "$work")
-node examples/authoring/development/project.mjs examples/authoring/image "$work/author"
-cd "$work/author"
-npm install "$work/$sdk" "$work/$runtime"
-"$(go env GOPATH)/bin/framedev" -realm realm.mjs
+go install ./cmd/framedev
+node examples/authoring/development/project.mjs examples/authoring/image ../png-inspector
+npm pack ./sdk/typescript --pack-destination ../png-inspector
+npm pack ./runtime/typescript --pack-destination ../png-inspector
+cd ../png-inspector
+npm install ./frame-sdk-*.tgz ./frame-runtime-*.tgz
+framedev
 ```
 
-The first `callable` result reports width 3 and height 2 from
-`src/assets/sample.png`. Edit the Unit in `src/plugins.ts` and save to build and
-activate a replacement. Type `query` to read the current image, `status` to inspect
-the original update and `quit` to join the original Runtime and close the Host.
-The inspector reads dimensions and leaves pixel decoding to image consumers.
+The first `callable` result contains the size of `src/assets/sample.png`, 3 by 2
+pixels. Change `src/plugins.ts` and save to replace the unit.
 
-Set `FRAME_CHROME_EXECUTABLE` to an absolute Chromium path to run the same
-client in a browser. Regenerate the contract projections with
-`GOWORK=off go generate ./examples/authoring/image` in the source repository.
+| File | Contents |
+| --- | --- |
+| `src/plugins.ts` | The unit. |
+| `src/client.ts` | The page: it prepares the unit and sends the query. |
+| `generate.go` | Writes the contract to `src/contracts.generated.ts` and `src/development-contracts.json`. Run `go generate ./examples/authoring/image` after a change. |

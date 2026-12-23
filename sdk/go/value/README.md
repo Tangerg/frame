@@ -1,88 +1,89 @@
 # Portable values
 
-`value` owns immutable JSON identity, exact numbers, Go codec models, schema
-admission and bounded validation. It is independent of Hosts, execution adapters,
-filesystem state and networks. Schemas and decoding share one codec/type model;
-a language projection cannot widen the published predicate.
+Package `value` defines the JSON that portable contracts exchange: which Go types
+and schemas a contract can use, and exact documents, numbers and digests. The Node
+SDK follows the same rules.
 
-`ParseJSON` captures one JSON document. `EncodeJSON` captures a Go value through
-its admitted codec. `SchemaFor` derives a schema from that same model;
-`AdmitSchema` checks and compiles an explicit schema. `ProjectStringEnums`
-exposes enum projections for consumers such as `contractgen`.
-`PortableLimits`, `ProfileSchema`, `ProfilePatternSyntax` and
-`ProfileStringFormats` supply the data-language profile that Frame projects to
-the Node SDK. The shared admission corpus lives in `testdata`.
+## Go types
 
-`DecodeValue` checks the complete wire shape before invoking custom codecs.
-On a shape refusal, inspect `ShapeError.JSONPointer` as a `jsontext.Pointer`.
-An empty pointer addresses the root, `/` an empty key, and `/items/0/a~1b` the
-member named `a/b` on the first item. The decoder owns the location. Use
-`AppendToken`, `Tokens` and `IsValid` for pointer operations and
-`ParseSchemaReference` to read a local schema fragment.
+A portable type has exactly one JSON form. `ValidateType` checks a type, and
+`SchemaFor` returns its schema.
 
-The admitted Go type selects numeric decoding once. Empty interfaces,
-including defined ones, receive `encoding/json.Number` with the original
-lexeme. Floating-point fields use the token's target precision for range
-checks before decoding. Defined integers accept the same exact decimal and
-exponent spellings as built-in integers. When encoding with `encoding/json/v2`,
-`JSON` and `Number` preserve their numeric lexemes even inside an encoder
-that canonicalizes other raw numbers.
+| Go type | JSON |
+| --- | --- |
+| Booleans, strings, integers and floats | The matching JSON type. |
+| Structs, slices, arrays, and maps with string keys | Objects and arrays. |
+| Byte slices and byte arrays | Base64 text. |
+| `time.Time` | RFC 3339 text. |
+| A type with `MarshalText` and `UnmarshalText` | A string. |
+| A type with its own JSON methods | The JSON of the value that its `JSONSchemaModel` method returns. |
+| A string type with a `JSONSchemaEnum` method | One of the returned strings. |
+| `JSON`, `any` | Any document. |
+| `Number` | A number with its exact spelling. |
 
-If a type embeds `JSON` or `Number` and customizes encoding, implement
-`MarshalJSONTo` on that type. Go's JSON v2 encoder prefers the promoted
-`MarshalJSONTo` method over a custom `MarshalJSON` method. A named field
-keeps the wrapper's codec independent of the embedded value's methods.
+- A field with `omitzero` or `omitempty` is optional. Every other field is
+  required.
+- A pointer to an ordinary type means that the field can be missing. It never means
+  `null`.
+- Only `JSON` and `any` hold `null`. To tell a missing value from `null`, use
+  `JSON` with `omitzero` and without a pointer.
+- `jsonschema` tags can restrict a field, for example with `minimum=1`. They cannot
+  change its type.
+- The methods `JSONSchemaModel` and `JSONSchemaEnum` need value receivers and must
+  always return the same.
+- A type that embeds `JSON` or `Number` inherits its `MarshalJSONTo`, and Go prefers
+  that to a `MarshalJSON` of the type. Use a named field instead.
 
-Validation checks the complete document and its work budgets first.
-An unconditional schema or a matching JSON kind can settle a type-only
-contract without building a value tree. A root number and numeric array
-items share the same interval check when type and bounds are the only
-assertions. Only strictly separated bounds can prove a match after rounding.
-The compiled schema handles ties, overflow, ambiguous integers and errors
-at their original paths.
+## Decode
 
-Use `Schema.Matches` for membership decisions. A rejected value returns
-`false, nil`. Invalid JSON and budget failures return an error. Use
-`Schema.Validate` for diagnostics and `IsSchemaMismatch` to recognize a
-rejection through wrapping. Diagnostics expose no mutable validator state.
+`DecodeValue` and `JSON.Decode` accept only a document that has the exact shape of
+the type. An unknown or missing member is refused with a `ShapeError`, whose
+`JSONPointer` tells where. The destination then stays unchanged.
 
-The `base64` format enforces the alphabet and padding of Go's JSON byte codec.
-`contentEncoding` alone is an annotation. `media-type` validates a complete
-MIME declaration, including its parameters, without rewriting the value.
+An integer accepts other spellings of the same number, such as `1.0` and `1e0`. A
+number in an `any` becomes a `json.Number`, so that it loses no digits.
 
-The `resource-uri` string format identifies an absolute resource without URL
-resolution, normalization or network access. It preserves Unicode paths and
-opaque identifiers. The Scope JSON Schema package supplies its grammar. Both
-runtimes validate IPv6 literals and numeric ports, require hosts for HTTP(S),
-WS(S) and FTP, and reject credentials and ports on file identifiers. This
-format grants no permission to access the resource.
+## Schemas
 
-Floats, plain byte sequences, `time.Time` and Scope's `jsonschema.Schema` cross
-with the standard encodings the schema derivation publishes: numbers within the
-float range, base64 text, RFC 3339 text and schema documents. A float or byte
-value is refused by the same decoding it would receive; the time and schema
-codecs own their finer refusals, as an explicit codec does.
+`AdmitSchema` accepts JSON Schema draft 2020-12 with these keywords and refuses
+every other keyword:
 
-A type that encodes and decodes as text crosses as a JSON string and needs no
-declared model; a value-receiver `JSONSchemaModel` can still narrow that string.
-Any other custom codec supplies both JSON directions and a value-receiver
-`JSONSchemaModel`.
+| Subject | Keywords |
+| --- | --- |
+| Any value | `type`, `enum`, `const` |
+| Numbers | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` |
+| Strings | `minLength`, `maxLength`, `pattern`, `format` |
+| Arrays | `items`, `contains`, `minItems`, `maxItems`, `uniqueItems` |
+| Objects | `properties`, `required`, `additionalProperties`, `patternProperties`, `propertyNames`, `minProperties`, `maxProperties` |
+| Combinations | `allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else` |
+| References | `$ref` to a place in the same document, `$defs`, `definitions` |
+| Notes, which check nothing | `$schema`, `$comment`, `title`, `description`, `default`, `examples`, `readOnly`, `writeOnly`, `deprecated`, `contentEncoding`, `contentMediaType` |
 
-`JSONSchemaModel` and `JSONSchemaEnum` declare properties of a Go type.
-Keep their results stable across calls, including calls by the JSON Schema
-reflector. `EncodingOf(t)` returns the admitted `Model` and a detached `Enum`
-for use by generators. A nil enum imposes no membership restriction. A
-non-nil empty enum admits no strings.
+- `format` is checked. The formats are `date`, `time`, `date-time`, `uuid`,
+  `json-pointer`, `relative-json-pointer`, `base64`, `media-type` and
+  `resource-uri`, which is an absolute URI without credentials.
+- A `pattern` consists of characters, classes such as `[a-z]` and `\d`, `^`, `$`,
+  `\b`, `\B` and fixed repetitions such as `{8}`. It cannot contain `*`, `+`, `?`,
+  `|`, groups or `{1,3}`. Use `minLength` and `maxLength` for a variable length.
 
-JSON field declarations own presence and representation. Schema tags can narrow
-values, including requiring an otherwise optional field; tags that replace a
-field's encoding are refused before publication. Pointers represent omission.
-Use opaque JSON for nullable material. An optional opaque field with `omitzero`
-uses its value form: a pointer or interface would collapse decoded null into
-absence. `omitempty` intentionally omits JSON null. Named or plain string map keys
-cannot carry custom codecs; schema derivation cannot project those constraints
-onto property names.
+`Schema.Matches` tells whether a document fits, and `Schema.Validate` also tells
+why not. Both report invalid JSON and exceeded limits as errors.
+`IsSchemaMismatch` recognizes a document that only does not fit.
 
-Callable identity, method kinds, commands and service implementations belong to
-the `github.com/Tangerg/frame/sdk/go` package, named `frame`. They use these
-value guarantees independently of execution context.
+## Documents and digests
+
+A `JSON` is an immutable document, and `JSON.Digest` identifies its content. The
+order of members and the escaping of strings do not change the digest. The
+spelling of numbers does: `1` and `1.0` differ.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Contract descriptor or schema | 1 MiB, 16,384 values, 1,024 references |
+| Depth of a document | 64 |
+| Text of a number | 1,024 bytes, exponent up to 4,096 |
+| Text of a pattern | 512 bytes, repetition up to 256 |
+
+`PortableLimits` returns all limits, including those on the work of a validation.
+An exceeded limit is an `ErrLimit`.

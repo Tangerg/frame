@@ -1,112 +1,85 @@
-# Local process protocol
+# Process protocol
 
-[wire.json](../wire/wire.json) owns the limits, methods and stable error codes.
-The Go message catalog owns field names, required members and nested types.
-Node gets its TypeScript declarations and decoders from this catalog. The Go
-wire profile's `messageSchema` digests the catalog's canonical JSON Schema.
-Its `protocol` digests the canonical profile without that field. Peers compare
-this identifier at hello and negotiate the smaller of the positive signed
-64-bit offer and the local frame limit.
+A Host and a unit in another process speak this protocol over one byte stream: the
+standard streams of a child process or a TLS connection.
+[wire.json](../wire/wire.json) defines the limits, methods and error codes, and
+[shapes.go](../../../internal/duplex/shapes.go) the messages. The Node SDK is
+generated from both.
 
-A frame is one UTF-8 JSON object followed by LF, within the negotiated bound
-including LF. Each endpoint issues increasing canonical positive decimal string
-IDs; commands, attempts and business operations keep their own identities.
-Duplicate keys and malformed frames terminate the channel.
+## Frames
 
-Requests are `{id,method,params}` with a nonempty string method and an object
-payload. A malformed envelope closes the channel. An answer has the original ID and exactly one
-of `result`, `error:{code,message}` or, for a call, `refusal:{code,message}`.
-A refusal for any other method is a protocol error. The peer closes the
-channel and pending operations retain unknown outcomes.
-Cancellation is the notification `{method:"cancel",params:{id}}`. A stopped wait
-never proves a mutation did not execute.
+A frame is one JSON object in UTF-8 followed by LF. Its length, including the LF,
+must not exceed the frame limit.
 
-| Direction | Method | Request | Success |
+| Message | Form |
+| --- | --- |
+| Request | `{id, method, params}` |
+| Cancellation | `{method: "cancel", params: {id}}` |
+| Result | `{id, result}` |
+| Failure | `{id, error: {code, message}}` |
+| Refusal of a call | `{id, refusal: {code, message}}` |
+
+Each side numbers its own requests with increasing decimal strings. Every request
+gets one answer. A cancellation only asks the handler to stop, so the request
+still gets its answer.
+
+A side can have `maxInFlight` requests open. The other side answers any more with
+`capacity`. A frame that is too long, has another form or repeats a key ends the
+connection, and so does an answer without a request. Params that do not fit the
+method get `invalid_request`.
+
+## Methods
+
+| Direction | Method | Params | Result |
 | --- | --- | --- | --- |
-| Host → child | hello | protocol, maxFrameBytes | protocol, unit, maxFrameBytes, imports and exports (name → contract digest) |
-| Host → child | prepare | imports: slot → ordered array of {handle,source} | true |
-| Host → child | activate | empty object | true |
-| Either | call | handle, member, input; commands require commandID; streaming calls include a stream token; optional invocation evidence | final value |
-| Either | chunk | stream, value | true once consumed |
-| Host → child | close | empty object | true after a clean Lifetime close |
+| Host to unit | `hello` | `protocol`, `maxFrameBytes` | `protocol`, `maxFrameBytes`, `unit`, `imports`, `exports` |
+| Host to unit | `prepare` | `imports`: for each slot an array of grants | `true` |
+| Host to unit | `activate` | `{}` | `true` |
+| Both | `call` | `handle`, `member`, `input`, and `commandID`, `stream`, `invocation` when they apply | the output |
+| Both | `chunk` | `stream`, `value` | `true` when the receiver has consumed the value |
+| Host to unit | `close` | `{}` | `true` after the unit has closed cleanly |
 
-A source is the exact Frame ExportRef; Point grants also carry their registered
-service in `valueContract`. Only the Host projects bindings: a missing optional
-provider is an empty array and a unit without exports has an empty export object.
-Handles are scoped to the execution and contract. The Host verifies the complete
-import and export sets and digests.
+`protocol` is a digest of the messages and of wire.json. Each side refuses
+another digest. The smaller `maxFrameBytes` becomes the frame limit. `imports` and
+`exports` map names to contract digests, and the Host refuses a unit that differs
+from its declaration.
 
-## Lifecycle
+A grant is `{handle, source}`. The grant of a portable Point member also has
+`valueContract`, the contract of the service behind it. An optional import without
+a provider is an empty array.
 
-Both SDKs follow the startup stages in `duplex.UnitStartup`. Repeating a
-completed stage or skipping a stage returns `invalid_request`. A closing
-unit refuses new work with `closed`. A capacity refusal leaves the current
-stage available for a later request.
+The unit accepts `hello`, `prepare` and `activate` once and in this order.
+Another order gets `invalid_request`. A unit can call its imports as soon as
+`prepare` runs. It accepts calls after `activate`. A failure in the author's code
+during either step closes the unit. `close` is valid at any time.
 
-Preparation validates imports before the author callback. Activation may use the
-imports; calls to exports are accepted only after activation completes. Neither
-acknowledges success after its work is cancelled or the Lifetime starts closing,
-and failures after author code runs keep dispatched outcome evidence. A
-negotiated Host may request close even when activation never began; the reply
-joins the Lifetime and reports `outcome_unknown` for unconfirmed cleanup or close
-failure. The Runner independently proves process exit.
+## Calls
 
-Senders wait for each chunk acknowledgement, readers keep processing during
-nested calls and peers refuse excess frames and work rather than buffer without
-bound.
+A command needs the caller's `commandID`, and a query must not have one. Relays
+pass it on unchanged. A streaming call needs a `stream` token, and other calls
+must not have one. Its producer sends each value as a `chunk` and waits for the
+answer before it sends the next.
+
+`invocation` describes the original caller. The receiver hands it to the handler,
+and calls made while the handler runs carry it further. It grants no permission.
 
 ## Outcomes
 
-| Observation | Category | Evidence |
-| --- | --- | --- |
-| Local cancellation before the request enters the output queue | local cancellation cause | Not dispatched. |
-| Framework refusal before the handler | `invalid_request`, `capacity`, `contract_mismatch` or `closed` | The handler was not entered. |
-| Cancellation after dispatch, including a handler's cancelled reply | `cancelled` | Effect unknown. |
-| Business refusal returned alone by the handler | `refusal` | The business owner did not perform the request. |
-| Any other handler failure, panic, invalid result or lost response after dispatch | `outcome_unknown` | Effect unknown. |
-| Validated success | result | The service returned it; settlement stays with the business owner. |
+| Answer | Meaning for the caller |
+| --- | --- |
+| Result | The handler returned this value, and it matches the contract. |
+| `refusal` | The handler states that it did not perform the request. |
+| `invalid_request`, `capacity`, `contract_mismatch`, `closed` | The handler never ran. |
+| `cancelled`, `outcome_unknown` or no answer | The request may have taken effect. |
 
-In Go a received `cancelled` matches both `context.Canceled` and
-`frame.ErrOutcomeUnknown`, while local cancellation before dispatch matches only
-its cause. A handler cannot forge a framework refusal by returning a framework
-code, and neither cancellation nor an unknown outcome authorizes replay.
+A handler cannot produce the codes of the third row. A failure, a panic, an
+invalid result or a chunk that was not consumed becomes `outcome_unknown`, even
+when the handler then returns a result. The text of a local error never reaches
+the other side.
 
-A refusal is the business owner's own definite answer, `frame.Refusal` in Go and
-`Refusal` in TypeScript. It crosses the wire unchanged and the caller receives the
-same value. Go handlers may wrap a single refusal with context. A refusal
-joined with any other cause, including another refusal, leaves the outcome
-unknown.
+Go represents a refusal as `frame.Refusal` and TypeScript as `Refusal`. A handler
+may wrap one refusal, but a refusal joined with another error is an unknown
+outcome. In Go, `cancelled` matches both `context.Canceled` and
+`frame.ErrOutcomeUnknown`.
 
-Each accepted request reserves an unknown reply before invoking its handler, so a
-panic or goroutine exit still produces one reply with the original ID; a queue
-failure ends the channel. The finalizer never calls the handler or arbitrary
-error methods, and local panic causes never become remote error text. The sender
-rechecks cancellation once it holds outbound admission: cancellation visible then
-consumes no ID, slot or frame.
-
-## Commands and streams
-
-The declared method decides query or command. Queries omit `commandID`. Commands
-carry the caller's nonempty valid Unicode
-identity within `maxCommandIDCharacters`, unchanged across relays. Unary calls
-omit `stream`; streaming calls carry a token within Frame's name rules.
-When present, both fields must be strings. A malformed payload, including a
-null identifier, returns `invalid_request`. A correctly typed identifier that
-violates the method's requirements returns `contract_mismatch`. Both refusals
-precede the handler.
-
-A call may carry `invocation`, the caller's `call.Invocation` evidence. The
-receiver refuses malformed evidence with `invalid_request` before the handler and
-otherwise hands it over unchanged: Go attaches it to the handler's context, where
-`call.InvocationFrom` reads it and every call made under that context relays it.
-The Node client captures the supplied invocation fields once before reading
-the input. Only the handler can refuse a request. A failure reading or
-encoding the returned value leaves the outcome unknown.
-Evidence grants no authority; the receiving business owner decides what it
-permits.
-
-Each stream endpoint keeps its first delivery failure for the whole call:
-consumer rejection, invalid chunks, panic, goroutine exit, overlapping deliveries
-or a final result overtaking an accepted delivery prevent success even if the
-producer ignores the failed acknowledgement. Finishing a call joins accepted
-deliveries, so an escaped emitter cannot publish afterwards.
+Do not repeat a command after an unknown outcome. Ask its owner first.

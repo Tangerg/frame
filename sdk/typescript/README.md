@@ -1,153 +1,100 @@
 # Frame TypeScript SDK
 
-`@frame/sdk` contains typed native contracts, unit declarations, structured
-resource ownership and exact JSON. The native entry point has no React or Node
-runtime dependency. The published `package.json` owns the supported Node range in
-`engines.node`; CI runs the installed tarball's entry checks on its minimum.
-The Go SDK defines contract references, enum values, digest and name constraints,
-default work and resource limits, and the close failure budget. TypeScript
-projects these definitions and supplies typed callbacks, declarations and
-lifetime operations. Browser hosts install `@frame/runtime` separately.
-
-## Installation and entry points
+`@frame/sdk` is for the author of a plugin module: contracts, units, lifetimes and
+exact JSON. An application whose pages run units also needs `@frame/runtime`.
 
 Download `frame-sdk-<version>.tgz` from a
-[release](https://github.com/Tangerg/frame/releases/latest) and run
-`npm install ./frame-sdk-<version>.tgz`.
+[release](https://github.com/Tangerg/frame/releases/latest):
 
-| Import | Use |
+```sh
+npm install ./frame-sdk-<version>.tgz
+```
+
+| Import | Contents |
 | --- | --- |
-| `@frame/sdk` | Declare native contracts and units, acquire resources and manage lifetimes. |
-| `@frame/sdk/browser` | Read a response stream up to an explicit byte limit with `readResponseBytes`. |
-| `@frame/sdk/node` | Serve a portable unit over stdio; `identifyJSON`, `digestJSON`, `compareTokens` and `exactFields` support contract extensions. [Node guide](src/node/README.md) |
-| `@frame/sdk/react` | Read the current mount lifetime with `useLifetime`. [React guide](src/react/README.md) |
-| `@frame/sdk/json` | Parse, clone and serialize exact JSON values. |
-| `@frame/sdk/lifetime` | Use lifetime and release primitives directly. |
+| `@frame/sdk` | Contracts and units for browser modules, and lifetimes. |
+| `@frame/sdk/node` | Units that run as a Node process. [Guide](src/node/README.md) |
+| `@frame/sdk/react` | The lifetime of a mounted component. [Guide](src/react/README.md) |
+| `@frame/sdk/json` | JSON with exact numbers. |
+| `@frame/sdk/browser` | `readResponseBytes`, which reads a response up to a limit. |
+| `@frame/sdk/lifetime` | The lifetimes alone. |
 
-The native and browser entries work with `--omit=optional`. The Node entry uses
-the optional validation dependencies. The React hook needs React 19 and
-`@types/react` for TypeScript.
+Only `@frame/sdk/node` needs the optional dependencies of the package. Only
+`@frame/sdk/react` needs React 19 and, for TypeScript, its type package.
 
-Import `ContractRef`, `ContractKind`, `ContractMode`, `Digest` and `ReleaseState`
-from `@frame/sdk`. Hosts import control messages from `@frame/runtime/protocol`,
-Realm sessions from `@frame/runtime/browser` and mounting from `@frame/runtime/react`.
-
-## Native contracts and units
-
-A consumer owns each contract's name, version, digest, kind and execution mode
-and constructs a `Service<T>`, `Point<Metadata, Value>` or `Event<Payload>` from
-that published identity; equal TypeScript types never make identities
-interchangeable. Constructors capture their fields before validation, so later
-changes to caller objects cannot relabel an admitted identity or slot.
+## Write a browser unit
 
 ```ts
 import { defineUnit, Service } from "@frame/sdk";
 
-const files = new Service<{ read(): string }>(publishedFilesContract);
-const preview = new Service<{ text(): string }>(publishedPreviewContract);
+const files = new Service<{ read(): string }>(filesContract);
+const preview = new Service<{ text(): string }>(previewContract);
 
 export default defineUnit({
   id: "preview",
-  imports: { source: files, comparison: files },
+  imports: { files },
   exports: { preview },
   setup({ imports }) {
-    return {
-      preview: {
-        text: () => `${imports.source.read()} / ${imports.comparison.read()}`,
-      },
-    };
+    return { preview: { text: () => imports.files.read() } };
   },
 });
 ```
 
-A bare service is a required import and `optional(service)` an optional one;
-each import exposes its `contract` and `optional`. `UnitDefinition` types an
-author's input. The Host approves each slot independently and setup cannot select
-another provider. A static Point export returns one contribution, such as
-`{ preview: contribution({ format: "html" }, renderer) }`, admitted with the whole
-ready batch; dynamic contributions use explicit publication and withdrawal.
+- `Service`, `Point` and `Event` give a TypeScript type to a published
+  `ContractRef`. The Host compares only the reference. Two contracts with the same
+  type and different references do not fit together.
+- `optional(files)` declares an import that can be missing. It is then `undefined`.
+- An export of a point is one `contribution(metadata, value)`.
+- `setup` receives the `imports`, the `configuration` and the `lifetime` of its unit.
+  The Host has chosen the provider of each import.
 
-## Ownership
+## Release what you acquire
 
-The default task and resource capacities follow Go's lifetime limits. The
-TypeScript child limit applies separately to direct branches. Provide
-`{ tasks, resources, children }` to set explicit capacities.
+What you acquire or start in a lifetime ends with it:
 
-- `Lifetime.run` starts owned work whose failures belong in the close report;
-  `withWork` joins a caller's operation and returns its failure to that caller.
-  Both register before invoking.
-- `branch` creates an owned child, `cleanup` registers LIFO release before
-  acquisition starts and `dependsOn` records an approved resource dependency.
-  Closing cancels children, joins work, then releases dependents before
-  providers.
-- `close()` observes the initial settlement and `wait()` terminal release;
-  cancelling either wait never cancels the exit, and concurrent callers share one
-  exit identity. Reports hold bounded categories, not thrown payloads. Exit
-  observers' failures are isolated from release evidence.
+```ts
+const connection = await lifetime.acquire(
+  "connection",
+  (signal) => connect(url, signal),
+  (connection) => connection.close(),
+);
+await connection.with((connection, signal) => connection.send(message, signal));
+```
 
-A cleanup exception leaves release unconfirmed until the adapter calls
-`Cleanup.confirmReleased(evidence)`. Keep this handle with the adapter.
-The lifetime discards the cleanup callback after its single attempt and
-keeps providers until it receives proof. A release with a diagnostic reports
-`{ status: "released", error }`. A retained unsubscribe function detaches
-from its observer on cancellation or terminal publication.
+| Method | Use |
+| --- | --- |
+| `acquire` | A resource. If the lifetime closes while the resource is created, the resource is released when it arrives. |
+| `withResource` | A resource for one piece of work. |
+| `cleanup` | A cleanup without a value. Cleanups run in reverse order. |
+| `run` | Work of the lifetime itself. Its failure becomes part of the close outcome. |
+| `withWork` | Work for a caller, which handles the failure. |
+| `branch` | A part that can close earlier than the rest. |
+| `dependsOn` | Another lifetime that must not finish closing before this one. |
 
-`await owner.acquire("file", openFile, file => file.close())` reserves cleanup
-before calling the creator and releases a late result if the owner is closing.
-The creator owns rollback when it fails. A terminal handle retains only its exit
-observation. `withResource(label, create, release, work)` returns only after
-clean release: diagnostics reject with `FrameError` `close_failed`, unconfirmed
-release with `close_unconfirmed`, each caused by the bounded `CloseOutcome`. A
-work failure plus close failure is an `AggregateError` of both.
+`close()` aborts the signal, waits for all work and then runs the cleanups. If a
+cleanup fails, the outcome is `unconfirmed`, and the providers of this lifetime
+stay open. The code that knows when the resource is gone then calls
+`confirmReleased` on its `Cleanup`. `wait()` waits until everything is released. The
+signal of `close` and `wait` ends only the waiting.
 
-## Dynamic Node contracts
-
-`new Capability(value)` checks a decoded descriptor or JSON text. A literal
-descriptor keeps its inferred method types. An external `unknown` value yields
-a dynamic client after validation. If your protocol wraps a service descriptor,
-`captureDescriptor(value)` returns a deeply frozen copy under the descriptor
-limits. A capability compiles identical schemas once from that snapshot.
-An empty method target has the same identity as an omitted target.
-`CapabilityDescriptor`, `MethodDescriptor` and `MethodKind` follow the Go SDK.
-Use `MethodKindValues` to enumerate the published kinds.
-
-Setup preserves mixed import cardinalities even when names are dynamic.
-`isProviderCollection(binding)` narrows a bound slot to its readonly provider
-list. Each provider's frozen `source` is an `ExportRef` including the
-approved export's contract. A single service supplies a client, and an
-absent optional service supplies `undefined`.
-
-## Standalone schema admission
-
-Use `compileSchema(schema)` from `@frame/sdk/node` for data that has a
-portable schema without a service method. Compilation captures the schema
-under the descriptor budget. Calling the returned function checks and
-returns an independent `JSONValue`. Pass it directly to `projectNumbers` for a
-consumer that needs ordinary numbers and must refuse precision loss.
-`projectNumbers` also accepts unknown input, checking that it is a JSON value
-and rejecting sparse arrays, non-record objects and cycles.
-`SchemaMismatch` identifies a mismatch.
-Invalid descriptors and data outside the JSON profile remain separate errors.
-A method also enforces its own invocation rules, including non-null inputs.
+A lifetime accepts 4096 running tasks, 4096 cleanups and 256 branches, unless its
+constructor receives other limits.
 
 ## Exact JSON
 
-`@frame/sdk/json` handles integers and decimals beyond JavaScript's exact
-`number` range: `parseJSON`, `stringifyJSON`, `cloneJSON`, `freezeJSON`,
-`equalJSON`, `prettyJSON`, `formatJSONText`, `ExactNumber` and numeric helpers.
-Captures return `JSONValue` or `FrozenJSONValue`. `isJSONObject` checks the
-container without traversing its fields or confusing an `ExactNumber` with
-a record. Use plain records with
-`Object.prototype` or a null prototype, including for HTTP query inputs.
-Each record contributes its own enumerable fields before traversal enters
-its children. Arrays use their original length and own indexes.
-Holes and undefined items become null. Dates use the
-stored instant in ISO format, with null for an invalid date. Custom `toJSON`
-methods are ignored. Omitted members disappear and a small bigint may become
-a number. `equalJSON` and schema assertions compare numbers mathematically,
-ignore object member order and preserve array order. `formatJSONText`
-changes only whitespace and is not validation. Protocol identities, epochs and
-revisions are opaque strings.
+A JavaScript number cannot hold every JSON number. `parseJSON` returns a `number`
+where that is exact and otherwise a `bigint` or an `ExactNumber`, and
+`stringifyJSON` writes all of them exactly. `JSON.stringify` cannot do that.
 
-Run `npm run check` from the repository root. Regenerate SDK types and
-decoders from their Go declarations with `go generate ./...`.
+| Function | Use |
+| --- | --- |
+| `projectNumber`, `projectNumbers` | Get plain numbers. They fail if a number would change. |
+| `compareJSONNumbers`, `isJSONInteger` | Work with exact numbers. |
+| `equalJSON` | Compare values. The order of members and the spelling of numbers do not matter. |
+| `canonicalJSON` | Get the text to hash. The spelling of numbers matters. |
+| `cloneJSON`, `freezeJSON` | Copy a value. |
+| `prettyJSON`, `formatJSONText` | Format a value or a text. |
+
+The functions that write, compare or copy a value accept plain objects, arrays and
+dates. They leave out members that are `undefined`, turn missing array items into
+`null` and ignore `toJSON` methods.

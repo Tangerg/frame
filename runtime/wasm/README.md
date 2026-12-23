@@ -1,56 +1,48 @@
-# Isolated WebAssembly guests
+# WebAssembly
 
-Frame supports a pure transform ABI and a WASI Preview 1 command ABI on the same
-wazero interpreter, each running one portable unary query per guest. Register the
-driver with the Host that owns the contract and the same distribution Store used
-for installation. Preparation instantiates and closes an anonymous guest, so
-imports must link and initial data must fit before the service is published;
-entry points run only when the query is invoked.
+Package `wasm` runs units as WebAssembly guests inside the Host process. A unit
+has one module and exports one portable service with one unary query. It has no
+imports. Every call runs in a new guest with its own memory.
 
-## Pure transform
+Register the driver with the Host. It needs the distribution Store that holds the
+installed release.
 
-`wasm.New` registers `wasm-transform`. A unit declares one module entry and one
-portable service export with a unary query. The guest is a core module with no
-imports, tables or start section, so it has no file, environment, network or
-process API.
+| Driver | Profile | Guest |
+| --- | --- | --- |
+| `New` | `wasm-transform` | A core module that only transforms its own memory. |
+| `NewWASI` | `wasm-wasi-command` | A WASI Preview 1 command. |
 
-| Export | ABI |
+A guest has no access to files, the network, the environment, arguments or host
+functions. Preparation refuses a module that needs more than its profile provides
+or has a start section.
+
+## Transform
+
+The module has no imports and no tables. It exports:
+
+| Export | Type |
 | --- | --- |
-| `memory` | The guest's linear memory |
+| `memory` | The linear memory |
 | `alloc` | `(i32 byteCount) -> i32 inputOffset` |
-| `transform` | `(i32 inputOffset, i32 byteCount) -> i64 outputSpan` |
+| `transform` | `(i32 inputOffset, i32 byteCount) -> i64` with the output offset in the upper and its length in the lower 32 bits |
 
-The input byte limit is checked before contract validation and the admitted JSON
-is written into the allocated range. The result packs the output offset in the
-upper 32 bits and the length in the lower 32; the bounded output is validated
-against the contract.
+Input and output are JSON.
 
 ## WASI command
-
-`wasm.NewWASI` registers `wasm-wasi-command` for a WASI Preview 1 core module
-with one unary query export, for example:
 
 ```sh
 GOOS=wasip1 GOARCH=wasm go build -o command.wasm ./cmd/normalize
 ```
 
-Preparation links the module against WASI Preview 1; an incompatible import fails
-acquisition. Each query runs `_start` with one JSON value on stdin, and a zero
-exit must write one JSON value to stdout, validated against the output schema. A
-nonzero exit stays available as a wazero `sys.ExitError`. The guest gets only
-stdin, bounded stdout and discarded stderr: no arguments, environment,
-preopens, sockets or host functions, with default virtual clocks and randomness.
-One fixed function table within `WASILimits.TableElements` is allowed; tables
-cannot grow and start sections are refused.
+Each call runs `_start` with the JSON input on standard input. A command that
+succeeds exits with zero and has written one JSON value to standard output. Any
+other exit code is a `sys.ExitError` of wazero. Standard error is discarded. The
+clock and the random numbers are deterministic, so a guest cannot make secrets.
+The module can have one function table of at most `WASILimits.TableElements`.
 
-## Budgets and release
+## Limits
 
-The Host supplies positive limits for module bytes, linear memory pages per call,
-input and output bytes and guest-call time. Every call gets fresh memory and
-globals, wazero interrupts it when the context expires, and the borrow joins the
-engine call and closes the guest before release. Loading and interpreter
-bookkeeping run in the Host process: OS memory, aggregate CPU and isolation from
-engine defects need a process boundary in multi-tenant deployments.
-
-Rebuild a changed WAT fixture with
-`wat2wasm testdata/<name>.wat -o testdata/<name>.wasm`.
+`Limits` bounds the module, the memory pages, the input, the output and the time
+of a call. A call that is too slow is interrupted. The interpreter itself runs in
+the Host process. To limit its memory and CPU, or to contain a defect in it, run
+the Host in a process of its own.

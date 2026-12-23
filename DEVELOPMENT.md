@@ -1,74 +1,62 @@
 # Development
 
-Use the [test standards](docs/testing.md) to choose the owner and decide which
-coverage to retain.
+## Set up
 
-Use the minimum Go toolchain in go.mod with GOWORK=off, npm with the checked-in
-lockfile and the Node version in the SDK manifest's `engines.node`. `make tools`
-installs the pinned linter and vulnerability scanner. Install and build from the
-repository root.
+You need the Go version of [go.mod](go.mod), npm, and a Node version that
+`engines.node` in the [SDK manifest](sdk/typescript/package.json) allows. Run in the
+root of the repository:
 
 ```sh
 npm ci
 make tools
-make check
-make example
 ```
 
-The Go race suite uses temporary SQLite files, real subprocesses and loopback
-sockets. The JavaScript check typechecks the workspace, runs runtime and React
-tests and installs the SDK tarball alone before testing a second installation
-with the matching runtime. These checks need registry access or a populated npm cache. The example crosses Go and Node through the real local
-driver, including the generic streaming and cancellation exercise. `make security`
-runs the vulnerability gate.
+`make tools` installs the Go linter and the vulnerability scanner. Make sets
+`GOWORK=off`. For other Go commands set it yourself.
 
-## Generation
+## Check a change
 
-Run `go generate ./...` and `npm run build` after changing a wire declaration or
-contract owner. CI checks drift. The generator projects Go author declarations
-into `sdk/typescript/src/author.generated.ts`. The Node entry receives its
-portable profile, message types, decoders and startup stages in
-`sdk/typescript/src/node/profile.generated.ts`. The browser bridge receives
-`runtime/typescript/src/protocol.generated.ts`. Both use the codec models in
-`internal/tsmodel`. Change the Go declaration to change a field or its encoding.
+`make check` is the minimum for every change. It runs the Go tests with the race
+detector, the linters, the TypeScript checks and the vulnerability scan, and it
+installs the npm packages in empty projects.
 
-The generator also projects the SDK version into the runtime manifest and CLI
-and reads the module path and language version from `go.mod`. Each example owns
-its projection at its command entry point, such as
-`go run ./examples/cmd/document -command generate -out <path>`.
+Some changes need more:
 
-The Go compiler refuses package cycles, oxlint's `import/no-cycle` refuses
-JavaScript and TypeScript module cycles, and the
-[architecture test](scripts/architecture_test.go) keeps the kernel beneath its
-adapters, MCP optional and examples on public packages.
+| Command | Needed for a change of |
+| --- | --- |
+| `make example` | The process protocol, the Node SDK or `framedev`. |
+| `./scripts/check-browser-workflows.sh` | The browser bridge, the browser runtime or a browser example. |
+| `node scripts/go-consumer.mjs` | A public Go API, `frame new` or an installed command. It tests the last commit. With `--managed-go` it tests the installed `frame-runner` instead. |
 
-## Integration paths
+Set `FRAME_CHROME_EXECUTABLE` to the path of Chromium to run the browser tests in it
+too. [Tests](docs/testing.md) explains what to test and where.
 
-- `scripts/check-browser-workflows.sh` runs the browser author and document
-  workflows against real local servers; `FRAME_CHROME_EXECUTABLE` adds Chromium
-  crash, reconnect and development-loop scenarios.
-- `make test-dev` runs `framedev` against independent browser authors and a
-  standalone Node plugin with an installed SDK tarball.
-- `go test -tags frame_interop -count=1 ./runtime/managed` runs the two-way
-  Go/Node streaming and cancellation exercise after the SDK is built.
+## Generated files
 
-Application-specific protocols, such as Flame's MCP business protocol, are
-qualified in their owning application.
+`go generate ./...` writes all generated files. Run it after a change of a
+message, of a contract or of the version. It needs the npm packages. CI fails if
+its result differs from the commit.
 
-## Independent consumers
+| To change | Edit |
+| --- | --- |
+| The TypeScript contract types and lifetime limits | [sdk/go](sdk/go) |
+| The process protocol | [internal/duplex/shapes.go](internal/duplex/shapes.go) |
+| The browser protocol | [runtime/browser/protocol.go](runtime/browser/protocol.go) |
+| The API of an example | The Go types of that example |
 
-`node scripts/go-consumer.mjs` packages committed `HEAD` into a temporary Go
-module proxy and tests public APIs from independent modules: the `frame new`
-project, the import-policy author, installed commands run outside the checkout,
-and a dependency-graph leak check. `--managed-go` exercises the installed Runner
-across Host and Runner restarts (named pipe on Windows, Unix transport elsewhere).
+A WebAssembly test file is built from the text file next to it. Run
+`wat2wasm testdata/<name>.wat -o testdata/<name>.wasm` in `runtime/wasm`.
 
-## Releases
+## Packages
 
-Choose the coordinated version in the SDK manifest, which the Go consumer,
-author projects and CLI follow. Run `go generate ./...` and `npm install` to
-project it, commit, and push an annotated `v0.x.y` tag whose message holds the
-upgrade notes. Once every verification job passes on the tag, CI checks that the
-tag matches both package versions and publishes a GitHub Release with those notes and
-both `frame-sdk-<version>.tgz` and `frame-runtime-<version>.tgz`. Protocol and contract identities are
-independent of package versions.
+The SDK and the kernel in `runtime/host` import no adapter, only `runtime/mcp`
+imports the MCP SDK, and examples import only public packages. The
+[architecture test](scripts/architecture_test.go) checks this.
+
+## Release
+
+1. Set the version in `sdk/typescript/package.json`. Run `go generate ./...` and
+   `npm install`, and commit the result.
+2. Push an annotated tag `v0.x.y`. Its message becomes the release notes, so
+   describe there what users have to change.
+3. CI runs all checks and publishes a GitHub release with both npm packages.

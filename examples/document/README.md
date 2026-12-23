@@ -1,135 +1,116 @@
-# Document workbench consumer
+# Document workbench
 
-The workbench owns document revisions, conversion selection, task states, result
-persistence and authentication. Frame owns binding admission, implementation
-lifetimes, durable submission evidence, the browser execution boundary and
-immutable release content. `Open` returns an `App`; `app.Host()`, `app.Store()`
-and `app.Contracts()` expose the components issued for that workbench.
+This application converts Markdown files to HTML, validates the result and shows it
+in a browser. The file reader, the converter and the validator are native Go plugins.
+The preview is a browser unit and its style sheet a static resource. SQLite stores
+the installations and the tasks, so both survive a restart.
 
-## Tasks
-
-The Markdown converter imports the native file service once. A task captures one
-converter and an ordered validator collection in one Snapshot, and `CommitTask`
-validates that capture in the SQLite transaction that creates the queued task.
-The task row keeps its binding while queued, unsettled or publishing, so
-replacement is refused even when nothing is running. Use a fresh database for
-this schema. SQLite checks the execution epoch, result and failure against the
-task state. A staged publication needs both the intent and the expected receipt.
-
-Rebuild document plugins against version 2 of the file reader, converter,
-validator and preview contracts. `AcquireFileReader` binds the source directory to
-the file unit's setup. `FileReader.Read` verifies the captured revision and
-returns the text. Converters return HTML and a title. Read the source from
-`Task.Definition.Source` in Go, `definition.source` in CLI output and `source`
-on the HTTP task view. Readiness reports the source captured at update start.
-
-- Queuing the same task ID and path returns the original submission; a different
-  path conflicts. A completed task returns its result without converting again;
-  a source whose digest changed after queuing is rejected.
-- `unsettled` is the business obligation; its run separately reports `active`,
-  `settlement_pending` or `outcome_unknown`. A known result survives a failed
-  write and a repeated `Run` retries only persistence. `Cancel` keeps a known
-  result. A failed execution retains its original error locally and persists
-  a bounded UTF-8 diagnostic. An uncertain result is never replayed.
-- Shutdown seals admission, cancels and joins runs, then settles their known
-  results. A full receipt ledger reclaims settled, unretained evidence.
-
-A neutral ZIP release adds a browser preview Unit and a static-resource theme
-Unit. Preview modules are verified against their content digests and receive
-native DOM objects in their own Realm; theme reads return immutable bytes.
-
-## Replace the built-in converter
-
-Open **Converter update**, select a revision and choose **Start update**; the
-current **Document path** is converted and validated against the replacement.
-While an update is applying, draining or checking, new task admission pauses.
-If a readiness callback panics or exits, the update reports `failed` and keeps
-the installation's commit decision. Start an update with a new ID for the
-installed revision to check it again before admitting tasks.
-
-If blocked, the status names the retained tasks, their releases, the business
-owner or Use and live instance holds. Settle those tasks, then choose **Continue
-original update**; the update ID keeps its captured record and revision. The
-status also reports the commit conclusion, affected and retired instances,
-pending cleanup, task settlement and durable proofs. The replacement reports
-`ready` once old instances retire and the captured document converts through the
-new binding. A stale expected record ends the update; start a new one to roll
-back or check another document.
-
-API: `POST /api/converter/updates` with `{id, revision, path}`,
-`GET /api/converter/updates?id=...` and `POST /api/converter/updates/continue`
-with `{id}`.
-
-## Run the CLI
+## Convert a document
 
 ```sh
 mkdir -p /tmp/frame-documents
 printf '# Hello\nAn original document.\n' > /tmp/frame-documents/hello.md
 go run ./examples/cmd/document \
   -documents /tmp/frame-documents -state /tmp/frame-document-state \
-  -document hello.md -task original-task -command convert
+  -document hello.md -task first -command convert
 ```
 
-`-command queue` commits a waiting task, `run -task <id>` runs it and `status`
-observes it. Only `queue` and `convert` create an ID when `-task` is omitted. A
-task left `unsettled` after reconstruction is not replayed; cancel it explicitly.
+The command prints the task as JSON. `-command queue` only stores a task,
+`-command run -task <id>` runs a stored one and `-command status -task <id>` shows
+it. Without `-task`, `convert` and `queue` choose an ID.
 
-## Publish a rendered document
-
-`-publications /absolute/path` queues conversions for publication. The task
-captures the publisher identity, command ID and binding, and records the expected
-digest and size before dispatch. The publisher writes privately and publishes
-`<commandId>.html` only after all bytes arrive; its identity lives in
-`.frame-publisher`, which moves with the receipts. Downloads (**Download HTML**,
-or `result.publication.path` with the bearer token) verify every byte against the
-receipt. If a reply is lost, `-command run -task <id>` checks the original
-receipt; a missing receipt keeps the task `publishing`.
-
-## Run the Web consumer
+## Open the workbench
 
 ```sh
 npm ci
 npm run build
-go run ./examples/cmd/document -command generate -out examples/document/web/src/api.generated.ts
 npm run build --workspace @frame/example-document-web
 go run ./examples/cmd/document -command serve \
   -documents /tmp/frame-documents -state /tmp/frame-document-state \
   -web examples/document/web/dist
 ```
 
-On Windows, serve from an NTFS user directory with the same flags.
+1. Open <http://127.0.0.1:8088> and enter the token from
+   `/tmp/frame-document-state/application-token`.
+2. Choose **Connect preview** and then **Convert and preview**.
+3. Before you leave the page choose **Release preview**. Then **Reload page** gives
+   you a new one.
 
-The Go HTTP operations own methods, paths and DTOs; `DocumentServer.request`
-selects a generated operation and validates both sides. Task IDs travel in the
-query string (`GET /api/tasks?id=...`). The server listens on `127.0.0.1:8088`
-and stores `application-token` privately (mode 0600 on Unix). That token
-authorizes business commands and Realm bootstrap; the Realm credential only
-authorizes its Frame control session.
+If the server has restarted, choose **Reconnect Host**. The old page can only finish
+now, so continue with step 3.
 
-Use **Release preview** before replacing the page: it seals the Realm, closes its
-JavaScript resources and waits for proof acknowledgement. Disconnects, new
-windows and cache deletion are never exit evidence. **Reconnect Host** lets a
-surviving page deliver old proofs after reconstruction, limited to cleanup.
-After release, **Reload page** becomes available and a fresh approval needs the
-token again. `PreviewConnection` owns the idle, opening, opened, resident and
-released states; `PreviewSession` owns the Use of the mounted preview. Changing the
-task ID clears the previous result and retires its preview Use through the
-original session.
+If a page disappears before its release, for example because the browser crashed,
+nobody can confirm any more that its preview has ended. After its next start the
+workbench then refuses new tasks. Use a new state directory.
 
-The example trusts only the archive built from its embedded assets and accepts no
-external packages.
+## Tasks
 
-## Verification
+A task stores the digest of its document and the exact plugin releases that convert
+and validate it. They cannot be replaced or removed before the task has ended.
+
+| State | Meaning |
+| --- | --- |
+| `queued` | The task has not started. |
+| `unsettled` | The task has started, but no result is stored. |
+| `publishing` | The result is stored. The published file is not confirmed. |
+| `completed`, `failed`, `cancelled` | The task has ended. |
+
+A task that has started but not ended also has a `runStatus`:
+
+| Run status | Meaning |
+| --- | --- |
+| `active` | It is running. |
+| `settlement_pending` | The result could not be stored. Run the task again to store it. |
+| `outcome_unknown` | Nobody knows how the run ended, for example because the application stopped. A conversion never runs twice, so cancel the task. |
+
+- If you queue the same ID and path again, you get the stored task. Another path is a
+  conflict.
+- If you run a task that has ended, you get its stored result.
+- A task fails if its document has changed since it was queued.
+
+## Replace the converter
+
+Open **Converter update**, select a revision and choose **Start update**. New tasks
+are refused until the update has ended.
+
+| Phase | Meaning |
+| --- | --- |
+| `applying` | The Host replaces the installation. |
+| `blocked` | Something still needs the old revision, and the page lists it. End those tasks and choose **Continue original update**. |
+| `retiring` | The new revision is installed. The old instances are ending. |
+| `checking` | The new revision converts the current **Document path** as a test. |
+| `ready` | The new revision is in use. |
+| `failed` | The update has ended with an error. Unless the status shows `notCommitted`, start another update before you queue tasks. |
+
+## Publish the result
+
+With `-publications <directory>` a new task also writes its HTML to a file in that
+directory, and the page offers **Download HTML** instead of the preview. A document
+with diagnostics is not published, and its task fails.
+
+If the application stopped while it was publishing, run the task again with the same
+directory. It completes if the file is there. Otherwise it stays `publishing`,
+because the file is never written a second time. `.frame-publisher` identifies the
+directory. Move it together with the files.
+
+## Where to look in the code
+
+| Code | Shows how to |
+| --- | --- |
+| [contracts.go](contracts.go) | Define contracts and points, and choose among providers. |
+| [plugins.go](plugins.go), [files.go](files.go) | Write native plugins with imports, configuration and resources. |
+| [app.go](app.go) | Open, restore and close a Host with SQLite, stored releases and a browser bridge. |
+| [tasks.go](tasks.go), [task_run.go](task_run.go) | Store chosen providers with your own data and use them later. |
+| [converter_update.go](converter_update.go) | Replace a plugin and wait for its old instances. |
+| [assets.go](assets.go) | Build a release, trust it and serve its modules. |
+| [http_operations.go](http_operations.go) | Generate the TypeScript types and requests of an HTTP API. |
+| [web/src](web/src) | Connect a page, mount a browser unit and release it. |
+
+After a change of the HTTP operations run `go generate ./examples/cmd/document`.
+
+## Test
 
 ```sh
-go test -race ./examples/document ./runtime/browser
-go build -o /tmp/frame-document ./examples/cmd/document
-npm run build --workspace @frame/example-document-web
-FRAME_DOCUMENT_BINARY=/tmp/frame-document npm run test:workflow --workspace @frame/example-document-web
-FRAME_DOCUMENT_BINARY=/tmp/frame-document \
-  FRAME_CHROME_EXECUTABLE=/path/to/chrome npm run test:browser --workspace @frame/example-document-web
+go test -race ./examples/document ./examples/cmd/document
+./scripts/check-browser-workflows.sh
 ```
-
-`test:workflow` drives the real Go process with Happy DOM; `test:browser` uses
-Chromium. `FRAME_BROWSER_EVIDENCE=/path/to/evidence.json` records the engine
-version and scenario results.

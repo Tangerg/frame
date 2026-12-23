@@ -1,29 +1,13 @@
-# Public author exercises
+# Plugin examples
 
-These paired exercises implement new document plugins with Frame's public APIs
-and reuse the document consumer's public contracts.
+| Example | Runs in | Shows |
+| --- | --- | --- |
+| [Native document plugin](native/README.md) | The Go application | Imports, points with several providers, and a result that stays open while it is read. |
+| [Import policy](importpolicy/README.md) | The Go application | A plugin in a module of its own, for a point of another application. |
+| [Text inspector](remote/README.md) | A server | A service over mutual TLS that calls back an import from the Host. |
+| [Document units](browser/README.md) | A browser page | The same document contracts in TypeScript, and the page that uses them. |
+| [PNG inspector](image/README.md) | A browser page | A project outside this repository with a contract of its own. |
+| [Page program and greeting](development/README.md) | `framedev` | The files that you need to develop with [`framedev`](../../cmd/framedev/README.md), and a plugin that runs as a Node process. |
 
-| Task                              | Go author                                    | TypeScript author                                     |
-| --------------------------------- | -------------------------------------------- | ----------------------------------------------------- |
-| FileReader and imported Converter | Actual files and exact source revision       | Actual HTTP source and original AbortSignal           |
-| Validator contribution            | Two validators with explicit ordering        | Title validator with public metadata                  |
-| Multiple Points                   | One Converter/Validator snapshot and Capture | One snapshot and acquisition for both Points          |
-| Resource-valued result            | HTML file View protected by the original Use | HTML Blob URL Acquired handle under the original Use  |
-| Cancellation                      | Cancel and join an admitted reader           | Abort and join an active HTTP source body             |
-| Partial setup failure             | Missing template after file service import   | Staged Validator and Blob URL followed by setup error |
-
-The Go [native exercise](native/README.md) needs no database or transport; the
-[TypeScript exercise](browser/README.md) uses the real Go Host, SQLite and Bridge
-through `examples/cmd/authorhost`. The [Buildcheck author](importpolicy/README.md)
-uses other contracts and is built from the installed module by the independent
-consumer; the [PNG author](image/README.md) runs the browser development loop
-outside the checkout.
-
-```sh
-npm ci
-GOWORK=off go test -race ./examples/authoring/native
-./scripts/check-browser-workflows.sh
-```
-
-The workflow script builds both Go hosts and runs the TypeScript author and Happy
-DOM document suites over loopback HTTP; `FRAME_CHROME_EXECUTABLE` adds Chromium.
+The native plugin and the document units use the contracts of the
+[document workbench](../document/README.md).

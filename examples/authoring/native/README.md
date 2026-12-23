@@ -1,50 +1,42 @@
 # Native document plugin
 
-`Open` returns a Workbench value bound to its Host and output directory.
-`workbench.Host()` and `workbench.Contracts()` expose its plugin integration points.
+This Go plugin has three units for the contracts of the
+[document workbench](../../document/README.md):
 
-Run the document workbench acceptance tests in this directory.
+| Unit | Shows |
+| --- | --- |
+| `files` | A resource. The unit holds its source directory open until it ends. |
+| `converter` | An import. The unit reads its template and the documents with the file reader. Its setup fails if the template is missing or does not contain `{{content}}` exactly once. |
+| `validation` | Two providers of the same point. |
 
-```sh
-go test -race .
-```
+[plugins.go](plugins.go) contains the units. The revision of the plugin is the digest
+of its source files, see [release.go](release.go).
 
-The [native plugin](plugins.go) exports a file reader, an uppercase converter
-and two validators. Its release identity covers the embedded implementation.
-Use `document.AcquireFileReader` in the file unit's setup to bind the source
-directory to that instance. The reader verifies every requested revision.
-
-The converter imports that reader with `frame.Required`. Setup checks the
-template revision and captures the text around its single `{{content}}` slot.
-A missing template fails the converter and releases its hold on the file
-service. Changing the template requires a new configuration with its revision.
-
-## Reading the result
-
-Pass `Configuration{SourceDirectory: source, Template: templateRef}` and an
-existing output directory to `Open`. The workbench selects a converter and
-validators from one Point snapshot.
+[workflow.go](workflow.go) is the application. It converts a document and keeps the
+HTML in a temporary file, which belongs to the Use of the plugin:
 
 ```go
+workbench, err := native.Open(ctx, native.Configuration{SourceDirectory: source, Template: template}, temporary)
+if err != nil {
+	return err
+}
+defer workbench.Close(ctx)
 prepared, err := workbench.Prepare(ctx)
 if err != nil {
-    return err
+	return err
 }
 view, err := prepared.Acquire(ctx, owner, reference)
 if err != nil {
-    return err
+	return err
 }
-report := view.Report()
-fmt.Println(report.Source.Path, report.Title, report.Diagnostics)
 readErr := view.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
-    _, err := io.Copy(output, reader)
-    return err
+	_, err := io.Copy(output, reader)
+	return err
 })
 return errors.Join(readErr, view.Close(ctx))
 ```
 
-`Report` holds metadata. HTML lives in one temporary file owned by the Use.
-Keep the reader inside its callback. Each borrow starts at byte zero and
-keeps the original providers alive until the callback returns. Closing the
-View or its owner waits for active readers and closes the file. The metadata
-remains available after close.
+Use the reader only in its callback. `Close`, or the end of `owner`, waits for the
+readers and removes the file. `view.Report()` still works afterwards.
+
+Run the tests with `go test -race ./examples/authoring/native`.

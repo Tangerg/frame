@@ -1,9 +1,11 @@
-# React component lifetime
+# React lifetimes
 
-A component calls `useLifetime()` from `@frame/sdk/react` to acquire resources
-and start work under its current mount. The hook requires React 19 and throws
-a `FrameError` with code `invalid` outside a lifetime provider.
+`@frame/sdk/react` gives a React component the lifetime of its mount. It needs
+React 19.
 
-An embedding application can supply `<LifetimeProvider value={owner}>` in its
-own React tree. The Frame host adapter in `@frame/runtime/react` supplies the
-provider automatically and closes the mount's child lifetime on unmount.
+`useLifetime()` returns the `Lifetime` of the nearest `LifetimeProvider`. What a
+component acquires or starts in it ends with the mount. Outside a provider the hook
+throws a `FrameError` with the code `invalid`.
+
+`@frame/runtime/react` provides the lifetime of components that units provide. An
+application can put `<LifetimeProvider value={lifetime}>` into its own tree.

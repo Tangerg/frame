@@ -1,92 +1,33 @@
-# TypeScript document author task
+# Document units in TypeScript
 
-The FileReader, Converter and Validator Units use `@frame/sdk`.
-The client runs the Go Host's approved plans through `@frame/runtime/browser`.
-Both packages work without React.
+These browser units provide the contracts of the
+[document workbench](../../document/README.md). The project also contains the page
+that uses them.
 
-## Units
+| File                | Contents                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/plugins.ts`    | The units: a file reader, a converter that imports it, and a validator. `partial` fails on purpose, so that a test can see its Blob URL released. |
+| `src/client.ts`     | The page: it connects to the Host, prepares units and sends a query.                                                                              |
+| `src/conversion.ts` | The query: it chooses a converter and the validators, converts a document and returns a Blob URL, which closing the result revokes.               |
+| `src/contracts.ts`  | The TypeScript types of the contracts.                                                                                                            |
+| `build.mjs`         | Bundles the units and the page, and writes the [manifest](../../../runtime/distribution/README.md#write-a-manifest) of the release.               |
 
-`src/plugins.ts` holds the author code. The Converter imports FileReader through
-its `files` slot; FileReader reads the HTTP source with the admitted call's
-AbortSignal and verifies the revision; the Converter escapes the text into HTML;
-the Validator contributes title-validation metadata and an implementation, public
-only after setup and Host admission. A Point export returns one
-`contribution(metadata, value)` under its declared key.
+The contracts come from the Go types of the workbench. After a change run
+`go generate ./examples/cmd/authorhost`.
 
-The document consumer owns the contract identities and DTOs in
-`examples/document/contracts.go`; `src/contracts.generated.ts` projects them and
-`contracts.ts` adds the native function signatures. All functions stay in one JS
-Realm.
+## Run
 
-The version 2 FileReader returns verified text. The Converter returns
-`{ html, title }`. The task captures its own reference at creation and exposes it
-as `RenderedDocument.source`. A reader can use the original Blob URL while
-inside `with`. Closing the Use revokes that URL.
-
-The `partial` Unit fails setup after reserving a resource and staging a
-contribution. Its error contains the Blob URL so the test can verify the original
-owner revoked it; the failed Unit never publishes.
-
-## Client
-
-`src/client.ts` is the application's composition layer:
-
-- `const converter = await client.activate("converter")` then
-  `client.createConversion(converter, reference)` returns a query task before
-  dispatch.
-- `task.run()` reads the Converters and Validators Points in one snapshot,
-  applies named selection rules and acquires one Use, then returns an
-  `Acquired<RenderedDocument>` backed by a Blob URL whose cleanup is reserved
-  before creation and owned by that Use.
-- A task that acquired no Use can `run()` again, which reads and chooses anew. A
-  conversion runs once, and later calls join its result.
-- `task.close()` stops conversion, joins an acquisition in progress without running
-  the Converter and waits until the Host has acknowledged the Use's exit; a failure
-  stays retryable.
-
-Application requests live in a Lifetime separate from the cleanup transport.
-`client.close()` cancels requests, asks the application endpoint to seal the Host
-Realm (covering plans the Runtime has not observed), releases every execution
-along with the tasks it owns, joins requests and proofs, then closes the
-transport. Concurrent closes share one attempt; a failed close keeps the cleanup
-channel open for a retry.
-
-The Go application owns endpoint paths, models and success statuses and generates
-their TypeScript projection and decoders, which the client passes to
-`connectAuthor(bootstrap, protocol, report)`. Reads use
-`client.request(protocol.httpRequest("activity", undefined))`. Activation reads
-and validates the whole bounded body before creating a plan and names the
-execution that prepared the Unit; the seal request carries no Realm or credential
-and succeeds with an empty 204. Responses share the Host's message budget.
-`go generate` formats the projection with the lockfile-pinned Prettier.
-
-`client.failures` holds at most 32 immutable text diagnostics (name and message
-capped at 512 UTF-16 code units) and `omittedFailures` counts discarded ones. An
-optional observer passed to `connect` sees the original error; its failures are
-recorded without stopping recovery and are not awaited at shutdown.
-
-## Build and run
-
-The build projects each Unit into a `manifest.json` with the package name,
-version and bundled `plugin.mjs`. `authorhost -state <directory> -package dist`
-and `frame package --source dist --out plugin.zip` derive the same release; the
-client stays outside it.
+Develop with [`framedev`](../../../cmd/framedev/README.md#develop-browser-units), or
+build a release of the units:
 
 ```sh
 npm ci
 npm run build
-GOWORK=off go run ./examples/cmd/authorhost \
-  -generate examples/authoring/browser/src/contracts.generated.ts
-GOWORK=off go build -o /tmp/frame-authorhost ./examples/cmd/authorhost
 npm run build --workspace @frame/example-author-browser
-FRAME_AUTHOR_HOST_BINARY=/tmp/frame-authorhost npm run test:workflow --workspace @frame/example-author-browser
+go run ./cmd/frame package --source examples/authoring/browser/dist --out document-units.zip
 ```
 
-The workflow runs the real Go process, SQLite and loopback HTTP with native
-JavaScript in Node.
+## Test
 
-For an independent exercise, copy this directory into a new npm project, install
-the matching `@frame/sdk` and `@frame/runtime` tarballs with a local lock and install the fixture with
-`GOWORK=off go install github.com/Tangerg/frame/examples/cmd/authorhost@<release>`.
-The committed projection needs no Go compiler; regenerate it only with the same
-release.
+`./scripts/check-browser-workflows.sh` runs the page in Node against `authorhost`, a
+real Host with SQLite that serves this project.

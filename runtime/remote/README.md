@@ -1,62 +1,41 @@
-# Authenticated remote connections
+# Remote units
 
-`remote.Driver` connects each exact installed `frame.UnitRef` to its own TCP
-endpoint over TLS 1.3 with mutual certificate authentication, running Frame's
-bounded [process conversation](../../sdk/go/process/WIRE.md): capability identities,
-ordered import grants, reverse calls, streaming and command identities. It
-neither discovers providers nor launches programs.
+Package `remote` connects a unit to a server that already runs. Both ends
+authenticate with certificates over TLS 1.3 and speak the
+[Frame protocol](../../sdk/go/process/WIRE.md).
 
-The adapter captures its trust stores and certificate bytes; the signer must stay
-immutable as `crypto/tls` requires. Clients need an explicit CA pool, server DNS
-name and client identity, with no insecure option. The server requires a
-verified chain and the exact leaf digest its application approved, so another
-certificate from the same CA is not enough.
+## Host
 
-| Fact | Owner |
+Register `remote.New` as a driver and declare the unit with `remote.Profile`. A
+`Target` gives one unit of one release its address and credentials.
+`SetTargets` replaces them all. A running instance keeps its endpoint until it
+retires.
+
+`PrepareTimeout` limits dialing, authentication and the setup of the unit.
+`MaxFrameBytes` limits one message, up to 64 MiB.
+
+The driver never reconnects and never repeats a call. When a connection ends, its
+instance retires, and the next use prepares a new one.
+
+| Error | Meaning |
 | --- | --- |
-| Server DNS name, trusted CA, client certificate pin | Application configuration captured by the TLS adapter |
-| Release, scope generation, import providers and exports | Original Host Setup |
-| Authenticated channel, request IDs and callable handles | Original Frame process peer |
-| Callbacks accepted on a connection | Server-side `process.Unit` Lifetime |
-| Listener, remote program and other work | The application |
-| Command effects and settlement | The business owner |
+| `ErrEndpointUnavailable` | No TCP connection was established. |
+| `*tls.CertificateVerificationError` | The server's certificate was refused. |
+| `frame.ErrOutcomeUnknown` | A call lost its reply. Only the owner of the operation knows what happened. |
 
-## Host integration
+## Server
 
-Import `github.com/Tangerg/frame/runtime/remote` in the host.
-Register `remote.New(remote.Config{Targets, MaxFrameBytes, PrepareTimeout})` as a
-driver and declare units with `remote.Profile`. Each `remote.Target` assigns an
-address and credentials to one installation, release digest and unit.
-`SetTargets` changes future admissions; retire an instance through the Host to
-move it. `distribution.Lease.Install` accepts a remote unit with portable
-declarations and a configured target.
+Create the server with `NewServer` from `sdk/go/remote`. It needs its own
+certificate, the client CA pool, a `HandshakeTimeout` and the digest of the one
+approved client certificate, `value.Hash(certificate.Raw)`. Another certificate
+from the same CA is refused with `ErrUnauthorized`.
 
-Admission is checked before dialing, after TLS and after hello. `PrepareTimeout`
-covers dialing, authentication and wire preparation, and import/export names and
-digests must agree before author preparation. `MaxFrameBytes` is the host's budget: positive and
-within the protocol's 64 MiB ceiling, including the envelope and LF.
+`Server.Serve` owns one connection. It authenticates the client before any
+callback of the unit runs, prepares the unit for this connection alone and
+returns after every handler has finished. The application owns the listener, the
+number of connections and the renewal of certificates.
 
-A disconnected session retires its Lifetime. Reuse needs a fresh preparation and
-connection; saved exports and proxies keep addressing the old peer. There is no
-reconnect or replay. `ErrEndpointUnavailable` means TCP failed before
-authentication; server verification keeps its `*tls.CertificateVerificationError`;
-a refused client pin is `ErrUnauthorized`. A command that lost its response stays
-`frame.ErrOutcomeUnknown`, reconciled only through its business owner.
+The end of a connection does not prove that the remote program has stopped.
 
-## Serving
-
-Import `github.com/Tangerg/frame/sdk/go/remote` in the plugin.
-Create a `remote.Server` with the server certificate, client CA pool,
-`value.Hash(approvedClientCertificate.Raw)` and a positive `HandshakeTimeout`
-that bounds only unauthenticated connections. `Server.Serve(ctx, connection,
-unit)` owns the connection, authenticates before any author callback and gives
-each session its own Lifetime, so `Prepare` builds services bound to that
-session's imports. It joins the session's callbacks and resources before
-returning. Listeners, capacity and credential rotation stay with the application;
-the [text inspection example](../../examples/authoring/remote/README.md)
-serves one connection at a time.
-
-Transport EOF, local release and remote completion are separate facts. Closing
-the socket cancels the session and pending calls; accepted frames are consumed
-and accepted reverse-call handlers joined before release. Host cleanup covers the
-socket and workers, not remote process exit.
+The [text inspection example](../../examples/authoring/remote/README.md) contains
+both ends.

@@ -1,144 +1,131 @@
-# Browser Realm runtime
+# Browser runtime
 
-`@frame/runtime/browser` runs what a Go Host approved for one Realm. The Host owns
-installation state, contribution membership, binding selection and admission. The
-Runtime owns the resulting JavaScript objects, their work and dependencies, and
-states each exit; it has no catalog, resolver or package manager of its own.
+`@frame/runtime/browser` runs units in one page, which Frame calls a Realm. The
+[Go bridge](../../../browser/README.md) decides what the page may run. This
+package loads and runs it, and tells the Host when it has ended.
 
-Native JavaScript is trusted application code, not an isolation boundary. An
-iframe, worker or other isolated runtime needs its own execution driver and
-portable contracts.
+Units in a page are trusted code. Nothing isolates them from each other or from
+the application.
 
-## Author projects
+## Connect a page
 
-Author projects import `connectAuthor` from `@frame/runtime/browser/author` and pass
-the bootstrap and the generated author Host protocol. The connection owns
-requests, queries, the control pump and Realm cleanup:
-
-- `const owner = await client.activate(unit)` prepares a unit and names the
-  execution that did. `client.query(owner, query)` returns a task that calls the
-  query within one Use of that owner.
-- `client.request(protocol.httpRequest(name, input))` runs application operations.
-- `await client.close()` seals the Realm and joins its work.
-
-## Sessions
-
-A trusted application creates a Realm session through its Host integration. Keep
-the credential in the bootstrap control adapter, never in units. The control
-endpoint must be HTTPS or loopback HTTP.
+Open one session for each page:
 
 ```ts
 import { connectRealm } from "@frame/runtime/browser";
 
 const session = connectRealm({
-  transport: {
-    endpoint: bootstrap.endpoint,
-    credential: bootstrap.credential,
-    maximumMessageBytes: bootstrap.maxMessageBytes,
-  },
-  modules: { maximumBytes: maximumModuleBytes },
-  proofCapacity,
-  preparationCapacity,
-  remote: openApprovedImport,
-  seal: sealOriginalRealm,
-  onError: reportControlFailure,
+  transport: { endpoint, credential, maximumMessageBytes },
+  modules: { maximumBytes: 16 * 1024 * 1024 },
+  preparationCapacity: 4,
+  proofCapacity: 512,
+  remote: (binding, lifetime) => connectProvider(binding, lifetime),
+  onError: (error) => console.error(error),
+  seal: () => application.sealRealm(),
+  resume: () => application.resumeRealm(),
 });
 ```
 
-- One poller prepares at most `preparationCapacity` plans at a time; the rest wait
-  at the Host. The Host holds each poll until its projection has something the
-  Realm has not read, so an idle Realm sends almost nothing. A failed poll pauses
-  the session, reaches `onError` and is retried with backoff. A failure of
-  `onError` itself goes to the platform's `reportError`.
-- Open one session per Realm; it numbers what the Realm asks its Host to create.
-  The first projection names the Realm, and every later transport has to serve the
-  same one. `session.reconnect(transport)` reads the projection through the new
-  transport, which then takes over; after a failure the current one stays in
-  charge. Executions and Uses the Host has fenced close. A sealed Realm, including
-  every Realm an earlier Host opened, admits cleanup only. A later reconnect
-  supersedes an outstanding one, which rejects with `unavailable`.
-- `await session.close()` joins the Host seal and local retirement. A failed seal
-  keeps the channel for cleanup; `resume` supplies a fresh transport for a retry.
-  Concurrent closes share one attempt. Reload the page afterwards.
+| Option | Purpose |
+| --- | --- |
+| `transport` | The control endpoint and the credential of the page. The endpoint needs HTTPS or a loopback address. Keep the credential away from units. |
+| `modules` | The size limit for modules from the origin of the endpoint, or a function that returns the bytes of a module. |
+| `preparationCapacity` | How many units prepare at the same time. |
+| `proofCapacity` | How many executions and Uses can exist, including those whose exit the Host has not recorded yet. |
+| `remote` | Returns the implementation of an import whose provider is outside the page. |
+| `onError` | Receives failures that no call returns, such as a lost connection or a unit that cannot prepare. |
+| `seal` | Asks the application to seal the Realm. `close` calls it. |
+| `resume` | Returns a new credential for the same Realm. A repeated `close` calls it. |
+| `load` | Returns the unit of a module that has no unit as its default export. |
 
-Replies are checked with Go-generated decoders. A malformed reply to a mutation is
-`outcome_unknown` and a malformed observation `unavailable`. The Runtime settles
-what a failed request left open at the Host. An application only decides whether to
-ask again.
+After a lost connection the session tries again by itself. New work fails until it
+succeeds. To change the endpoint or the credential, call `reconnect`; if that
+fails, the session keeps the current ones.
 
-## Executions and Uses
+## Use what units provide
 
-Every execution and Use is one lifetime that the Runtime holds from its first
-admission request until the Host has acknowledged its exit. Nothing runs in it
-before the Host admits it. A refusal closes it and its exit is stated all the same.
-An execution repeats an unanswered request; a Use closes after one.
-
-- **Imports.** An import slot is `{slot, local}`, `{slot, remote}` or
-  `{slot, absent}`; only `absent` supplies `undefined`. `local` is the ID of an
-  object that this Realm provides, and its provider stays until the consumer has
-  exited. `remote` goes to the adapter of that name, which returns the
-  implementation. The Runtime checks the module's whole declaration before the
-  first adapter opens.
-- **Preparation.** Module loading, remote imports and setup run under the unit's
-  Lifetime, and closing an execution joins them. A replaced transport interrupts
-  neither: the one in charge afterwards reports the same result.
-- **Uses.** `session.acquire(request)` asks the Host for a Use of what the
-  application selected. `acquireFrom((command, signal) => …)` takes one that the
-  application's own endpoint acquires with `AcquirePlan` under that command. Either
-  one resolves with an open Use or leaves none: after a failure the Runtime has the
-  Host withdraw the command, whether or not its request arrived. `Use.objects`
-  lists what the Use borrows in selection order, `Use.with` reaches one object
-  locally, and `Use.scope` names the Use as the owner of a delegated one. Closing a
-  Use ends everything delegated through it.
-- **Routes.** `route(grant, event, listener)` delivers a native event with its
-  actual payload object for as long as the Use that the grant names is open.
-
-`session.snapshot(points)` is a plain read that holds nothing at the Host, and
-`select` a pure metadata helper. An acquisition repeats the reads its choice was
-made from:
+Read the points, choose members and acquire them together:
 
 ```ts
 const snapshot = await session.snapshot([previews.ref]);
 const use = await session.acquire({
   owner,
   reads: snapshot.reads,
-  selections: [select(snapshot, previews, previewRule, choosePreview, decodePreviewMetadata)],
+  selections: [select(snapshot, previews, "highest-priority", choose, decodeMetadata)],
 });
+try {
+  await use.with(use.objects[0], previews, (preview, signal) => preview.show(document, signal));
+} finally {
+  await use.close();
+}
 ```
 
-The Host refuses it with `stale_binding` once one of those Points has moved. After
-any failure read again and choose anew.
+- `choose` receives the members with their metadata and returns the ones to use, in
+  order. The name before it identifies your rule.
+- `owner` is the execution or the Use that needs the result. An execution is named
+  by the application that activated it, a Use by its `scope`. A Use ends with its
+  owner.
+- If one of the points has changed, `acquire` fails with `stale_binding`. Read again
+  and choose again. After any failure of `acquire` the Host keeps no Use.
 
-## Publication and exit
+When the application chooses on its server, call `session.acquireFrom`. It gives
+your request the command to pass to `Bridge.AcquirePlan`.
 
-`session.publication(executionId, point, name, { metadata, value })` provides one
-more member of a Point the unit declares. `publish()` adds it; repeat that after an
-unknown answer, while a refusal ends the object. `withdraw()` takes the member off
-its Point and can be repeated as well. Once it resolves, no earlier `publish()` can
-bring the member back; existing Uses keep the object until they release.
+`session.route` delivers a native event from one member of a Use to another. It
+needs the grant that `Bridge.Route` returns.
 
-A release is the proof. It enters an outbox in the order of the releases, together
-with the withdrawals of failed acquisitions, and leaves it once the Host
-acknowledges it. `proofCapacity` bounds the outbox and also counts the scopes that
-are still running. An execution's exit covers its Uses and every object it
-provided. A replaced transport hands what is pending to its successor.
-`session.flushProofs()` joins the delivery.
+`session.publication` adds a member to a point after its unit has started. The unit
+must declare the point, and the name must be new in this execution.
 
-## ESM modules
+## Modules
 
-Reuse one session per JavaScript Realm. `modules: { maximumBytes }` reads bounded
-same-origin artifacts; for authenticated storage, `modules(unit, signal)` returns
-a `ModuleLease` with captured bytes and a close capability. The runtime hashes the
-captured bytes against the plan digest and imports exactly those bytes through a
-Blob URL. A Realm that cannot import Blob modules, such as Node, receives a data
-URL. Serve standalone or bundled ESM and allow `blob:` module scripts in CSP.
+Build each module as one file, because a relative import does not work in it. The
+runtime compares the bytes with the approved digest and imports them through a
+Blob URL, so the content security policy of the page must allow `blob:` scripts.
+Node cannot import a Blob URL and gets a data URL.
 
-`load` expects a default Frame unit declaration; `evaluate` adapts another
-authoring format. ESM evaluation cannot be cancelled or unloaded: a retiring
-execution stops observing it and refuses late exports. Identical bytes share one
-evaluation across aliases, and replacing a failed module requires a new Realm.
+JavaScript cannot unload a module. The runtime therefore fails with
+`reload_required`, until the page is loaded again, for:
 
-## Checks
+- another release of an installation that the page has already run;
+- a module that nothing in the page uses any more;
+- a module that failed during its evaluation.
 
-Run `npm run check` from the repository root. Its test command uses
-`--expose-gc` to prove that terminal handles do not retain Runtime objects.
+## Close
+
+`session.close()` seals the Realm, ends all executions and Uses, and waits until
+the Host has recorded every exit. If something has not ended, it fails and can be
+called again. Load the page again afterwards.
+
+An execution or Use counts as ended only after its last cleanup.
+`session.pendingProofs` lists the exits that the Host has not recorded yet, and
+`session.flushProofs()` delivers them.
+
+A page can disappear without `close`. The application then has to
+[tell the Bridge](../../../browser/README.md#exit).
+
+## Errors
+
+The Host and the runtime report a failure as a `RealmError`. Four of its codes call
+for an action:
+
+| Code | Meaning |
+| --- | --- |
+| `unavailable` | The Host cannot answer now. Try again later. |
+| `outcome_unknown` | The answer was lost. The Host may have done it. |
+| `close_unconfirmed` | Something has not ended. Close again. |
+| `reload_required` | The page must be loaded again. |
+
+Every other code is a refusal: the Host has done nothing.
+
+## Author projects
+
+`connectAuthor` from `@frame/runtime/browser/author` connects the page of an
+[author project](../../../../examples/authoring/README.md) with the bootstrap and
+the generated API of its Host:
+
+- `client.activate(unit)` prepares a unit and returns its execution.
+- `client.query(owner, query)` returns a task. `run` acquires what the query
+  selects and calls it, and `close` releases it.
+- `client.request(protocol.httpRequest(name, input))` calls the application.
+- `client.close()` ends all of this.

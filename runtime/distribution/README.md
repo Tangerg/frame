@@ -1,94 +1,111 @@
-# Immutable releases
+# Plugin releases
 
-This package owns release-byte validation, bounded archive extraction, immutable
-content snapshots and read leases. Installation state, trust decisions,
-dependency selection and execution remain with the Host and application.
+Package `distribution` builds, verifies and stores plugin releases. A release
+never changes, and its digest identifies it. Where releases come from, whom to
+trust and what to install are decisions of the application.
 
-## Store authority
+## Write a manifest
 
-`Open` returns a `Store` value handle to one private directory authority; copies,
-Leases and resource drivers share it. The zero handle grants nothing. The
-authority holds the open root and an exclusive lock (the directory inode on Unix,
-a lock file without write or delete sharing on NTFS), so no second authority can
-open the directory while it lives. Operations use root-relative APIs and reject a
-changed parent, symlink or replacement root. Startup reclaims only private
-abandoned staging and retirement directories. Platforms without the supported
-lock fail closed.
+A release consists of a `manifest.json` and the files that it lists:
 
-`Close(ctx)` seals new operations and joins accepted I/O and all Leases before
-releasing the root and lock. Cancelling the wait does not release them; the Store
-finishes the close on its own and later callers observe the same result. Close
-execution owners before the Store.
+```json
+{
+  "package": "example.org/word-count",
+  "version": "v1.0.0",
+  "artifacts": [
+    { "path": "bin/linux-amd64/word-count", "executable": true },
+    { "path": "bin/windows-amd64/word-count.exe", "executable": true }
+  ],
+  "units": [
+    {
+      "id": "counter",
+      "profile": "local-process",
+      "variants": [
+        { "os": "linux", "arch": "amd64", "path": "bin/linux-amd64/word-count" },
+        { "os": "windows", "arch": "amd64", "path": "bin/windows-amd64/word-count.exe" }
+      ],
+      "exports": [
+        {
+          "name": "counter",
+          "contract": {
+            "name": "example.org/word-counter",
+            "version": "1",
+            "digest": "<contract digest>",
+            "kind": "service",
+            "mode": "portable"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
 
-## Releases
+The profile decides what else a unit contains:
 
-A release is a single-disk ZIP32 archive with absolute offsets and no comment,
-containing `manifest.json` and exactly its listed artifacts. The central directory
-is bounded before allocation. The manifest is decoded strictly (unknown,
-duplicate or missing members refuse it), so it keeps no schema version.
+| Profile | Contents |
+| --- | --- |
+| `local-process` | `variants`: one program for each platform. Contracts must be portable. |
+| `browser-js` | `module`: the entry file, and what its import specifiers refer to. |
+| `static-resource` | `resources`: files that consumers read through native exports. No imports. |
+| `native-go` | Nothing. The application supplies the code when it installs the release. |
 
-The release digest is `Manifest.Identity`, covering the canonical manifest and
-its artifact inventory. Parsing, verification, publisher policy and cache
-inspection all project from the same canonical bytes, so empty optional fields
-have one representation. Canonical JSON preserves numeric lexemes and declaration
-order; inventory order is normalized. Exact dependency releases belong to the
-manifest. A package version is a label, not identity.
+- An export of a point can carry `metadata`.
+- Units that mention the same contract must agree on its digest, kind and mode.
+  `additionalContracts` lists contracts that no unit mentions, such as the service
+  behind a point.
+- `dependencies` names other releases by their digest. The Store does not install
+  them.
+- `requestedCapabilities` tells the application what a unit asks for. It grants
+  nothing.
+- `version` is a label. Only the digest identifies a release.
 
-Units have typed process variants, browser module entries with their imports,
-static resources and contract references; one release may hold all three.
-Imports name no InstallationID: the Host supplies providers in a BindingSnapshot.
-Every use of a nominal contract across the release must agree on mode and digest,
-and `additionalContracts` attests contracts no unit references, such as a Point's
-underlying service. Native objects cannot be process imports or exports. A Point
-export owns its optional `metadata` JSON beside its `name` and `contract`;
-omission and explicit null are distinct identities.
+A path must work on every platform: use only printable ASCII characters without
+spaces, avoid the characters and names that Windows reserves, and do not let two
+paths differ only in upper and lower case. Symbolic links and special files are
+refused.
 
-## Sources and validation
+## Build a release
 
-- `ReadSourceManifest` reads a bounded build recipe. `Capture` retains its
-  measured artifacts and canonical manifest; `Package.Release()`,
-  `Package.Open(path)` and `Build` all use that capture even after the source
-  changes.
-- `VerifyArchive(ctx, path, expected, limits)` validates one captured archive in
-  place, optionally pinned to an expected digest, for offline inspection.
-- `ImportDirectory` validates a private staging snapshot; `ImportArchive` records
-  the captured digest and matches any pin. Both return a Lease holding the
-  published release. Network fetching belongs to the consumer.
+`frame package` builds an archive from a source directory. In Go, read the
+manifest with `ReadSourceManifest` and pass it to `Build`. The source manifest can
+leave out the size and digest of a file. The same content gives the same archive.
 
-`Open` requires a `Trust` function that receives the verified `Release`; a
-matching digest proves consistency, not publisher trust. Each import checks
-policy against its original source once, and a cache hit verifies the same
-release and completes any interrupted seal before issuing the lease.
-`SignArchiveDigest` and `VerifyArchiveSignature` sign and verify the archive
-digest with Ed25519 from that callback. `Lease.Install` rechecks policy against
-the original source; `Acquire` only keeps content available to existing
-consumers. Withdraw execution authority through Host retirement or scope fencing.
+`Capture` reads a release into memory instead, and later changes of the directory
+do not affect it.
 
-## Filesystem admission
+## Verify and trust
 
-Only regular files with portable ASCII paths are accepted: symlinks, special
-files, traversal, absolute or reserved names, duplicates and case aliases are
-refused. The manifest declares executability; Unix execute bits must match it and
-setuid, setgid and sticky bits are refused, while Windows projects the seal
-through read-only attributes. `Limits` bounds entries (including implicit
-ancestors, refused before reading the rest of a directory), source and expanded
-bytes, manifest bytes and compression ratio. ZIP checksums and artifact hashes
-are both verified.
+`VerifyArchive` checks an archive without a Store. It proves that the content is
+complete, not who made it. That is what the `Trust` function of the Store is for:
+it receives the source and the verified release of every import, and again when the
+release is installed. To check a publisher, compare the archive digest with a list
+or call `VerifyArchiveSignature` with a key that did not come with the archive.
 
-Staging is removed unless atomically published to the read-only
-content-addressed cache. Readers refuse noncanonical permissions; reimporting a
-trusted release revalidates and repairs the whole seal under admission. Acquire
-and reads never change permissions.
+## Store and install
 
-## Leases and collection
+`Open` creates a Store in a private directory, which no other Store can have open.
+It needs the `Admission` of the Host, a `Trust` function and a `Retained` function
+that tells whether the application still needs a release.
 
-`Acquire` holds a read lease under the Host's Admission. `Read` returns verified
-detached bytes and `Executable` a verified declared executable while the lease
-lives; the process runner snapshots its own copy before spawn. Every read checks
-size, digest and executability from one physical file. Read-only permissions are
-not a cryptographic proof.
+1. `ImportArchive` or `ImportDirectory` verifies a release, stores a read-only copy
+   and returns a `Lease`. To allow only one archive, pass its digest.
+2. `Lease.Install` installs the release in the Host.
+3. Close the `Lease`.
 
-`Remove` enters the same admission, checks active leases and the application's
-retention query and treats storage errors, recovery or cancellation as refusal.
-Copies of a Lease share one claim; a closed Lease keeps only its detached
-declaration and cannot keep the Store alive.
+`Acquire` returns a `Lease` for a stored release, for example to run its program.
+Every read through a Lease verifies the file again. `Remove` refuses a release that
+has an open Lease or that `Retained` still needs.
+
+`NewResourceDriver` returns the driver for `static-resource` units. Close the Host
+before the Store, because `Close` waits for all Leases.
+
+## Limits
+
+| Limit | Default |
+| --- | --- |
+| `MaxArchiveBytes` | 256 MiB |
+| `MaxExpandedBytes` | 512 MiB |
+| `MaxManifestBytes` | 4 MiB |
+| `MaxEntries` | 10,000 files and directories |
+| `MaxCompressionRatio` | 200 |

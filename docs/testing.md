@@ -1,62 +1,53 @@
-# Test standards
+# Tests
 
-Keep a test when its failure identifies a broken product guarantee or a build,
-package or release that consumers cannot use. A requirement, a reported failure
-or a reproduced defect should explain what the test protects.
+Keep a test if its failure means that Frame breaks a promise to its users, or that a
+package or a release cannot be used.
 
-## Choose the boundary that owns the result
+## Where to test
 
-| Guarantee | Evidence |
+| Promise | Test it with |
 | --- | --- |
-| An admitted contract accepts and rejects the same values across SDKs | Run the shared corpus through each public SDK. For generated code, compile a consumer and use its exported types or round-trip a value. |
-| A caller can install and run Frame | Use the installed CLI, or packed npm entry points from an independent consumer. |
-| Only the original operation can release a resource or settle a retry | Drive the Host and original execution owner. Observe the exit, receipt or reopened SQLite record. A cancelled wait alone proves only that the observer left. |
-| Only an admitted scope authorizes a call | Fence one scope through the public Runtime. Check that an unrelated execution keeps serving. |
-| A file, process, network or browser boundary enforces a rule | Exercise the real filesystem, child, loopback connection or browser Realm. |
+| Both SDKs accept and refuse the same values. | The shared test data, through the public API of each SDK. For generated code, compile a program that uses it. |
+| Users can install and run Frame. | The installed commands and the packed npm packages, in a project outside this repository. |
+| Only the owner of a resource can prove that it is gone. | The Host and the real owner. Look at the exit, the receipt or the reopened database. A cancelled wait only proves that nobody waits any more. |
+| Only an open scope can start a call. | A fenced scope, and another scope that keeps working. |
+| The file system, a process, the network or the browser enforces a rule. | The real one. |
 
-For an in-process library contract, the exported Go or SDK API is the product
-entry point. Keep tests of caller-visible values, failure categories and effects.
-Use real owners for guarantees that cross a process, persistence or packaging
-boundary. A simulated Host that returns a programmed receipt cannot establish
-that the work committed. Review appearance and layout visually. Use Chromium
-for browser-owned behavior such as module loading, Realm exit and reconnection.
+- Test a library through its exported API.
+- Do not use a simulated Host to show that something was committed.
+- Use Chromium only for what the browser decides, such as loading modules, losing a
+  page and reconnecting. Judge layout and appearance by eye.
 
-## Review existing coverage
+## What not to test
 
-- Keep the clearest proof of each distinct failure. Merge or delete cases that
-  recheck the same guarantee through a helper, constructor, generated source
-  fragment or simulated UI journey. Before removing a regression's only proof,
-  move its assertion to a consumer that would still catch the original fault.
-- Do not prove Go value semantics. A handle that wraps one owner pointer shares
-  it when copied, and reassigning a caller's variable cannot reach a value the
-  callee already received. Test the owner's behavior through one handle.
-- Do not count how often trusted options, declarations or contract refs are
-  read. Test the receiver a callback runs with and the effects a caller sees.
-- Multiply dimensions only where they interact. When one owner handles each
-  dimension, pick rows that cover every value once, or every pair where pairs
-  matter; strict JSON, schema and stdlib rules stay with their owner's tests.
-- Control an external input, clock or failed acknowledgement when it exposes
-  a real outcome. Subscribe before the action and wait for the resulting event,
-  commit or teardown. Use bounded readiness probes for real process startup.
-  Repeating a command or extending a timeout can conceal the original failure.
-- Retain type, import-direction, build and distribution checks. CI's
-  clean-checkout `go generate` step owns drift for every generated artifact.
-  Prefer the existing checks to a new lint rule about test style. Give product
-  scenarios temporary state, test credentials and local peers.
-- Wait out a timeout only when the scenario needs it to expire, and size it to
-  that scenario. Run tests that spawn toolchains in parallel, and compile one
-  consumer per projected shape, not one per row that shares it.
-- Keep tests that reopen a store or runner directory sequential with tests
-  that start children. Between fork and exec a child holds a copy of every
-  descriptor, so a released lock can still look held to the reopening test.
-- A concurrent run lets the race detector see contention. Pin each ordering in
-  its own deterministic test instead of repeating the race until it lands.
+- The same promise a second time, through a helper, a constructor, a piece of
+  generated text or a simulated user. Keep the clearest test.
+- What Go guarantees, such as that a copied pointer shares its target.
+- How often an option or a declaration is read.
+- Every combination of inputs. If different code handles the inputs, use every value
+  once. If they affect each other, use every pair once.
+- What another package already tests, such as the rules of JSON.
+- That generated files are up to date. CI generates them again.
+
+Before you delete the only test of a fixed bug, check that another test would find
+the bug.
+
+## Time and concurrency
+
+- Subscribe, then act, then wait for the event. Do not repeat a command or raise a
+  timeout to make a test pass.
+- Let a timeout expire only if the test is about it.
+- Give each order of events its own deterministic test. A test that runs
+  concurrently is for the race detector.
+- Run tests that start compilers and other tools in parallel.
+- Do not run a test that reopens a database or a runner directory in parallel with
+  one that starts processes. Between fork and exec the child holds a copy of every
+  open file, so a lock that was released can still look held.
 
 ## Benchmarks
 
-Run before and after a change with the same toolchains, workload and hardware.
-Record the revision, platform and concurrency with each comparison. Build the
-Node SDK before measuring stdio.
+Compare two revisions on the same machine with the same tools and the same load.
+Write down the revisions, the platform and the concurrency.
 
 ```sh
 export GOWORK=off GOMAXPROCS=4

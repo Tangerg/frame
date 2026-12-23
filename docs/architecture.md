@@ -1,210 +1,128 @@
-# Contracts, owners and operation results
+# Architecture
 
-A Frame application chooses implementations and authorizes business operations.
-The Host admits and protects the exact binding chosen for a caller. The owner
-that performs an operation supplies the evidence of its outcome.
+Frame connects the plugins of an application. A plugin declares what it needs and
+what it offers. The application decides who may use what. The Host applies these
+decisions and keeps everything alive that is in use.
 
-## Contract and value owners
+## Terms
 
-| Fact | Authority | What another component can retain |
-| --- | --- | --- |
-| Service identity and callable behavior | Published descriptor and the registered capability | A contract reference, its digest and its typed projection |
-| Exact JSON, schema admission and codec agreement | Go value profile | Generated SDK profiles, a captured JSON value and its validation result |
-| Installation, selected release and enablement | Host installation transition and its durable authority | One admitted release and configuration per installation in a frozen graph |
-| Candidate order and authorization | Host application | A selection from one immutable catalog snapshot |
-| Exact providers and optional absence | Original binding plan | Ordered providers per slot, including an explicitly empty selection |
-| Permission to use that graph | Host admission and the original scope generation | A Use retaining the approved instances |
-| Work, cancellation and physical resource release | Original Lifetime | Work handles, the close operation and its release proof |
-| External execution and exit | The Runner, browser Realm or other execution owner | Evidence for the particular attempt in its original authority and epoch |
-| Whether a browser request can still create something | The Bridge, by the latest command in each slot of the Realm | The command that the Runtime repeats or withdraws |
-| Command result, queued task and receipt | Business owner | An observation of the original operation |
-
-### Go author and host boundaries
-
-The Go module has two public package trees. A plugin compiles against
-`github.com/Tangerg/frame/sdk/go`. Applications choose the packages they
-need from `github.com/Tangerg/frame/runtime`. The dependency runs from
-the runtime to the SDK. Only a plugin's integration tests need a real Host.
-
-| Task | Package and contract |
+| Term | Meaning |
 | --- | --- |
-| Declare a service, point or event | `sdk/go` provides `frame.NewContract`, `frame.NewPoint`, `frame.NewEvent` and their portable projections. |
-| Define a native plugin | `frame.Define` captures the release. A `frame.Setup` gives its unit the selected imports, configuration and resource lifetime. |
-| Serve a process or TLS unit | `sdk/go/process` owns the server. `sdk/go/remote` authenticates incoming connections. `sdk/go/wire` publishes limits and protocol errors. |
-| Install and activate plugins | `runtime/host` owns registration, provider selection, grants and admission. Drivers receive `host.Setup` to verify the original execution. |
-| Connect a driver | `runtime/transport` owns outgoing connections, grants and handshake failures. `runtime/managed` launches local programs. `runtime/remote` dials authenticated endpoints. |
-| Compose an application | `runtime/browser`, `runtime/mcp`, `runtime/wasm`, `runtime/distribution`, `runtime/sqlite` and `runtime/retirement` are independent host choices. |
+| Contract | A published service, point or event. A service can be called, a point collects members from many plugins, and an event carries a payload. The digest of a contract identifies it. |
+| Native, portable | A native contract is a Go or TypeScript type and works inside one Realm. A portable contract consists of JSON schemas and works everywhere. |
+| Realm | A space whose units can share objects: the Host process or one page. |
+| Unit | A part of a plugin that starts on its own. It imports and exports contracts. |
+| Installation | A release of a plugin in a Host, with its configuration. |
+| Driver | Runs the units of one profile, such as local processes. |
+| Instance | A running unit. |
+| Plan | The exact providers for what a caller wants to use. |
+| Scope | The permission under which work is done. Fencing a scope ends that work. |
+| Use | The right to use the providers of a plan. It keeps them alive. |
 
-When migrating, move author declarations and native callbacks to `frame`.
-Use `unit.Declaration` when iterating the detached units from `Plugin.Units()`.
-Move host imports to the runtime tree. The versioned process handshake and
-browser control messages retain their original identities.
+## From installation to release
 
-A service describes behavior; a Point collects contributions to which
-applications apply their own policies. Native declarations capture local Go
-types; portable declarations derive identity from the published descriptor.
-Register related declarations in one `Host.Register` call.
-[Host registration and typed access](../runtime/host/README.md)
+1. `Install` records the release, its configuration and whether it is enabled.
+2. `Plan` selects the providers of every import. If the choice is missing or not
+   clear, it fails.
+3. `Acquire` starts what is not running yet, checks the scope and returns a Use.
+4. The caller borrows an implementation from the Use and calls it.
+5. When the last Use has closed, instances can end: first the consumers, then their
+   providers.
 
-Schema admission, typed decoding and generated projections share the Go wire
-model: `value.Number` for exact numbers, `value.JSON` for opaque JSON including
-null, and constrained strings for textual encodings. A text codec crosses as a
-string; any other custom codec supplies both JSON directions and a
-value-receiver `JSONSchemaModel`. Node consumes the
-generated dialect and limits, and both runtimes run the shared corpus.
-[Value model](../sdk/go/value/README.md) · [Contract generation](../sdk/go/contractgen/README.md) · [Conformance corpus](../sdk/go/value/testdata/schema-profile.json)
+A step fails with `ErrStaleBinding` if the choice is no longer valid. The
+[Host](../runtime/host/README.md) guide describes every step.
 
-In Go, a `frame.Service` is an immutable binding to one capability. Copies
-retain the original binding. A zero service cannot be published or called.
-Build a capability with `frame.NewCapability(reference, method.Method())` or
-admit an external descriptor with `frame.ParseCapability`. Supply exactly
-one implementation per member to `frame.Implement`.
+## Who decides
 
-- Typed handlers use `ImplementQuery` or `ImplementCommand`.
-- Wire handlers use `method.Handle(handler)` or `method.HandleStream(handler)`.
-- A transport uses `frame.Transport.Bind` and owns the evidence of whether
-  the call reached the peer.
-
-Use `service.Invoke` or `service.Stream` on the same handle. The binding checks
-the method, call kind, input, chunks and final output. Typed callers must match
-the entire method identity, including its target. Publisher descriptions do
-not affect identity. To preflight a call, keep the invocation returned by
-`method.AdmitInvocation`. A local relay can reuse that admission only for
-the same method. Each receiving process checks its own binding.
-Relays preserve a command's ID. Observe the operation before replaying it
-when a lost response leaves its outcome unknown.
-[Typed invocation](../sdk/go/typed_method.go) · [Process wire contract](../sdk/go/process/WIRE.md)
-
-## Streaming and handler outcomes
-
-Use `frame.Send[value.JSON]` for a wire-level sender and `frame.Send[Chunk]`
-for a typed one. A sender belongs to one call. Each delivery waits for the
-receiver, and the producer must await it before sending again or returning.
-`frame.RunStream` owns that interval for native handlers and process adapters.
-It joins pending deliveries and rejects late sends with `frame.ErrClosed`.
-The Node SDK seals `emit` before signalling that the handler has finished.
-An abort callback that emits at that point receives `closed` and cannot
-change the original result or refusal.
-
-A delivery failure leaves the outcome unknown even if the producer returns a
-result or a business refusal. Only the handler can establish a definite
-refusal. A panic, cancellation or unconfirmed outcome
-cannot establish a refusal. Input rejection before dispatch remains distinct.
-
-## Execution boundaries
-
-1. Plan the roots. A fixed empty provider list selects absence for an optional
-   slot; the plan records the actual providers in slot order.
-2. Activate the plan in its approved Realm. The Host reserves the preparation,
-   validates the exports and publishes readiness with membership. Reuse requires
-   the same setup identities and Realm affinity.
-3. To choose among Point members, read one catalog Snapshot, apply the
-   application's selection policy to its candidates and capture the result as a
-   plan; provenance and Point metadata belong to that read.
-4. Acquire a plan with an owner and scope. The Host checks the grant and the
-   whole held graph before and after slow work; a child Use inherits execution,
-   Realm and scope, and a fenced scope authorizes nothing new.
-5. Borrow the object during its Access interval. Withdrawal closes admission;
-   accepted Uses keep their objects until retirement. An Event delivery enters
-   each participating Use once and rechecks it after the callback.
-
-`Start` reserves a start claim on the root instance of a plan; copies share it
-and the final stop retires the instance. [Host lifecycle and catalog](../runtime/host/README.md)
-
-## Installation and recovery
-
-The CLI packages immutable bytes, inspects integrity and verifies trust offline
-with a digest pin or signing key. [CLI](../cmd/frame/README.md) A distribution
-lease retains verified content and `Lease.Install` supplies its manifest; native
-units need compiled setup functions and external profiles a registered driver.
-[Artifact sources, trust and leases](../runtime/distribution/README.md)
-
-`InstallationConclusion(err)` reports whether a transition committed, was
-rejected or needs recovery. `Host.Restore(ctx, plugins)` projects committed
-records after original Uses and executions retire.
-[SQLite state directories](../runtime/sqlite/README.md#reopen-replace-and-back-up)
-
-Persist `BindingPlan.Snapshot()` when a business transaction needs durable
-routing, and configure `ReadAcceptedBinding` so `AcquireRecord` realizes the
-graph the transaction accepted, authorized against the request's scope.
-[Runnable document queue](../examples/document/README.md)
-
-A protected attempt or Use reserves cleanup capacity before durable approval. A
-definite refusal leaves no obligation; a committed approval keeps its settlement
-even when the acknowledgement is lost; an indeterminate write recovers against
-the same request and epoch. [SQLite submission and execution protection](../runtime/sqlite/README.md)
-
-## Close reports
-
-Lifetime and admission handles share private state; a zero handle is unissued. A
-Lifetime owns its first cancellation cause, work, resources and close. A
-cancelled wait releases only the observer. When a caller interrupts `Close.Wait`
-or `Close.WaitReleased`, the error includes the cancellation cause and the
-observed close status. Check `frame.ErrUnconfirmedRelease` and
-`frame.ErrCloseFailed` with `errors.Is`. A later wait observes the original
-operation independently of the earlier cancellation.
-
-| Caller needs | Operation |
+| Fact | Owner |
 | --- | --- |
-| Request or join shutdown | `BeginClose` returns the original Close; `Close.Wait` joins ready cleanup, including work unlocked by late proof. |
-| Inspect the outcome | `CloseOutcome`, with `errors.Is` for close-failed and release-unconfirmed. |
-| Keep local causes | Retain `lifetime.ObserveCloseCauses()` before closure; compose with `CloseCauses.Join`. |
-| Establish release | `Close.ReleaseProof` returns proof only after release. |
-| Retire a protected Use | `Use.Close` joins release and settlement; `Use.WaitRetired` joins full retirement. |
+| What a service can do | Its published contract |
+| What is installed and enabled | The Host, with a [store](../runtime/sqlite/README.md) also across restarts |
+| Who may use which provider | The application |
+| Whether an execution has ended | What runs it: the runner, the page or the session |
+| Whether an operation was performed | The service that performs it |
+| Whether a resource is released | The lifetime that owns it |
 
-Shutdown joins cancellation notices for resources acquired by finishing work
-before starting cleanup. A cleanup panic or a callback that exits without a
-result leaves release unconfirmed until the original handle provides proof.
-Keep that handle with the adapter observing the real exit. The Lifetime
-discards spent callbacks and waits for proof without a background waiter.
-Proof resumes cleanup of eligible providers, including after an earlier
-`Wait` reported an unconfirmed release. A callback still running keeps its
-providers until it returns.
+Nothing else can settle such a fact. A timeout, a lost connection or a cancelled
+wait only means that nobody is watching any more.
 
-An error's display text cannot change that proof. Close captures a bounded
-diagnostic for each new failure and keeps original errors available to local
-observers through `errors.Is` and `errors.As`. For other display boundaries,
-use `frame.Diagnostic(err)` outside locks. It waits for the formatter and
-isolates a panic or goroutine exit. Use `frame.CaptureError(err)` when
-wrapping a callback error or retaining it for later display. It captures the
-same bounded text once and keeps the original cause available for inspection.
-[Resource acquisition](../sdk/go/resource.go) · [Close and proof](../sdk/go/close.go) · [Local causes](../sdk/go/close_causes.go)
+## Where units run
 
-## Execution protocols
-
-| Boundary | Composition | Completion evidence |
+| Driver | A unit runs | Its end is proven by |
 | --- | --- | --- |
-| Native Go | Install compiled units. | The instance Lifetime joins its work and resources. |
-| Managed process | Register the driver, supervisor and durable authority with an explicit executable and environment. | The Runner observes the direct child's exit. [Managed processes](../runtime/managed/README.md) |
-| Remote service | Authenticate the endpoint and bind the exact peer and target. | The session and handler account for their own work. [Remote sessions](../runtime/remote/README.md) |
-| MCP | Map the peer's tools, prompts or resources to declared methods. | The session closes; the Runner owns local child exit. [MCP adapter](../runtime/mcp/README.md) |
-| Browser | Bind the Go bridge to its Realm and open `connectRealm`. | The Realm reports proof for its execution over the control channel. [Host bridge](../runtime/browser/README.md) · [Realm runtime](../runtime/typescript/src/browser/README.md) |
-| WebAssembly | Register the transform or WASI driver with resource limits. | Each invocation joins the engine call and closes its guest. [Wasm adapter](../runtime/wasm/README.md) |
+| Native Go | In the Host process | Its lifetime |
+| [Managed process](../runtime/managed/README.md) | As a child process | The runner that started it |
+| [Remote](../runtime/remote/README.md) | On a server that already runs, over mutual TLS | The end of its session |
+| [MCP](../runtime/mcp/README.md) | On an MCP server | The end of its session, and the runner for a local server |
+| [Browser](../runtime/browser/README.md) | In a page | The page, or the application that has destroyed it |
+| [WebAssembly](../runtime/wasm/README.md) | In a sandbox in the Host process | The end of the guest |
 
-Native and local process code run with their OS permissions. A peer catalog,
-disconnected stream or cancelled observer cannot grant providers, settle a
-command or certify exit.
+Native units, local processes and units in a page are trusted. Frame does not
+isolate them from the application.
 
-## TypeScript author and host boundaries
+## Results of a call
 
-The [TypeScript SDK](../sdk/typescript/README.md) projects Go contract references,
-enum values, identity constraints and shared lifetime limits. Native unit setup
-and the Node process server are author APIs. Browser plans, transport,
-credentials, execution and exit proofs belong to the
-[TypeScript runtime](../runtime/typescript/README.md). It consumes the SDK as
-a peer and generates its control decoders from the Go bridge.
+- A `frame.Refusal` means that the request was not performed.
+- Any other failure after a request was sent is a `frame.ErrOutcomeUnknown`: the
+  request may have been performed. This includes a cancelled call, a lost connection,
+  an invalid result and a handler that failed.
+- Frame never repeats a call. A caller gives every command an ID. Before you repeat
+  a command, ask the service whether it has performed it, and use the same ID.
 
-Hosts import browser connections, selection and `RealmError` from
-`@frame/runtime/browser`, author connections from `@frame/runtime/browser/author`,
-wire messages from `@frame/runtime/protocol` and mounting from
-`@frame/runtime/react`. Plugin code imports `ContractRef` from `@frame/sdk`,
-`readResponseBytes` from `@frame/sdk/browser` and `useLifetime` from
-`@frame/sdk/react`.
+## Lifetimes
+
+A `frame.Lifetime` owns the work and the resources of a unit, a Use or an
+execution. Closing it cancels its context, waits for its work and then releases its
+resources.
+
+| To | Call |
+| --- | --- |
+| Close without waiting | `BeginClose`, which returns a `Close` |
+| Wait until no cleanup is running | `Close.Wait`, or `Lifetime.Close` |
+| Wait until everything is released | `Close.WaitReleased` |
+| Confirm a release later | `ResourceHandle.ConfirmReleased` |
+| Keep the original errors | `ObserveCloseCauses`, before the lifetime closes |
+
+- `frame.ErrUnconfirmedRelease` means that a resource may still exist, because its
+  cleanup failed or did not return. What it depends on stays open until the code
+  that can see the real end confirms the release.
+- `frame.ErrCloseFailed` means that a cleanup reported an error.
+- A cancelled wait does not stop the closing. Wait again to get the result.
+
+The [TypeScript SDK](../sdk/typescript/README.md#release-what-you-acquire) has the
+same lifetimes. It runs cleanups in reverse order. Go orders them only by the
+dependencies that you name.
+
+## Go packages
+
+A plugin imports packages from `sdk/go`. An application adds packages from
+`runtime`.
+
+| Package | Purpose |
+| --- | --- |
+| `sdk/go` | Contracts, plugins, services and lifetimes. Its name is `frame`. |
+| [`sdk/go/value`](../sdk/go/value/README.md) | JSON values, numbers, schemas and digests |
+| `sdk/go/call` | Tells a service for whom a call is made |
+| `sdk/go/process`, `sdk/go/remote` | Serve a unit over standard streams or TLS |
+| [`sdk/go/contractgen`](../sdk/go/contractgen/README.md) | Generates types from contracts and compares contracts |
+| [`runtime/host`](../runtime/host/README.md) | Installs and connects plugins |
+| [`runtime/distribution`](../runtime/distribution/README.md) | Builds, verifies and stores releases |
+| [`runtime/sqlite`](../runtime/sqlite/README.md) | Keeps installations and executions across restarts |
+| `runtime/transport` | Connects a new driver to units that speak the process protocol |
+| `runtime/retirement` | Reports what keeps an installation in use |
+
+The other packages in `runtime` are the drivers in the table above. For TypeScript,
+see the [SDK](../sdk/typescript/README.md) and the
+[runtime](../runtime/typescript/README.md).
 
 ## Upgrades
 
-Process and browser wire identities include reflected Go package paths. When a
-profile changes, drain sessions, acknowledge outstanding exit proofs with the
-original Host, regenerate clients and deploy Host, Runner and SDKs together.
-After a schema change, settle work with the original Host and regenerate data in
-a fresh state directory. [Verification workflows](../DEVELOPMENT.md)
+Frame is at version 0. Every release can change contracts, protocols and the
+database, and its notes tell what to change.
+
+1. Stop new work. Let all executions end and settle in the old Host.
+2. Install the Host, the runner, the SDKs and the npm packages of the same release.
+   Processes and pages of another protocol version cannot connect.
+3. Generate your contract types again.
+4. If the database schema has changed, the store refuses the old file. Start with a
+   new one.

@@ -1,34 +1,25 @@
-# Build and check consumer
+# Build check
 
-This native Go consumer owns
-source revisions and the meaning of four independent Points:
+This Go application checks a text and formats it. Plugins do all steps:
 
-- Compiler passes run in an explicit phase order.
-- Analyzers run concurrently, then join before a result returns. A panic
-  or goroutine exit counts as an analyzer failure. Required failures cancel
-  the batch. Optional failures remain diagnostics.
-- One formatter is selected by consumer priority. It receives the captured text
-  and returns replacement text.
-- Around functions receive the captured source and a once-only continuation of
-  that check. They decorate its report. A failed or interrupted continuation
-  prevents writeback even when the wrapper returns a successful report.
-
-Pass the value from `NewSource` to `New`. The resulting Engine uses that
-source for its lifetime. `engine.Source()` returns a handle to the same revisions.
-
-All four Points are captured in one Frame Snapshot. Host.With opens one borrowed Access; each typed selection reads source, metadata and value together during its callback. The
-engine attaches the original source revision to the formatter's replacement
-text. `Source.Apply` admits that exact revision before writeback. The revision
-number in CLI output is a display value shared by independent sources.
-Frame protects implementation lifetimes; it does not own document revisions or
-decide whether a formatter's patch should be applied.
-
-From the Frame module:
+| Point | What the application does with the providers |
+| --- | --- |
+| Compiler passes | Runs all of them in order. |
+| Analyzers | Runs all of them at the same time and waits for all. The check fails if a required one fails. The failure of an optional one is only reported. |
+| Formatters | Uses the one with the highest priority. |
+| Around | Runs each around the whole check. It must call the check exactly once. |
 
 ```sh
-printf '  TODO example  \n' | go run ./examples/cmd/buildcheck -apply
-go test -race ./examples/buildcheck
+printf '  TODO example  \n' | go run ./examples/cmd/buildcheck
 ```
 
-The [independent analyzer project](../authoring/importpolicy/README.md) adds a
-Go import policy using these contracts.
+- One Snapshot contains all four points, so a check never mixes the plugins of two
+  moments. See `Engine.Run` in [engine.go](engine.go).
+- The result contains the formatted text as a patch. `Source.Apply` refuses a patch
+  if the text has changed since the check.
+
+[contracts.go](contracts.go) defines the points and [plugins.go](plugins.go) contains
+the plugins. The [import policy](../authoring/importpolicy/README.md) is an analyzer
+in a module of its own.
+
+Run the tests with `go test -race ./examples/buildcheck`.

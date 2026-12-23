@@ -15,14 +15,11 @@ import type {
   CloseProof,
   DecisionResult,
   LocalPlan,
-  PlanAdmission,
+  PlanAdmissionDecision,
   Poll,
-  ProofAcknowledgement,
   PublicationRequest,
   PublicationResult,
   ReadyReport,
-  ReconnectRequest,
-  ReconnectResult,
   RouteGrant,
   Snapshot,
   UseGrant,
@@ -146,7 +143,7 @@ export class HTTPControl implements HostControl {
     return this.#lifetime.close(signal);
   }
 
-  admitPlan(plan: LocalPlan, signal?: AbortSignal): Promise<PlanAdmission> {
+  admitPlan(plan: LocalPlan, signal?: AbortSignal): Promise<PlanAdmissionDecision> {
     return this.#request("admitPlan", plan, signal);
   }
   ready(report: ReadyReport, signal?: AbortSignal): Promise<DecisionResult> {
@@ -173,11 +170,8 @@ export class HTTPControl implements HostControl {
   withdraw(request: Withdrawal, signal?: AbortSignal): Promise<DecisionResult> {
     return this.#request("withdraw", request, signal);
   }
-  prove(proof: CloseProof, signal?: AbortSignal): Promise<ProofAcknowledgement> {
+  prove(proof: CloseProof, signal?: AbortSignal): Promise<void> {
     return this.#request("prove", proof, signal);
-  }
-  reconnect(request: ReconnectRequest, signal?: AbortSignal): Promise<ReconnectResult> {
-    return this.#request("reconnect", request, signal);
   }
   poll(input: ControlInputs["poll"], signal?: AbortSignal): Promise<Poll> {
     return this.#request("poll", input, signal);

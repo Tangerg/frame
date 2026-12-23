@@ -3,7 +3,7 @@ import { FrameError, Lifetime } from "@frame/sdk";
 import { isControlRefusal } from "./control.js";
 import { PROTOCOL, type LocalPlan, type ReadyReport } from "../protocol.generated.js";
 import { HTTPControl } from "./http";
-import { unit } from "./runtime.test.fixture.js";
+import { idle, unit } from "./runtime.test.fixture.js";
 
 const ready: ReadyReport = {
   operationId: "ready",
@@ -12,7 +12,6 @@ const ready: ReadyReport = {
   execution: { id: "execution", generation: "1" },
   objects: [],
 };
-const emptyPoll = { authority: ready.authority, realm: ready.realm, revision: "0", plans: [], fences: [] };
 function control(fetch: typeof globalThis.fetch, maximumMessageBytes = 4096) {
   const lifetime = new Lifetime("control");
   return {
@@ -54,7 +53,7 @@ describe("authenticated control transport", () => {
     const lifetime = new Lifetime("native browser transport");
     const fetch = vi.fn(function (this: typeof globalThis) {
       if (this !== globalThis) throw new TypeError("Illegal invocation");
-      return Promise.resolve(Response.json(emptyPoll));
+      return Promise.resolve(Response.json(idle));
     });
     vi.stubGlobal("fetch", fetch);
     try {
@@ -74,7 +73,7 @@ describe("authenticated control transport", () => {
   });
 
   it("sends the explicit realm credential and envelope without cookies or redirects", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(emptyPoll));
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(idle));
     const f = control(fetch);
     await f.control.poll({});
     const [url, request] = fetch.mock.calls[0]!;

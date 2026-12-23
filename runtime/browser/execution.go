@@ -337,7 +337,7 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 }
 
 func (b *Bridge) pendingLocked(session *realmSession) Poll {
-	result := Poll{Authority: b.authority, Realm: session.realm, Revision: strconv.FormatUint(session.revision, 10), Plans: []LocalPlan{}, Fences: []ScopeRef{}}
+	result := Poll{Realm: session.realm, Revision: strconv.FormatUint(session.revision, 10), Sealed: session.sealed, Plans: []LocalPlan{}, Fences: []ScopeRef{}}
 	fences := make(map[ScopeRef]bool)
 	for _, entry := range session.executions {
 		if entry.isFenced() && entry.runtimeOwnsExit() {

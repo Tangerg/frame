@@ -92,9 +92,8 @@ func TestBridgeRealmSealingRetainsAcquiredUseUntilOriginalProof(t *testing.T) {
 	}
 	proof := useProof(plan, grant)
 	for range 2 {
-		ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
-		if err != nil || !ack.Recorded {
-			t.Fatalf("sealed Realm lost original Use proof: %+v %v", ack, err)
+		if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
+			t.Fatalf("sealed Realm lost original Use proof: %v", err)
 		}
 	}
 	uses, err = e.store.Uses(e.ctx)

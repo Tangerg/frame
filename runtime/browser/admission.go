@@ -27,27 +27,26 @@ func isUnadmittedRecord(record framehost.AttemptRecord) bool {
 
 // Poll does not transfer an exit obligation. The Runtime reserves its original
 // pending owner before this call, so a lost reply cannot orphan admitted work.
-func (b *Bridge) AdmitPlan(ctx context.Context, token string, plan LocalPlan) (PlanAdmission, error) {
+func (b *Bridge) AdmitPlan(ctx context.Context, token string, plan LocalPlan) (PlanAdmissionDecision, error) {
 	session, err := b.anySession(token)
 	if err != nil {
-		return PlanAdmission{}, err
+		return "", err
 	}
 	if plan.Protocol != Protocol || plan.Authority.ID != b.authority.ID || plan.Realm != session.realm {
-		return PlanAdmission{}, framehost.ErrStaleBinding
+		return "", framehost.ErrStaleBinding
 	}
 	if err := frame.ContextError(ctx); err != nil {
-		return PlanAdmission{}, err
+		return "", err
 	}
-	result := PlanAdmission{Authority: b.authority, Realm: plan.Realm, Execution: plan.Execution, Decision: PlanCleanupRequired}
 	b.mu.Lock()
 	entry := session.executions[plan.Execution.ID]
 	if entry == nil {
 		b.mu.Unlock()
-		return b.recordedPlanAdmission(ctx, plan, result)
+		return b.recordedAdmission(ctx, plan)
 	}
 	if !sameWire(entry.plan, plan) {
 		b.mu.Unlock()
-		return PlanAdmission{}, framehost.ErrStaleBinding
+		return "", framehost.ErrStaleBinding
 	}
 	runtimeOwnsExit := entry.runtimeOwnsExit()
 	// The pending Runtime owner already exists. A failed currentness check
@@ -56,67 +55,66 @@ func (b *Bridge) AdmitPlan(ctx context.Context, token string, plan LocalPlan) (P
 	b.mu.Unlock()
 	switch {
 	case !cleanup:
-		return b.admitCurrent(ctx, session, entry, plan, result)
+		return b.admitCurrent(ctx, session, entry, plan)
 	case runtimeOwnsExit:
-		return b.recordedPlanAdmission(ctx, plan, result)
+		return b.recordedAdmission(ctx, plan)
 	default:
-		return b.refuseUnadmitted(ctx, entry, plan, result)
+		return b.refuseUnadmitted(ctx, entry, plan)
 	}
 }
 
 // refuseUnadmitted settles a plan that may no longer start and never reached
 // its Runtime. An unconfirmed close leaves the recorded attempt to answer.
-func (b *Bridge) refuseUnadmitted(ctx context.Context, entry *browserExecution, plan LocalPlan, result PlanAdmission) (PlanAdmission, error) {
+func (b *Bridge) refuseUnadmitted(ctx context.Context, entry *browserExecution, plan LocalPlan) (PlanAdmissionDecision, error) {
 	state, err := b.closeExecution(ctx, entry)
 	if err != nil {
-		return PlanAdmission{}, err
+		return "", err
 	}
 	if state == frame.ResourceReleased {
-		result.Decision = PlanNotAdmitted
-		return result, nil
+		return PlanNotAdmitted, nil
 	}
-	return b.recordedPlanAdmission(ctx, plan, result)
+	return b.recordedAdmission(ctx, plan)
 }
 
-func (b *Bridge) admitCurrent(ctx context.Context, session *realmSession, entry *browserExecution, plan LocalPlan, result PlanAdmission) (PlanAdmission, error) {
+func (b *Bridge) admitCurrent(ctx context.Context, session *realmSession, entry *browserExecution, plan LocalPlan) (PlanAdmissionDecision, error) {
 	if err := entry.setup.ValidateCurrent(ctx); err != nil {
 		b.fence(entry)
 		if !errors.Is(err, framehost.ErrStaleBinding) && !errors.Is(err, framehost.ErrFenced) && !errors.Is(err, frame.ErrClosed) {
-			return PlanAdmission{}, err
+			return "", err
 		}
-		return b.recordedPlanAdmission(ctx, plan, result)
+		return b.recordedAdmission(ctx, plan)
 	}
 	b.mu.Lock()
 	live := session.executions[plan.Execution.ID] == entry && !entry.isFenced() && !session.sealed
 	b.mu.Unlock()
 	if !live {
-		return b.recordedPlanAdmission(ctx, plan, result)
+		return b.recordedAdmission(ctx, plan)
 	}
-	result.Decision = PlanAdmitted
-	return result, nil
+	return PlanAdmitted, nil
 }
 
-func (b *Bridge) recordedPlanAdmission(ctx context.Context, plan LocalPlan, result PlanAdmission) (PlanAdmission, error) {
+// recordedAdmission answers for a plan that no longer starts from the durable
+// attempt, which alone knows whether the Runtime still owes a proof.
+func (b *Bridge) recordedAdmission(ctx context.Context, plan LocalPlan) (PlanAdmissionDecision, error) {
 	record, err := b.store.Attempt(ctx, plan.Execution.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return PlanAdmission{}, framehost.ErrUnavailable
+		return "", framehost.ErrUnavailable
 	}
 	if err != nil {
-		return PlanAdmission{}, err
+		return "", err
 	}
 	attempt := record.Attempt
 	if !matchesAttempt(attempt, plan.Authority, plan.Realm, plan.Execution) || plan.ScopeRef != scopeRef(attempt.Scope, attempt.ScopeGeneration) {
-		return PlanAdmission{}, framehost.ErrStaleBinding
+		return "", framehost.ErrStaleBinding
 	}
 	switch {
 	case isUnadmittedRecord(record):
-		result.Decision = PlanNotAdmitted
+		return PlanNotAdmitted, nil
 	case record.ExitProven():
-		result.Decision = PlanSettled
+		return PlanSettled, nil
 	default:
-		result.Decision = PlanCleanupRequired
+		return PlanCleanupRequired, nil
 	}
-	return result, nil
 }
 
 func matchesAttempt(attempt framehost.Attempt, authority Authority, realm framehost.RealmID, execution Execution) bool {

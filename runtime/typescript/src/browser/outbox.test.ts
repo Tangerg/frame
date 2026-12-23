@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import type { CloseProof, ProofAcknowledgement } from "../protocol.generated.js";
+import type { CloseProof } from "../protocol.generated.js";
 import { ControlChannel, type HostControl } from "./control.js";
 import { ProofOutbox } from "./outbox.js";
 
@@ -15,12 +15,8 @@ function proof(closeId: string): CloseProof {
   };
 }
 
-function acknowledge(value: CloseProof): ProofAcknowledgement {
-  return { authority, closeId: value.closeId, recorded: true };
-}
-
-function channel(prove: HostControl["prove"] = async (value) => acknowledge(value)): ControlChannel {
-  return new ControlChannel(authority, { prove } as HostControl);
+function channel(prove: HostControl["prove"] = async () => {}): ControlChannel {
+  return new ControlChannel({ prove } as HostControl);
 }
 
 it("retains capacity for unproven and unacknowledged scopes until each is settled", async () => {
@@ -48,14 +44,14 @@ it("delivers an earlier reservation that becomes ready while another proof is aw
     earlier = proof("earlier");
   const earlierScope = outbox.reserve();
   outbox.reserve().record(first);
-  const acknowledgement = Promise.withResolvers<ProofAcknowledgement>();
-  const prove = vi.fn<HostControl["prove"]>(async (value) =>
-    value.closeId === first.closeId ? acknowledgement.promise : acknowledge(value),
-  );
+  const acknowledgement = Promise.withResolvers<void>();
+  const prove = vi.fn<HostControl["prove"]>(async (value) => {
+    if (value.closeId === first.closeId) await acknowledgement.promise;
+  });
   const sending = outbox.flush(channel(prove));
   expect(prove).toHaveBeenCalledExactlyOnceWith(first, expect.any(AbortSignal));
   earlierScope.record(earlier);
-  acknowledgement.resolve(acknowledge(first));
+  acknowledgement.resolve();
   await sending;
   expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([first.closeId, earlier.closeId]);
   expect(outbox.pending).toEqual([]);
@@ -68,13 +64,13 @@ it("ignores a retired acknowledgement of a proof the current channel already set
     next = proof("next-close");
   const settled = vi.fn();
   outbox.reserve(settled).record(original);
-  const late = Promise.withResolvers<ProofAcknowledgement>();
+  const late = Promise.withResolvers<void>();
   const retired = outbox.flush(channel(() => late.promise));
   const current = channel();
   await outbox.flush(current);
   await retired;
   outbox.reserve(settled).record(next);
-  late.resolve(acknowledge(original));
+  late.resolve();
   await late.promise;
   expect(outbox.pending).toEqual([next]);
   expect(settled).toHaveBeenCalledOnce();
@@ -87,7 +83,7 @@ it("does not join an empty flush after the first proof becomes ready in the same
   const outbox = new ProofOutbox(1);
   const original = proof("original");
   const scope = outbox.reserve();
-  const acknowledgement = Promise.withResolvers<ProofAcknowledgement>();
+  const acknowledgement = Promise.withResolvers<void>();
   const prove = vi.fn<HostControl["prove"]>(() => acknowledgement.promise);
   const current = channel(prove);
   const first = outbox.flush(current);
@@ -101,7 +97,7 @@ it("does not join an empty flush after the first proof becomes ready in the same
     expect(prove).toHaveBeenCalledExactlyOnceWith(original, expect.any(AbortSignal));
     expect(completed).toBe(false);
   } finally {
-    acknowledgement.resolve(acknowledge(original));
+    acknowledgement.resolve();
     await second;
   }
   expect(outbox.empty).toBe(true);
@@ -120,7 +116,6 @@ it("delivers proofs in recording order even when reservations were made in rever
       loseAcknowledgement = false;
       throw new Error("execution acknowledgement lost");
     }
-    return acknowledge(value);
   });
   const current = channel(prove);
   await expect(outbox.flush(current)).rejects.toThrow("execution acknowledgement lost");

@@ -44,13 +44,13 @@ function fixture(t, application, control) {
         case "poll":
           // The Host holds an observed projection until it changes.
           if (input.after !== undefined) await heldPoll(options.signal);
-          return json({ authority, realm, revision: "0", plans: [], fences: [] });
+          return json({ realm, revision: "0", sealed: false, plans: [], fences: [] });
         case "admitPlan":
-          return json({ authority, realm, execution: input.execution, decision: "admitted" });
+          return json("admitted");
         case "ready":
           return json({ decision: "accepted" });
         case "prove":
-          return json({ closeId: input.closeId, recorded: true, authority });
+          return json(null);
         default:
           throw new Error(`unexpected control request: ${method}`);
       }
@@ -239,10 +239,7 @@ test("close keeps proof transport alive until the original execution is acknowle
       return acknowledgement.promise;
     },
   );
-  let proof;
-  release.push(() => {
-    if (proof) acknowledgement.resolve(json({ closeId: proof.closeId, recorded: true, authority }));
-  });
+  release.push(() => acknowledgement.resolve(json(null)));
   await client.session.prepare({
     protocol: PROTOCOL,
     approvalToken: "approved-empty-execution",
@@ -265,14 +262,13 @@ test("close keeps proof transport alive until the original execution is acknowle
     closed = true;
   });
   const observed = await proving.promise;
-  proof = observed.proof;
-  assert.equal(proof.execution.id, "empty-execution");
-  assert.equal(proof.scopeKind, "execution");
+  assert.equal(observed.proof.execution.id, "empty-execution");
+  assert.equal(observed.proof.scopeKind, "execution");
   assert.equal(observed.signal.aborted, false);
   await setImmediate();
   assert.equal(closed, false);
   assert.equal(client.session.pendingProofs.length, 1);
-  acknowledgement.resolve(json({ closeId: proof.closeId, recorded: true, authority }));
+  acknowledgement.resolve(json(null));
   await closing;
   assert.equal(client.session.pendingProofs.length, 0);
   assert.equal(observed.signal.aborted, true);

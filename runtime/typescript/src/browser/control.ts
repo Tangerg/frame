@@ -1,11 +1,11 @@
 import { RealmError } from "./error.js";
-import type { Authority, ControlInputs, ControlOutputs } from "../protocol.generated.js";
+import type { ControlInputs, ControlOutputs } from "../protocol.generated.js";
 import { CONTROL_REFUSAL_CODES } from "../protocol.generated.js";
 import { observePromise } from "../promise-observation.js";
 
 /**
- * A Runtime's relation to its Host: connected admits new work, paused awaits
- * revalidation, cleanupOnly may only settle existing work, closed admits none.
+ * A Runtime's relation to its Host: connected admits new work, paused awaits the
+ * next projection, cleanupOnly may only settle existing work, closed admits none.
  */
 export type ConnectionState = "connected" | "paused" | "cleanupOnly" | "closed";
 
@@ -25,14 +25,18 @@ const RETIRED_OBSERVATION = Object.freeze(new RealmError("outcome_unknown", "con
 
 /** Retiring a channel ends its observations; its transport still owns dispatched requests. */
 export class ControlChannel {
-  readonly authority: Authority;
   readonly control: HostControl;
+  /** The Host revision of the last projection whose plans were scheduled over this channel. */
+  projection?: string;
   readonly #retired = new AbortController();
   #admissions?: Promise<void>;
 
-  constructor(authority: Authority, control: HostControl) {
-    this.authority = authority;
+  constructor(control: HostControl) {
     this.control = control;
+  }
+
+  get retired(): boolean {
+    return this.#retired.signal.aborted;
   }
 
   observe<T>(work: (control: HostControl, signal: AbortSignal) => Promise<T>, owner?: AbortSignal): Promise<T> {
@@ -64,8 +68,11 @@ export class ControlChannel {
     }, owner);
   }
 
+  assertLive(): void {
+    this.#retired.signal.throwIfAborted();
+  }
+
   retire(): void {
-    if (this.#retired.signal.aborted) return;
     this.#retired.abort(RETIRED_OBSERVATION);
   }
 }

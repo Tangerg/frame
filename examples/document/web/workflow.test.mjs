@@ -290,7 +290,6 @@ test("dynamic native publication exits through its original execution and resend
         const response = await fetch(input, init);
         if (request.method === "prove" && request.input.scopeKind === "execution" && loseAcknowledgement) {
           assert.equal(response.ok, true);
-          assert.equal((await response.json()).recorded, true);
           loseAcknowledgement = false;
           throw new Error("original execution proof acknowledgement lost");
         }

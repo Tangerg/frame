@@ -115,9 +115,9 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	}
 	_, err = host.ActivateUnit(ctx, credentials.Realm, view)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "sealed Realm admitted another activation")
-	reconnected, err := bridge.Reconnect(ctx, other.Token, browser.ReconnectRequest{Authority: other.Authority, Realm: other.Realm, Executions: []browser.Execution{}})
-	if err != nil || reconnected.Mode != browser.Revalidated {
-		t.Fatalf("seal changed the Realm named by untrusted request data: %+v %v", reconnected, err)
+	untouched, err := bridge.Poll(ctx, other.Token, browser.PollRequest{})
+	if err != nil || untouched.Sealed {
+		t.Fatalf("seal changed the Realm named by untrusted request data: %+v %v", untouched, err)
 	}
 }
 

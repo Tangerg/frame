@@ -2,8 +2,6 @@ import { RealmError } from "./error.js";
 import type { Cleanup, Lifetime } from "@frame/sdk";
 import type { LocalPlan, PlanAdmissionDecision, DecisionResult, ReadyReport } from "../protocol.generated.js";
 import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
-
-import { sameAuthority, sameExecution } from "./identity.js";
 import { observePromise } from "../promise-observation.js";
 
 export class ReadySubmission {
@@ -75,17 +73,11 @@ export class PreparationAdmission {
   }
 
   async #resolve(channel: ControlChannel): Promise<PlanAdmissionDecision> {
-    const result = await channel.observe((control, signal) => control.admitPlan(this.#plan, signal));
-    if (
-      !sameAuthority(result.authority, channel.authority) ||
-      result.realm !== this.#plan.realm ||
-      !sameExecution(result.execution, this.#plan.execution)
-    )
-      throw new RealmError("outcome_unknown", "host has not settled the original preparation admission");
-    this.#settle?.(result.decision);
-    this.#decision = result.decision;
+    const decision = await channel.observe((control, signal) => control.admitPlan(this.#plan, signal));
+    this.#settle?.(decision);
+    this.#decision = decision;
     this.#settle = undefined;
     if (this.#waitingForDecision) this.#release.confirmReleased("Host settled the original preparation admission");
-    return result.decision;
+    return decision;
   }
 }

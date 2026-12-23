@@ -49,16 +49,18 @@ const session = connectRealm({
 ```
 
 - One poller reserves each pending plan's execution before preparation; excess
-  plans wait at the Host. The Host holds each poll until its projection gains a
-  plan or fence the Realm has not read, so an idle Realm issues no requests;
+  plans wait at the Host. The Host holds each poll until its projection has
+  something the Realm has not read, so an idle Realm issues no requests;
   a freed preparation slot reads the deferred plans again. A failed poll retries
   with backoff. `session.synchronize()` joins a poll and `session.flushProofs()`
   joins proof delivery. A failing `onError` stops polling.
-- `session.reconnect(transport)` asks the Host to revalidate the Realm and its
-  live executions. A new authority epoch admits cleanup only. A later reconnect
-  supersedes an outstanding one, including when an abort handler starts it.
-  The superseded observation rejects with `unavailable`. A retired transport
-  cannot schedule work or reopen a closed Runtime.
+- `session.reconnect(transport)` reads the Realm's projection through the new
+  transport, which then takes over; after a failure the current one stays in
+  charge. Executions the Host has fenced close. A sealed Realm, including every
+  Realm an earlier Host opened, admits cleanup only. A later reconnect supersedes
+  an outstanding one, including when an abort handler starts it, and the
+  superseded one rejects with `unavailable`. A retired transport cannot schedule
+  work or reopen a closed Runtime.
 - `await session.close()` joins the Host seal and local retirement. A failed seal
   keeps the channel for cleanup; `resume` supplies fresh credentials for a retry.
   Concurrent closes share one attempt. Reload the page afterwards.
@@ -132,7 +134,7 @@ closing the execution covers all its objects instead.
 
 Only terminal release enters the bounded proof outbox. Delivery reuses the same
 immutable proof after acknowledgement loss, and the first valid acknowledgement
-advances it once. A replacement transport starts its own delivery immediately.
+advances it once. A replacement transport takes over the pending proofs at once.
 An execution proof never releases another execution's resources.
 
 ## ESM modules

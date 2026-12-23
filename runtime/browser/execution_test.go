@@ -52,10 +52,6 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 				testcheck.NoError(t, err)
 				entry.reserveExit(resource)
 				session.executions[attempt.ID] = entry
-				entries, current := bridge.reportedExecutions(session, ReconnectRequest{Authority: bridge.authority, Executions: []Execution{entry.plan.Execution}})
-				if current || len(entries) != 0 {
-					t.Fatal("pending approval authorized a reconnected execution")
-				}
 				closed := make(chan struct{})
 				go func() {
 					defer close(closed)

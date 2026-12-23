@@ -225,7 +225,7 @@ frame verify document-indexer.zip --policy publisher-policy.json
 
 宿主负责菜单和布局。框架保护真实对象，使扩展撤回或视图卸载时不会误伤其他使用者。
 
-浏览器 Runtime 在获准的 Realm 内执行模块，JS 对象保留在所属环境。Go Host 掌握安装、公共成员准入及使用资格。两端的协议消息投影同一批准结果；重连必须校验原凭据、代际与实际实例。
+浏览器 Runtime 在获准的 Realm 内执行模块，JS 对象保留在所属环境。Go Host 掌握安装、公共成员准入及使用资格。两端的协议消息投影同一批准结果；重连用原凭据换取新通道，再读一次该 Realm 的投影：由 Host 说明它是否只受理清理，以及哪些执行必须退出。
 
 TypeScript · 两个独立挂载，拟议 API
 

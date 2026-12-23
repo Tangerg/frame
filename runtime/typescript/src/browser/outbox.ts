@@ -1,8 +1,7 @@
 import { RealmError } from "./error.js";
 import { captureProtocol } from "../protocol-capture.js";
-import type { CloseProof, ProofAcknowledgement } from "../protocol.generated.js";
+import type { CloseProof } from "../protocol.generated.js";
 import type { ControlChannel } from "./control.js";
-import { sameAuthority } from "./identity.js";
 
 const SUPERSEDED_DELIVERY = Object.freeze(new RealmError("outcome_unknown", "proof delivery attempt was superseded"));
 
@@ -109,18 +108,14 @@ export class ProofOutbox {
   }
 
   async #send(delivery: ProofDelivery, proof: CloseProof): Promise<void> {
-    const { channel } = delivery;
-    let ack: ProofAcknowledgement;
     try {
-      ack = await channel.control.prove(proof, delivery.stopping.signal);
+      await delivery.channel.control.prove(proof, delivery.stopping.signal);
     } catch (error) {
       if (!this.#pending.has(proof)) return;
       throw error;
     }
     const entry = this.#pending.get(proof);
     if (!entry) return;
-    if (ack.closeId !== proof.closeId || !sameAuthority(ack.authority, channel.authority) || !ack.recorded)
-      throw new RealmError("outcome_unknown", "host has not durably acknowledged this exit proof");
     // A retired transport can still confirm this exact evidence. It cannot
     // remove another attempt or repeat the acknowledgement transition.
     this.#pending.delete(proof);

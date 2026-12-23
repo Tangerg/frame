@@ -82,34 +82,20 @@ func (b *Bridge) checkPublicationCapacity(request PublicationRequest) error {
 
 // A complete pending projection must remain transportable even when every
 // admitted execution changes from a plan to a fence before the next poll.
-// Reservations also cover the complete reconnect request and its response.
 func (b *Bridge) reserveProjectionLocked(session *realmSession, plan LocalPlan) (int64, error) {
 	if session.sealed || b.sessions.get(session.realm) != session {
 		return 0, framehost.ErrFenced
 	}
-	base := Poll{Authority: b.authority, Realm: session.realm, Revision: strconv.FormatUint(math.MaxUint64, 10), Plans: []LocalPlan{}, Fences: []ScopeRef{}}
-	pollBytes, err := encodedSize(base)
+	headerBytes, err := encodedSize(Poll{Realm: session.realm, Revision: strconv.FormatUint(math.MaxUint64, 10), Plans: []LocalPlan{}, Fences: []ScopeRef{}})
 	if err != nil {
 		return 0, err
 	}
-	reconnectBytes, err := reconnectMethod.requestSize(ReconnectRequest{Authority: b.authority, Realm: session.realm, Executions: []Execution{}})
+	planBytes, err := encodedSize(plan)
 	if err != nil {
 		return 0, err
 	}
-	responseBytes, err := encodedSize(ReconnectResult{Authority: b.authority, Realm: session.realm, Mode: Revalidated, Executions: []RevalidatedExecution{}})
-	if err != nil {
-		return 0, err
-	}
-	headerBytes := max(pollBytes, reconnectBytes, responseBytes)
-	var memberBytes int64
-	for _, member := range []any{plan, plan.ScopeRef, plan.Execution, RevalidatedExecution{Execution: plan.Execution, ScopeRef: plan.ScopeRef}} {
-		size, err := encodedSize(member)
-		if err != nil {
-			return 0, err
-		}
-		memberBytes = max(memberBytes, size)
-	}
-	memberBytes += int64(len(","))
+	// A plan embeds the scope its fence would name.
+	memberBytes := planBytes + int64(len(","))
 	available := b.config.MaxMessageBytes - headerBytes - session.projectionBytes
 	if memberBytes > available {
 		return 0, frame.ErrCapacity

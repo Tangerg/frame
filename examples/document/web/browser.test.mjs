@@ -82,7 +82,6 @@ test("real browser preview, original proofs, Host recovery and publication", { t
   async function recordExitProof(route) {
     const response = await route.fetch({ timeout: 15000 });
     assert.equal(response.status(), 200);
-    assert.equal((await response.json()).recorded, true);
     return response;
   }
   try {
@@ -164,7 +163,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.equal(await page.locator("iframe.document-preview").isVisible(), false);
     assert.equal(await page.locator("#status").textContent(), `No result observed for ${blocker}`);
     assert.equal(await page.locator("#binding").textContent(), "No binding captured");
-    assert.equal((await (await previewRelease).json()).recorded, true);
+    assert.equal((await previewRelease).status(), 200);
     await page.locator("iframe.document-preview").waitFor({ state: "detached" });
     report.scenarios.taskSelectionReleasesOriginalPreview = "passed";
     await page.getByRole("button", { name: "Queue", exact: true }).click();

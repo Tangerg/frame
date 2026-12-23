@@ -72,6 +72,7 @@ export function connectRealm(options: RealmOptions) {
     const failures: unknown[] = [];
     try {
       await runtime.reconnect(channel);
+      pump.wake();
     } catch (error) {
       failures.push(error);
     }
@@ -114,12 +115,6 @@ export function connectRealm(options: RealmOptions) {
   }
 
   return {
-    get authority() {
-      return runtime.authority;
-    },
-    get realm() {
-      return runtime.realm;
-    },
     get connection() {
       return runtime.connection;
     },

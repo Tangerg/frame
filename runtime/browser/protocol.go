@@ -79,6 +79,8 @@ func (p LocalPlan) clone() LocalPlan {
 	return p
 }
 
+// PlanAdmissionDecision answers whether the Runtime owes an execution proof. A
+// Runtime that never received it keeps its preparation and asks again.
 type PlanAdmissionDecision string
 
 const (
@@ -87,15 +89,6 @@ const (
 	PlanNotAdmitted     PlanAdmissionDecision = "notAdmitted"
 	PlanSettled         PlanAdmissionDecision = "settled"
 )
-
-// An uncertain admission keeps its original local owner. Only the exact
-// original attempt can establish whether that owner owes an execution proof.
-type PlanAdmission struct {
-	Authority Authority             `json:"authority"`
-	Realm     framehost.RealmID     `json:"realm"`
-	Execution Execution             `json:"execution"`
-	Decision  PlanAdmissionDecision `json:"decision"`
-}
 
 // ScopeRef names one scope generation. Plans, grants and proofs carry the
 // generation that admitted them; a poll lists the generations now fenced.
@@ -115,12 +108,14 @@ type PollRequest struct {
 // cannot lose a plan or fence; their original owners remove settled entries.
 // Revision advances whenever the projection gains a plan or fence or its Realm
 // seals, so a caller holding a projection waits only for work it has not seen.
+// A Realm is Sealed for good, including once an earlier Host opened it, and then
+// admits only cleanup.
 type Poll struct {
-	Authority Authority         `json:"authority"`
-	Realm     framehost.RealmID `json:"realm"`
-	Revision  string            `json:"revision"`
-	Plans     []LocalPlan       `json:"plans"`
-	Fences    []ScopeRef        `json:"fences"`
+	Realm    framehost.RealmID `json:"realm"`
+	Revision string            `json:"revision"`
+	Sealed   bool              `json:"sealed"`
+	Plans    []LocalPlan       `json:"plans"`
+	Fences   []ScopeRef        `json:"fences"`
 }
 
 type ObjectRef struct {
@@ -245,37 +240,6 @@ type CloseProof struct {
 	PublicationOperationID string            `json:"publicationOperationId,omitempty"`
 }
 
-type ProofAcknowledgement struct {
-	CloseID   string    `json:"closeId"`
-	Recorded  bool      `json:"recorded"`
-	Authority Authority `json:"authority"`
-}
-
-type ReconnectRequest struct {
-	Authority  Authority         `json:"authority"`
-	Realm      framehost.RealmID `json:"realm"`
-	Executions []Execution       `json:"executions"`
-}
-
-type ReconnectMode string
-
-const (
-	Revalidated ReconnectMode = "revalidated"
-	CleanupOnly ReconnectMode = "cleanupOnly"
-)
-
-type ReconnectResult struct {
-	Authority  Authority              `json:"authority"`
-	Realm      framehost.RealmID      `json:"realm"`
-	Mode       ReconnectMode          `json:"mode"`
-	Executions []RevalidatedExecution `json:"executions"`
-}
-
-type RevalidatedExecution struct {
-	Execution Execution `json:"execution"`
-	ScopeRef
-}
-
 type CloseScopeKind string
 
 const (
@@ -289,9 +253,6 @@ func (Decision) JSONSchemaEnum() []string {
 }
 func (PlanAdmissionDecision) JSONSchemaEnum() []string {
 	return []string{string(PlanAdmitted), string(PlanCleanupRequired), string(PlanNotAdmitted), string(PlanSettled)}
-}
-func (ReconnectMode) JSONSchemaEnum() []string {
-	return []string{string(Revalidated), string(CleanupOnly)}
 }
 func (CloseScopeKind) JSONSchemaEnum() []string {
 	return []string{string(ExecutionScope), string(UseScope), string(PublicationScope)}

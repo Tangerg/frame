@@ -7,6 +7,7 @@ import {
   type CloseProof,
   type ControlInputs,
   type LocalPlan,
+  type Poll,
   type ReadyReport,
   type RouteGrant,
   type UseGrant,
@@ -19,6 +20,7 @@ const authority = { id: "host", epoch: "1" };
 const realm = "realm";
 const execution = { id: "execution", generation: "1" };
 const digest = "a".repeat(64);
+const idle: Poll = { realm, revision: "0", sealed: false, plans: [], fences: [] };
 const files = new Service<{ read(): string }>({ name: "files", version: "1", digest, kind: "service", mode: "native" });
 const updates = new Event<string>({ name: "updates", version: "1", digest, kind: "event", mode: "native" });
 const plan: LocalPlan = {
@@ -41,8 +43,7 @@ const plan: LocalPlan = {
   },
 };
 const acquisition: AcquireRequest = { operationId: "original-acquisition", execution, reads: [], selections: [] };
-type SuspendedMethod =
-  "poll" | "admitPlan" | "ready" | "acquire" | "validateUse" | "validateRoute" | "prove" | "reconnect";
+type SuspendedMethod = "poll" | "admitPlan" | "ready" | "acquire" | "validateUse" | "validateRoute" | "prove";
 interface Dispatch {
   readonly method: keyof ControlInputs;
   readonly input: unknown;
@@ -86,7 +87,7 @@ async function fixture(suspended: SuspendedMethod) {
     let result: unknown;
     switch (method) {
       case "admitPlan":
-        result = { authority, realm, execution, decision: "admitted" };
+        result = "admitted";
         break;
       case "ready":
         result = { decision: "accepted" };
@@ -95,31 +96,15 @@ async function fixture(suspended: SuspendedMethod) {
         result = grant(input as AcquireRequest);
         break;
       case "validateUse":
+      case "prove":
         result = null;
         break;
       case "validateRoute":
         result = updates.ref;
         break;
       case "poll":
-        result = { authority, realm, revision: "0", plans: [], fences: [] };
+        result = idle;
         break;
-      case "reconnect":
-        result = {
-          authority,
-          realm,
-          mode: "revalidated",
-          executions: (input as ControlInputs["reconnect"]).executions.map((execution) => ({
-            execution,
-            scopeId: plan.scopeId,
-            scopeGeneration: plan.scopeGeneration,
-          })),
-        };
-        break;
-      case "prove": {
-        const proof = input as CloseProof;
-        result = { authority, closeId: proof.closeId, recorded: true };
-        break;
-      }
       default:
         response.statusCode = 500;
         result = { code: "unavailable", message: "unexpected control operation" };
@@ -172,7 +157,6 @@ async function fixture(suspended: SuspendedMethod) {
     let start: () => Promise<unknown>;
     if (suspended === "poll") start = () => pump.synchronize();
     else if (suspended === "admitPlan" || suspended === "ready") start = () => runtime.prepare(plan);
-    else if (suspended === "reconnect") start = () => runtime.reconnect(controls[0]!);
     else {
       const prepared = await runtime.prepare(plan);
       if (suspended === "prove") {
@@ -195,89 +179,74 @@ async function fixture(suspended: SuspendedMethod) {
 }
 
 describe("authenticated channel attempt lifecycle", () => {
-  it.each<SuspendedMethod>([
-    "poll",
-    "admitPlan",
-    "ready",
-    "acquire",
-    "validateUse",
-    "validateRoute",
-    "prove",
-    "reconnect",
-  ])("replaces a real HTTP %s request before the retired server replies", async (method) => {
-    const f = await fixture(method);
-    const { original, resume } = await f.begin();
-    await f.runtime.reconnect(f.controls[1]!);
-    expect(f.runtime.control).toBe(f.controls[1]);
-    expect(f.runtime.connection).toBe("connected");
-    await f.disconnected.promise;
-    expect(f.dispatches.find((entry) => entry.path === "/retired" && entry.method === method)!.signal.aborted).toBe(
-      true,
-    );
-
-    const first = await original;
-    if (["poll", "prove"].includes(method)) expect(first.status).toBe("fulfilled");
-    else
-      expect(first).toMatchObject({
-        status: "rejected",
-        error: { code: method === "reconnect" ? "unavailable" : "outcome_unknown" },
-      });
-    if (method !== "reconnect") await resume();
-    expect(f.runtime.control).toBe(f.controls[1]);
-    if (["admitPlan", "ready", "acquire", "validateUse", "validateRoute"].includes(method))
-      expect(f.setup).toHaveBeenCalledOnce();
-    if (method === "admitPlan")
-      expect(f.dispatches.filter((entry) => entry.method === "admitPlan").map((entry) => entry.input)).toEqual([
-        plan,
-        plan,
-      ]);
-    if (method === "ready") expect(f.reports).toEqual([f.reports[0], f.reports[0]]);
-    if (method === "acquire" || method === "validateUse")
-      expect(f.dispatches.filter((entry) => entry.method === "acquire").map((entry) => entry.input)).toEqual(
-        method === "acquire" ? [acquisition, acquisition] : [acquisition],
+  it.each<SuspendedMethod>(["poll", "admitPlan", "ready", "acquire", "validateUse", "validateRoute", "prove"])(
+    "replaces a real HTTP %s request before the retired server replies",
+    async (method) => {
+      const f = await fixture(method);
+      const { original, resume } = await f.begin();
+      await f.runtime.reconnect(f.controls[1]!);
+      if (method === "prove") await f.runtime.flushProofs();
+      expect(f.runtime.control).toBe(f.controls[1]);
+      expect(f.runtime.connection).toBe("connected");
+      await f.disconnected.promise;
+      expect(f.dispatches.find((entry) => entry.path === "/retired" && entry.method === method)!.signal.aborted).toBe(
+        true,
       );
-    if (method === "validateUse") {
-      const validations = f.dispatches.filter((entry) => entry.method === "validateUse").map((entry) => entry.input);
-      expect(validations).toEqual([validations[0], validations[0]]);
-    }
-    if (method === "prove") expect(f.proofs).toEqual([f.proofs[0], f.proofs[0]]);
-    expect((await f.controls[0]!.close()).status).toBe("released");
-    await f.pump.close();
-    expect((await f.controls[1]!.close()).status).toBe("released");
-  });
 
-  it.each<SuspendedMethod>([
-    "poll",
-    "admitPlan",
-    "ready",
-    "acquire",
-    "validateUse",
-    "validateRoute",
-    "prove",
-    "reconnect",
-  ])("closes through a real suspended HTTP %s request without losing its original obligation", async (method) => {
-    const f = await fixture(method);
-    const { original } = await f.begin();
-    await f.pump.close();
-    await original;
-    await f.disconnected.promise;
-    expect(f.runtime.connection).toBe("closed");
-    expect(f.runtime.pendingProofs).toEqual([]);
-    expect((await f.controls[0]!.close()).status).toBe("released");
-    const uses = f.proofs.filter((proof) => proof.scopeKind === "use");
-    expect(uses).toEqual([]);
-    if (["poll", "admitPlan", "reconnect"].includes(method)) expect(f.setup).not.toHaveBeenCalled();
-    else {
-      expect(f.setup).toHaveBeenCalledOnce();
-      expect(f.released).toHaveBeenCalledOnce();
-    }
-    const executions = f.proofs.filter((proof) => proof.scopeKind === "execution");
-    if (["poll", "reconnect"].includes(method)) expect(executions).toEqual([]);
-    else {
-      expect(executions.length).toBe(method === "prove" ? 2 : 1);
-      expect(executions.every((proof) => proof.closeId === executions[0]!.closeId)).toBe(true);
-    }
-  });
+      const first = await original;
+      if (["poll", "prove"].includes(method)) expect(first.status).toBe("fulfilled");
+      else expect(first).toMatchObject({ status: "rejected", error: { code: "outcome_unknown" } });
+      await resume();
+      expect(f.runtime.control).toBe(f.controls[1]);
+      if (["admitPlan", "ready", "acquire", "validateUse", "validateRoute"].includes(method))
+        expect(f.setup).toHaveBeenCalledOnce();
+      if (method === "admitPlan")
+        expect(f.dispatches.filter((entry) => entry.method === "admitPlan").map((entry) => entry.input)).toEqual([
+          plan,
+          plan,
+        ]);
+      if (method === "ready") expect(f.reports).toEqual([f.reports[0], f.reports[0]]);
+      if (method === "acquire" || method === "validateUse")
+        expect(f.dispatches.filter((entry) => entry.method === "acquire").map((entry) => entry.input)).toEqual(
+          method === "acquire" ? [acquisition, acquisition] : [acquisition],
+        );
+      if (method === "validateUse") {
+        const validations = f.dispatches.filter((entry) => entry.method === "validateUse").map((entry) => entry.input);
+        expect(validations).toEqual([validations[0], validations[0]]);
+      }
+      if (method === "prove") expect(f.proofs).toEqual([f.proofs[0], f.proofs[0]]);
+      expect((await f.controls[0]!.close()).status).toBe("released");
+      await f.pump.close();
+      expect((await f.controls[1]!.close()).status).toBe("released");
+    },
+  );
+
+  it.each<SuspendedMethod>(["poll", "admitPlan", "ready", "acquire", "validateUse", "validateRoute", "prove"])(
+    "closes through a real suspended HTTP %s request without losing its original obligation",
+    async (method) => {
+      const f = await fixture(method);
+      const { original } = await f.begin();
+      await f.pump.close();
+      await original;
+      await f.disconnected.promise;
+      expect(f.runtime.connection).toBe("closed");
+      expect(f.runtime.pendingProofs).toEqual([]);
+      expect((await f.controls[0]!.close()).status).toBe("released");
+      const uses = f.proofs.filter((proof) => proof.scopeKind === "use");
+      expect(uses).toEqual([]);
+      if (["poll", "admitPlan"].includes(method)) expect(f.setup).not.toHaveBeenCalled();
+      else {
+        expect(f.setup).toHaveBeenCalledOnce();
+        expect(f.released).toHaveBeenCalledOnce();
+      }
+      const executions = f.proofs.filter((proof) => proof.scopeKind === "execution");
+      if (method === "poll") expect(executions).toEqual([]);
+      else {
+        expect(executions.length).toBe(method === "prove" ? 2 : 1);
+        expect(executions.every((proof) => proof.closeId === executions[0]!.closeId)).toBe(true);
+      }
+    },
+  );
 });
 
 it("retains a retired request until its adapter actually exits, even after Runtime closure", async () => {
@@ -326,7 +295,7 @@ it("retains a retired request until its adapter actually exits, even after Runti
   try {
     expect(replacement).toThrow(expect.objectContaining({ code: "capacity" }));
   } finally {
-    reply.resolve(Response.json({ authority, realm, revision: "0", plans: [], fences: [] }));
+    reply.resolve(Response.json(idle));
     expect((await closing).status).toBe("released");
     const next = replacement();
     expect((await next.close()).status).toBe("released");

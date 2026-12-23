@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Lifetime } from "@frame/sdk";
 import type { ReadyReport, UseGrant } from "../protocol.generated.js";
 import { HTTPControl } from "./http.js";
+import { idle } from "./runtime.test.fixture.js";
 
 const authority = { id: "host", epoch: "1" };
 const realm = "realm";
@@ -81,9 +82,9 @@ describe("control response admission", () => {
   });
 
   it.each([
-    { authority, realm, revision: "0", plans: null, fences: [] },
-    { authority, realm, revision: "0", plans: [], fences: [{ scopeId: "scope" }] },
-    { authority: { ...authority, epoch: 1 }, realm, revision: "0", plans: [], fences: [] },
+    { ...idle, plans: null },
+    { ...idle, fences: [{ scopeId: "scope" }] },
+    { ...idle, sealed: undefined },
   ])("rejects malformed nested poll fields: %j", async (body) => {
     const f = transport(body);
     await expect(f.control.poll({})).rejects.toMatchObject({ code: "unavailable" });
@@ -101,8 +102,8 @@ describe("control response admission", () => {
     const acknowledged = transport(null);
     await expect(acknowledged.control.validateUse(grant)).resolves.toBeUndefined();
     await acknowledged.lifetime.close();
-    const polled = transport({ authority, realm, revision: "0", plans: [], fences: [] });
-    await expect(polled.control.poll({})).resolves.toEqual({ authority, realm, revision: "0", plans: [], fences: [] });
+    const polled = transport(idle);
+    await expect(polled.control.poll({})).resolves.toEqual(idle);
     await polled.lifetime.close();
   });
 });

@@ -425,8 +425,7 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 	if err != nil || repeated.ID != grant.ID || grant.Execution != execution.Execution || len(grant.Objects) != 1 {
 		t.Fatalf("original plan lost its execution or repeated its grant: %+v, %+v, %v", grant, repeated, err)
 	}
-	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(execution, grant))
-	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(execution, grant)))
 }
 
 func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
@@ -582,8 +581,8 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	proof := executionProof(plan)
 	proof.ScopeKind, proof.PublicationOperationID, proof.CloseID = browser.PublicationScope, request.OperationID, "publication-close"
 	for range 2 {
-		if ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil || ack.CloseID != proof.CloseID {
-			t.Fatalf("proof for a maximum-length publication operation: %+v, %v", ack, err)
+		if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
+			t.Fatalf("proof for a maximum-length publication operation: %v", err)
 		}
 	}
 	request.OperationID = "replacement"

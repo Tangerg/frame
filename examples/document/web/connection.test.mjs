@@ -86,10 +86,8 @@ async function withApplication(t, intercept, inspect) {
               await new Promise((_resolve, reject) =>
                 init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),
               );
-            return Response.json({ authority, realm, revision: "0", plans: [], fences: [] });
+            return Response.json({ realm, revision: "0", sealed: false, plans: [], fences: [] });
           }
-          if (body.method === "reconnect")
-            return Response.json({ authority, realm, mode: "revalidated", executions: [] });
           throw new Error(`unexpected control method: ${body.method}`);
         default:
           throw new Error(`unexpected request: ${path}`);

@@ -18,10 +18,9 @@ export class ControlPump {
   readonly #stopping = new AbortController();
   readonly #preparations = new Map<string, Promise<void>>();
   // Plans left at the Host for lack of capacity do not advance its projection,
-  // so a released slot must end the held poll and read them again.
+  // so a released slot must wake the pump to read them again.
   #deferred = false;
-  #woken = false;
-  #waiting?: AbortController;
+  #waking = new AbortController();
   #polling?: Promise<void>;
   #proofs?: Promise<void>;
   #running?: Promise<void>;
@@ -56,45 +55,43 @@ export class ControlPump {
 
   async #synchronize(wait: boolean): Promise<void> {
     if (this.#stopping.signal.aborted) return;
-    const waiting = wait ? new AbortController() : undefined;
-    this.#waiting = waiting;
-    try {
-      await this.#runtime.poll(
-        (plans) => {
-          if (this.#stopping.signal.aborted) return;
-          this.#deferred = false;
-          for (const plan of plans) {
-            if (this.#preparations.has(plan.execution.id)) continue;
-            if (this.#preparations.size >= this.#preparationCapacity) {
-              this.#deferred = true;
-              break;
-            }
-            const preparation = this.#runtime
-              .prepare(plan)
-              .then(
-                () => {},
-                (error) => this.#report(error),
-              )
-              .finally(() => {
-                this.#preparations.delete(plan.execution.id);
-                if (this.#deferred) this.#wake();
-                this.#flushProofs();
-              });
-            this.#preparations.set(plan.execution.id, preparation);
+    await this.#runtime.poll(
+      (plans) => {
+        if (this.#stopping.signal.aborted) return;
+        this.#deferred = false;
+        for (const plan of plans) {
+          if (this.#preparations.has(plan.execution.id)) continue;
+          if (this.#preparations.size >= this.#preparationCapacity) {
+            this.#deferred = true;
+            break;
           }
-        },
-        wait,
-        waiting ? AbortSignal.any([this.#stopping.signal, waiting.signal]) : this.#stopping.signal,
-      );
-    } finally {
-      if (this.#waiting === waiting) this.#waiting = undefined;
-    }
+          const preparation = this.#runtime
+            .prepare(plan)
+            .then(
+              () => {},
+              (error) => this.#report(error),
+            )
+            .finally(() => {
+              this.#preparations.delete(plan.execution.id);
+              if (this.#deferred) this.wake();
+              this.#flushProofs();
+            });
+          this.#preparations.set(plan.execution.id, preparation);
+        }
+      },
+      wait,
+      wait ? this.#idle : this.#stopping.signal,
+    );
     this.#flushProofs();
   }
 
-  #wake(): void {
-    this.#woken = true;
-    this.#waiting?.abort();
+  get #idle(): AbortSignal {
+    return AbortSignal.any([this.#stopping.signal, this.#waking.signal]);
+  }
+
+  /** Reads the Host again now, ending a held poll or a retry delay. */
+  wake(): void {
+    this.#waking.abort();
   }
 
   #flushProofs(): void {
@@ -145,18 +142,15 @@ export class ControlPump {
     try {
       let failures = 0;
       while (!this.#stopping.signal.aborted && this.#runtime.connection !== "closed") {
-        const wait = !this.#woken;
-        this.#woken = false;
+        const woken = this.#waking.signal.aborted;
+        if (woken) this.#waking = new AbortController();
         try {
-          await this.#poll(wait);
+          await this.#poll(!woken);
           failures = 0;
         } catch (error) {
           this.#report(error);
-          // Nothing announces that the Host is reachable again.
-          await delay(
-            Math.min(RETRY_BASE_MILLISECONDS * 2 ** failures, RETRY_LIMIT_MILLISECONDS),
-            this.#stopping.signal,
-          );
+          // Nothing but a replacement channel announces that the Host is reachable again.
+          await delay(Math.min(RETRY_BASE_MILLISECONDS * 2 ** failures, RETRY_LIMIT_MILLISECONDS), this.#idle);
           failures++;
         }
       }

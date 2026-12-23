@@ -17,50 +17,47 @@ import (
 // Prove acknowledges an actual original exit only after its evidence and every
 // affected durable protection have settled. An exact replay must finish any
 // interrupted projection cleanup without creating another exit.
-func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (ProofAcknowledgement, error) {
+func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) error {
 	session, err := b.anySession(token)
 	if err != nil {
-		return ProofAcknowledgement{}, err
+		return err
 	}
 	if !proof.claims(session.realm, b.authority) {
-		return ProofAcknowledgement{}, frame.ErrInvalid
+		return frame.ErrInvalid
 	}
 	encoded, err := marshalControl(proof)
 	if err != nil {
-		return ProofAcknowledgement{}, err
+		return err
 	}
 	attempt, err := b.provenAttempt(ctx, session, proof)
 	if err != nil {
-		return ProofAcknowledgement{}, err
+		return err
 	}
 	prior, err := b.store.ExitProof(ctx, attempt.ID, proof.CloseID)
 	if err == nil && !bytes.Equal(prior, encoded) {
-		return ProofAcknowledgement{}, sqlite.ErrConflict
+		return sqlite.ErrConflict
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return ProofAcknowledgement{}, err
+		return err
 	}
-	ack := ProofAcknowledgement{CloseID: proof.CloseID, Recorded: true, Authority: b.authority}
 	if err == nil && proof.ScopeKind == PublicationScope {
-		return ack, nil
+		return nil
 	}
 	scope, err := b.bindProofScope(ctx, session, attempt, proof)
 	if err != nil {
-		return ProofAcknowledgement{}, err
+		return err
 	}
 	if err := b.store.RecordExitProof(ctx, attempt.ID, scope, proof.CloseID, encoded); err != nil {
-		return ProofAcknowledgement{}, err
+		return err
 	}
 	switch proof.ScopeKind {
 	case UseScope:
-		err = b.releaseUseTree(ctx, proof.UseID, attempt, proof.exitProof(encoded))
+		return b.releaseUseTree(ctx, proof.UseID, attempt, proof.exitProof(encoded))
 	case ExecutionScope:
-		err = b.releaseExecution(ctx, attempt, proof.exitProof(encoded))
+		return b.releaseExecution(ctx, attempt, proof.exitProof(encoded))
+	default:
+		return nil
 	}
-	if err != nil {
-		return ProofAcknowledgement{}, err
-	}
-	return ack, nil
 }
 
 // proofKindPrefix qualifies a browser exit proof by the scope it releases.
@@ -332,72 +329,4 @@ func (b *Bridge) executionForAttemptLocked(attempt framehost.Attempt) *browserEx
 		return session.executions[attempt.ID]
 	}
 	return nil
-}
-
-// An unavailable validation does not prove that the original authority ended.
-// Only an observed stale or closed owner permits sealing the Realm.
-func (b *Bridge) revalidate(ctx context.Context, session *realmSession, request ReconnectRequest) ([]*browserExecution, bool, error) {
-	if err := frame.ContextError(ctx); err != nil {
-		return nil, false, err
-	}
-	entries, current := b.reportedExecutions(session, request)
-	if !current {
-		return nil, false, nil
-	}
-	for _, entry := range entries {
-		err := entry.setup.ValidateCurrent(ctx)
-		switch {
-		case err == nil:
-		case frame.ContextError(ctx) != nil || errors.Is(err, framehost.ErrRecoveryRequired):
-			return nil, false, err
-		case errors.Is(err, framehost.ErrStaleBinding), errors.Is(err, frame.ErrClosed), errors.Is(err, framehost.ErrFenced):
-			return nil, false, nil
-		default:
-			return nil, false, err
-		}
-	}
-	return entries, true, nil
-}
-
-func (b *Bridge) reportedExecutions(session *realmSession, request ReconnectRequest) ([]*browserExecution, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if session.sealed || request.Authority != b.authority {
-		return nil, false
-	}
-	entries := make([]*browserExecution, 0, len(request.Executions))
-	for _, execution := range request.Executions {
-		entry := session.executions[execution.ID]
-		if !entry.serves(execution) {
-			return nil, false
-		}
-		entries = append(entries, entry)
-	}
-	return entries, true
-}
-
-func (b *Bridge) Reconnect(ctx context.Context, token string, request ReconnectRequest) (ReconnectResult, error) {
-	session, err := b.anySession(token)
-	if err != nil {
-		return ReconnectResult{}, err
-	}
-	if request.Realm != session.realm || request.Authority.ID != b.authority.ID || len(request.Executions) > b.config.MaxPending {
-		return ReconnectResult{}, frame.ErrInvalid
-	}
-	result := ReconnectResult{Authority: b.authority, Realm: session.realm, Mode: Revalidated, Executions: []RevalidatedExecution{}}
-	entries, revalidated, err := b.revalidate(ctx, session, request)
-	if err != nil {
-		return ReconnectResult{}, err
-	}
-	if !revalidated {
-		if err := b.SealRealm(ctx, token); err != nil {
-			return ReconnectResult{}, err
-		}
-		result.Mode = CleanupOnly
-		return result, nil
-	}
-	result.Executions = lo.Map(entries, func(entry *browserExecution, _ int) RevalidatedExecution {
-		return RevalidatedExecution{Execution: entry.plan.Execution, ScopeRef: entry.plan.ScopeRef}
-	})
-	return result, nil
 }

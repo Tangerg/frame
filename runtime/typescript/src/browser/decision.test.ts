@@ -54,7 +54,7 @@ it.each([
 
 it("releases undispatched Ready work and retains an uncertain dispatch on a local failure", async () => {
   const f = fixture({});
-  const channel = new ControlChannel(authority, f.control);
+  const channel = new ControlChannel(f.control);
   const report = { operationId: "ready", authority, realm, execution: { id: "view", generation: "1" }, objects: [] };
   const closed = new Lifetime("never sent");
   await closed.close();

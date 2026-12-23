@@ -14,7 +14,7 @@ async function sessionFixture(t) {
   let resumed = 0;
   let seals = 0;
   let loseSealReply = false;
-  let refuseRevalidation = false;
+  let interruptReplacement = false;
   const controlRequests = [];
   const credentials = () => ({
     authority,
@@ -38,20 +38,17 @@ async function sessionFixture(t) {
     assert.equal(path, "/frame/control");
     const { method, input: request } = JSON.parse(init.body);
     controlRequests.push({ method, signal: init.signal });
-    if (method === "poll") {
-      // The Host holds an observed projection until it changes.
-      if (request.after !== undefined)
-        await new Promise((_resolve, reject) =>
-          init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),
-        );
-      return Response.json({ authority, realm, revision: "0", plans: [], fences: [] });
+    assert.equal(method, "poll");
+    // The Host holds an observed projection until it changes.
+    if (request.after !== undefined)
+      await new Promise((_resolve, reject) =>
+        init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),
+      );
+    if (interruptReplacement && resumed > 0) {
+      interruptReplacement = false;
+      throw new Error("replacement transport interrupted");
     }
-    assert.equal(method, "reconnect");
-    if (refuseRevalidation) {
-      refuseRevalidation = false;
-      throw new Error("revalidation transport interrupted");
-    }
-    return Response.json({ authority, realm, mode: "revalidated", executions: [] });
+    return Response.json({ realm, revision: "0", sealed: false, plans: [], fences: [] });
   };
   const actions = new Lifetime("preview application actions");
   const server = new DocumentServer("http://localhost", () => "application");
@@ -79,8 +76,8 @@ async function sessionFixture(t) {
     set loseSealReply(value) {
       loseSealReply = value;
     },
-    refuseNextRevalidation() {
-      refuseRevalidation = true;
+    interruptNextReplacement() {
+      interruptReplacement = true;
     },
   };
 }
@@ -107,7 +104,7 @@ test("releases an unsuccessful replacement without losing the original cleanup o
   f.loseSealReply = true;
   await assert.rejects(f.session.close(), /release did not complete/);
   f.loseSealReply = false;
-  f.refuseNextRevalidation();
+  f.interruptNextReplacement();
   await assert.rejects(f.session.close());
   assert.ok(f.controlRequests.every((request) => request.signal.aborted));
   await f.session.close();

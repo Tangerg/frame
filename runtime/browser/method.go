@@ -21,7 +21,6 @@ const (
 	publicationMethod   methodName = "publication"
 	withdrawMethod      methodName = "withdraw"
 	proveMethod         methodName = "prove"
-	reconnectMethod     methodName = "reconnect"
 	pollMethod          methodName = "poll"
 )
 
@@ -78,8 +77,7 @@ var controlMethods = []controlMethod{
 	requestMethod(publishMethod, mutates, (*Bridge).Publish),
 	requestMethod(publicationMethod, observes, (*Bridge).Publication),
 	requestMethod(withdrawMethod, mutates, (*Bridge).Withdraw),
-	requestMethod(proveMethod, mutates, (*Bridge).Prove),
-	requestMethod(reconnectMethod, mutates, (*Bridge).Reconnect),
+	acknowledgement(proveMethod, mutates, (*Bridge).Prove),
 	requestMethod(pollMethod, observes, (*Bridge).Poll),
 }
 

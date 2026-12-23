@@ -163,9 +163,9 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	assertDependencies("parent", "provider-a", "provider-b", "unrelated")
 	credentials, err := e.bridge.ResumeRealm(e.ctx, fixture.Parent.Credentials.Realm, fixture.Parent.Credentials.ResumeToken)
 	testcheck.NoError(t, err)
-	result, err := e.bridge.Reconnect(e.ctx, credentials.Token, browser.ReconnectRequest{Authority: fixture.Parent.Credentials.Authority, Realm: credentials.Realm, Executions: []browser.Execution{fixture.Parent.Plan.Execution}})
-	if err != nil || result.Mode != browser.CleanupOnly || credentials.Authority.Epoch == fixture.Parent.Credentials.Authority.Epoch {
-		t.Fatalf("old Realm did not enter cleanup-only in the new epoch: %+v %v", result, err)
+	projection, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
+	if err != nil || !projection.Sealed || credentials.Authority.Epoch == fixture.Parent.Credentials.Authority.Epoch {
+		t.Fatalf("old Realm stayed open in the new epoch: %+v %v", projection, err)
 	}
 	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "after-crash", ParentUseID: fixture.Parent.Grant.ID})
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old parent admitted new work after reconstruction")
@@ -174,15 +174,13 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil, nil), framehost.ErrRecoveryRequired, "replacement crossed unresolved original child protection")
 	prove := func(proof browser.CloseProof) {
 		t.Helper()
-		ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof)
-		if err != nil || !ack.Recorded {
-			t.Fatalf("original exit was not durably acknowledged: %+v %v", ack, err)
+		if err := e.bridge.Prove(e.ctx, credentials.Token, proof); err != nil {
+			t.Fatalf("original exit was not durably acknowledged: %v", err)
 		}
 	}
 	first := fixture.Providers[0]
 	second := fixture.Providers[1]
-	_, err = e.bridge.Prove(e.ctx, credentials.Token, useProof(first.Plan, first.Grant))
-	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "an execution released a Use that another one acquired")
+	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, useProof(first.Plan, first.Grant)), framehost.ErrStaleBinding, "an execution released a Use that another one acquired")
 	prove(useProof(fixture.Parent.Plan, first.Grant))
 	uses = readUses()
 	if !uses[first.Grant.ID].Released() || uses[second.Grant.ID].Released() || uses[fixture.Parent.Grant.ID].Released() || uses[fixture.Unrelated.Grant.ID].Released() {
@@ -235,8 +233,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		t.Fatalf("ready execution was already fenced: %+v %v", before, err)
 	}
 	_, use := e.acquire(plan, "last-use")
-	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, use))
-	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, use)))
 	fault, err := sql.Open("sqlite", path)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
@@ -247,8 +244,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	_, err = fault.Exec(`CREATE TRIGGER refuse_release BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT, 'injected release failure'); END`)
 	testcheck.NoError(t, err)
 	proof := executionProof(plan)
-	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, proof)
-	testcheck.Error(t, err, "fault did not reach durable release")
+	testcheck.Error(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof), "fault did not reach durable release")
 	for range 2 {
 		pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 1 || pending.Fences[0] != plan.ScopeRef {
@@ -263,9 +259,8 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	}
 	_, err = fault.Exec(`DROP TRIGGER refuse_release`)
 	testcheck.NoError(t, err)
-	ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
-	if err != nil || !ack.Recorded {
-		t.Fatalf("original proof did not settle: %+v %v", ack, err)
+	if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
+		t.Fatalf("original proof did not settle: %v", err)
 	}
 	pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 0 {
@@ -390,9 +385,7 @@ func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
 		Execution: browser.Execution{ID: attempt.ID, Generation: "1"},
 		ScopeKind: browser.ExecutionScope,
 	}
-	if ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof); !errors.Is(err, framehost.ErrStaleBinding) || ack.Recorded {
-		t.Fatalf("another Realm settled the original execution: %+v, %v", ack, err)
-	}
+	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, proof), framehost.ErrStaleBinding, "another Realm settled the original execution")
 	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State() != framehost.AttemptApproved {
 		t.Fatalf("foreign proof changed original protection: %+v, %v", record, err)
 	}
@@ -401,8 +394,8 @@ func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
 	owner, err := e.bridge.ResumeRealm(e.ctx, original, resumeToken)
 	testcheck.NoError(t, err)
 	proof.Realm, proof.CloseID = original, "original-close"
-	if ack, err := e.bridge.Prove(e.ctx, owner.Token, proof); err != nil || !ack.Recorded {
-		t.Fatalf("original Realm cannot settle its execution: %+v, %v", ack, err)
+	if err := e.bridge.Prove(e.ctx, owner.Token, proof); err != nil {
+		t.Fatalf("original Realm cannot settle its execution: %v", err)
 	}
 }
 
@@ -424,56 +417,6 @@ func TestResumeRealmPreservesCredentialReadFailures(t *testing.T) {
 	if _, err := e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken); err == nil || errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("storage failure was reported as a credential refusal: %v", err)
 	}
-}
-
-func TestReconnectTransientFailurePreservesRealm(t *testing.T) {
-	for _, mode := range []string{"canceled", "recovery"} {
-		t.Run(mode, func(t *testing.T) {
-			e := openBridge(t, filepath.Join(t.TempDir(), "reconnect.db"), true)
-			plan := e.start("component")
-			request := browser.ReconnectRequest{Authority: plan.Authority, Realm: plan.Realm, Executions: []browser.Execution{plan.Execution}}
-			if result, err := e.bridge.Reconnect(e.ctx, e.credentials.Token, request); err != nil || result.Mode != browser.Revalidated {
-				t.Fatalf("positive control: %+v %v", result, err)
-			}
-			ctx := e.ctx
-			var expected error
-			switch mode {
-			case "canceled":
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithCancel(e.ctx)
-				cancel()
-				expected = context.Canceled
-			case "recovery":
-				expected = framehost.ErrRecoveryRequired
-				e.host.Admission().RequireRecovery(framehost.ErrFenced)
-			}
-			result, err := e.bridge.Reconnect(ctx, e.credentials.Token, request)
-			if !errors.Is(err, expected) || result.Mode == browser.CleanupOnly {
-				t.Fatalf("unavailable validation changed realm authority: %+v, %v", result, err)
-			}
-			if mode == "recovery" {
-				testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
-			}
-			result, err = e.bridge.Reconnect(e.ctx, e.credentials.Token, request)
-			_, snapshotErr := e.bridge.Snapshot(e.ctx, e.credentials.Token, nil)
-			if err != nil || result.Mode != browser.Revalidated || snapshotErr != nil {
-				t.Fatalf("transient %s validation permanently sealed original realm: retry=%+v err=%v snapshot=%v", mode, result, err, snapshotErr)
-			}
-		})
-	}
-}
-
-func TestReconnectStaleAuthoritySealsRealm(t *testing.T) {
-	e := openBridge(t, filepath.Join(t.TempDir(), "stale.db"), true)
-	plan := e.start("component")
-	authority := plan.Authority
-	authority.Epoch = "previous-epoch"
-	result, err := e.bridge.Reconnect(e.ctx, e.credentials.Token, browser.ReconnectRequest{Authority: authority, Realm: plan.Realm, Executions: []browser.Execution{plan.Execution}})
-	if err != nil || result.Mode != browser.CleanupOnly {
-		t.Fatalf("stale authority was not fenced: result=%+v err=%v", result, err)
-	}
-	_, err = e.bridge.Snapshot(e.ctx, e.credentials.Token, nil)
-	testcheck.ErrorIs(t, err, framehost.ErrFenced, "stale authority kept the realm live")
 }
 
 func TestSharedStoreGivesOneOperationOneOwner(t *testing.T) {

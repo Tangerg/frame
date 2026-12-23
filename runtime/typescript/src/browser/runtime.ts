@@ -42,13 +42,6 @@ import {
   type UnitResource,
 } from "./execution.js";
 
-const SUPERSEDED_REVALIDATION = Object.freeze(new RealmError("unavailable", "control revalidation was superseded"));
-
-interface Revalidation {
-  readonly work: Promise<void>;
-  readonly stopping: AbortController;
-}
-
 export interface RuntimeOptions {
   readonly authority: Authority;
   readonly realm: RealmID;
@@ -84,16 +77,15 @@ function eventRouteView<T>(
 
 export class Runtime {
   readonly #realm: RealmID;
-  #channel: ControlChannel;
+  readonly #authority: Authority;
   readonly #load: RuntimeOptions["load"];
   readonly #remote: RuntimeOptions["remote"];
   readonly #outbox: ProofOutbox;
+  #channel: ControlChannel;
+  // The latest channel to replace the current one, until it has read the Realm.
+  #replacement?: ControlChannel;
   #connection: ConnectionState = "connected";
-  #connectionRevision = 0;
-  #revalidation?: Revalidation;
   #executionProjectionRevision = 0;
-  // The Host revision of the last projection this channel scheduled from.
-  #observedProjection?: string;
   #executions = new Map<string, ExecutionResources>();
   #uses = new Map<string, UseAdmission>();
   #admissions = new Map<string, UseAdmission>();
@@ -104,23 +96,15 @@ export class Runtime {
     if (typeof load !== "function" || typeof remote !== "function")
       throw new TypeError("runtime loaders must be functions");
     this.#realm = decodeProtocolValue("RealmID", realm);
-    this.#channel = new ControlChannel(captureProtocol("Authority", authority), control);
+    this.#authority = captureProtocol("Authority", authority);
     this.#load = load.bind(options);
     this.#remote = remote.bind(options);
     this.#outbox = new ProofOutbox(proofCapacity);
+    this.#channel = new ControlChannel(control);
   }
 
-  get authority(): Authority {
-    return this.#authority;
-  }
-  get #authority(): Authority {
-    return this.#channel.authority;
-  }
   get control(): HostControl {
     return this.#channel.control;
-  }
-  get realm(): RealmID {
-    return this.#realm;
   }
   get connection(): ConnectionState {
     return this.#connection;
@@ -138,10 +122,9 @@ export class Runtime {
       throw new RealmError("unavailable", "runtime accepts no new framework work on this control channel");
   }
 
-  #assertRevision(revision: number): void {
+  #assertCurrent(channel: ControlChannel): void {
     this.#assertConnected();
-    if (revision !== this.#connectionRevision)
-      throw new RealmError("unavailable", "preparation belongs to a retired control channel");
+    if (channel.retired) throw new RealmError("unavailable", "work belongs to a retired control channel");
   }
 
   async prepare(received: LocalPlan): Promise<ExecutionHandle> {
@@ -149,7 +132,7 @@ export class Runtime {
     const existing = this.#executions.get(plan.execution.id);
     if (existing) {
       existing.verify(plan);
-      return this.#resumePreparation(existing, this.#channel, this.#connectionRevision);
+      return this.#resumePreparation(existing, this.#channel);
     }
     this.#assertConnected();
     if (plan.protocol !== PROTOCOL)
@@ -160,22 +143,23 @@ export class Runtime {
       this.#forgetExecution(plan.execution.id),
     );
     this.#executions.set(plan.execution.id, entry);
-    return this.#resumePreparation(entry, this.#channel, this.#connectionRevision);
+    return this.#resumePreparation(entry, this.#channel);
   }
 
-  #resumePreparation(entry: ExecutionResources, channel: ControlChannel, revision: number): Promise<ExecutionHandle> {
+  #resumePreparation(entry: ExecutionResources, channel: ControlChannel): Promise<ExecutionHandle> {
     return entry.prepare(channel, async () => {
-      if (entry.lifetime.closing && !entry.admission.pending)
-        throw new RealmError("stale_binding", "original execution is closing");
-      if (!entry.prepared) await this.#prepare(entry, channel, revision);
-      this.#assertRevision(revision);
+      // A closing execution prepares nothing more; it only settles an admission.
+      if (!entry.lifetime.closing) this.#assertCurrent(channel);
+      else if (!entry.admission.pending) throw new RealmError("stale_binding", "original execution is closing");
+      if (!entry.prepared) await this.#prepare(entry, channel);
+      this.#assertCurrent(channel);
       const view = await entry.submitReady(channel);
-      this.#assertRevision(revision);
+      this.#assertCurrent(channel);
       return view;
     });
   }
 
-  async #prepare(entry: ExecutionResources, channel: ControlChannel, revision: number): Promise<void> {
+  async #prepare(entry: ExecutionResources, channel: ControlChannel): Promise<void> {
     const admit = () => entry.admission.resolve(channel);
     const decision = await (entry.lifetime.closing ? admit() : entry.lifetime.run(admit));
     if (decision !== "admitted") {
@@ -183,11 +167,11 @@ export class Runtime {
       throw new RealmError("stale_binding", "host admission does not authorize preparation");
     }
     try {
-      this.#assertRevision(revision);
+      this.#assertCurrent(channel);
       entry.lifetime.assertOpen();
       const instance = entry.ownInstance();
-      const objects = await entry.lifetime.run(() => this.#prepareUnit(entry, instance, revision));
-      this.#assertRevision(revision);
+      const objects = await entry.lifetime.run(() => this.#prepareUnit(entry, instance, channel));
+      this.#assertCurrent(channel);
       entry.finishPreparation(objects);
     } catch (error) {
       await entry.lifetime.close();
@@ -198,10 +182,10 @@ export class Runtime {
   async #prepareUnit(
     entry: ExecutionResources,
     { unit, lifetime: owner }: UnitResource,
-    revision: number,
+    channel: ControlChannel,
   ): Promise<PreparedObject[]> {
     const live = () => {
-      this.#assertRevision(revision);
+      this.#assertCurrent(channel);
       owner.assertOpen();
     };
     live();
@@ -214,7 +198,7 @@ export class Runtime {
       configuration: parseJSON(unit.configurationJson),
       lifetime: owner,
     });
-    this.#assertRevision(revision);
+    this.#assertCurrent(channel);
     const exports = await owner.run(() => definition.setup(context));
     live();
     if (!exports || Object.keys(exports).length !== unit.exports.length)
@@ -258,7 +242,6 @@ export class Runtime {
     const entry = this.#useExecution(request.execution);
     const previous = this.#admissions.get(request.operationId);
     const admission = this.#admission(request, entry);
-    const revision = this.#connectionRevision;
     const channel = this.#channel;
     if (previous && !previous.hasRequest) {
       const grant = await admission.lifetime.run((owner) =>
@@ -267,7 +250,7 @@ export class Runtime {
       this.#verifyGrantScope(grant, entry);
       admission.rememberGrant(grant);
       admission.bindRequest(request);
-      return admission.resolve(channel, () => this.#materializeGrant(grant, entry, admission, channel, revision));
+      return admission.resolve(channel, () => this.#materializeGrant(grant, entry, admission, channel));
     }
     admission.bindRequest(request);
     return admission.resolve(channel, async () => {
@@ -277,16 +260,16 @@ export class Runtime {
         this.#verifyGrantScope(grant, entry);
         admission.rememberGrant(grant);
       }
-      return this.#materializeGrant(grant, entry, admission, channel, revision);
+      return this.#materializeGrant(grant, entry, admission, channel);
     });
   }
 
   /** Request a product-selected grant through this Realm's admission queue. */
   async acquireFrom(select: (signal: AbortSignal) => Promise<UseGrant>, owner?: AbortSignal): Promise<Use> {
     this.#assertConnected();
-    const revision = this.#connectionRevision;
-    const grant = await this.#channel.acquire((_control, signal) => select(signal), owner);
-    this.#assertRevision(revision);
+    const channel = this.#channel;
+    const grant = await channel.acquire((_control, signal) => select(signal), owner);
+    this.#assertCurrent(channel);
     return this.accept(grant);
   }
 
@@ -299,11 +282,8 @@ export class Runtime {
     const entry = this.#useExecution(grant.execution);
     this.#verifyGrantScope(grant, entry);
     const admission = this.#admission(grant, entry);
-    const revision = this.#connectionRevision;
     const channel = this.#channel;
-    const use = await admission.resolve(channel, () =>
-      this.#materializeGrant(grant, entry, admission, channel, revision),
-    );
+    const use = await admission.resolve(channel, () => this.#materializeGrant(grant, entry, admission, channel));
     admission.verifyGrant(grant);
     return use;
   }
@@ -365,7 +345,6 @@ export class Runtime {
     entry: ExecutionResources,
     admission: UseAdmission,
     channel: ControlChannel,
-    revision: number,
   ): Promise<Use> {
     // A durable acceptance receipt survives release. Only current authority may
     // admit a new local materialization after its terminal record was discarded.
@@ -380,7 +359,7 @@ export class Runtime {
     const existing = this.#uses.get(grant.id);
     if (existing && existing !== admission)
       throw new RealmError("invalid_plan", "a different admission already owns this use");
-    const closing = revision !== this.#connectionRevision || owner.closing;
+    const closing = channel.retired || owner.closing;
     const objects = new Map<string, ObjectResource>();
     const use = admission.materialize(grant, objects, () => this.#assertConnected());
     this.#uses.set(grant.id, admission);
@@ -432,9 +411,9 @@ export class Runtime {
   ): Promise<EventRoute<T>> {
     this.#assertConnected();
     const grant = captureProtocol("RouteGrant", received);
-    const revision = this.#connectionRevision;
-    const contract = await this.#channel.observe((control, signal) => control.validateRoute(grant, signal));
-    this.#assertRevision(revision);
+    const channel = this.#channel;
+    const contract = await channel.observe((control, signal) => control.validateRoute(grant, signal));
+    this.#assertCurrent(channel);
     if (event.ref.mode !== "native" || !sameContract(event.ref, contract))
       throw new RealmError("contract_mismatch", "local event route requires its approved native event contract");
     const use = await this.accept(grant.use);
@@ -455,72 +434,51 @@ export class Runtime {
   }
 
   disconnect(): void {
-    this.#retireChannel();
+    this.#replaceChannel(new ControlChannel(this.control));
   }
 
-  #retireChannel(next?: Revalidation): number {
-    // Both aborts can synchronously start another reconnect. Publish the new
-    // owner first and retire only the observations it displaced.
-    const previous = this.#revalidation;
-    const revision = ++this.#connectionRevision;
-    this.#revalidation = next;
+  /** Aborted observations can reenter, so the next channel takes charge before they end. */
+  #replaceChannel(channel: ControlChannel): void {
+    const retired = this.#channel;
+    this.#channel = channel;
     if (this.#connection === "connected") this.#connection = "paused";
-    this.#observedProjection = undefined;
-    this.#channel.retire();
-    previous?.stopping.abort(SUPERSEDED_REVALIDATION);
-    return revision;
+    retired.retire();
   }
 
+  /**
+   * The control takes charge once it has read this Realm. Until then, and after
+   * a failure, the current one keeps serving. A later call supersedes this one.
+   */
   async reconnect(control: HostControl): Promise<void> {
-    await this.#revalidate(control).work;
-    await this.flushProofs();
-  }
-
-  #revalidate(control: HostControl) {
-    const completion = Promise.withResolvers<void>();
-    const work: Promise<void> = completion.promise.finally(() => {
-      if (this.#revalidation?.work === work) this.#revalidation = undefined;
-    });
-    const stopping = new AbortController();
-    const revision = this.#retireChannel({ work, stopping });
-    this.#revalidateControl(control, stopping.signal).then(completion.resolve, completion.reject);
-    return { revision, work };
-  }
-
-  async #revalidateControl(control: HostControl, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted();
-    const result = await observePromise(
-      control.reconnect(
-        {
-          authority: this.#authority,
-          realm: this.#realm,
-          executions: [...this.#executions.values()]
-            .filter((entry) => entry.lifetime.exit?.outcome.status !== "released")
-            .map((entry) => entry.plan.execution),
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.realm !== this.#realm)
-      throw new RealmError("permission_denied", "reconnection belongs to another realm");
-    const resume = sameAuthority(result.authority, this.#authority) && result.mode === "revalidated";
-    this.#channel = new ControlChannel(result.authority, control);
-    if (this.#connection === "closed") return;
-    if (!resume) this.#connection = "cleanupOnly";
-    for (const entry of this.#executions.values()) {
-      if (
-        !resume ||
-        !result.executions.some(
-          (approved) => sameExecution(approved.execution, entry.plan.execution) && sameScope(approved, entry.plan),
-        )
-      )
-        entry.lifetime.beginClose();
+    const channel = new ControlChannel(control);
+    const superseded = this.#replacement;
+    this.#replacement = channel;
+    superseded?.retire();
+    try {
+      await this.#synchronize(channel);
+    } catch (cause) {
+      if (!channel.retired) throw cause;
+      throw new RealmError("unavailable", "control replacement was superseded", { cause });
+    } finally {
+      if (this.#replacement === channel) this.#replacement = undefined;
     }
-    // A revoked unit may have closed the Runtime from its abort handler.
-    signal.throwIfAborted();
-    if (resume) this.#connection = "connected";
+  }
+
+  /** Puts this channel in charge of a Runtime that reflects the projection it read. */
+  async #synchronize(channel: ControlChannel, after?: string, owner?: AbortSignal): Promise<Poll> {
+    const request: PollRequest = after === undefined ? {} : { after };
+    const pending = await channel.observe((control, signal) => control.poll(request, signal), owner);
+    channel.assertLive();
+    if (pending.realm !== this.#realm)
+      throw new RealmError("permission_denied", "control channel belongs to another realm");
+    if (this.#channel !== channel) this.#replaceChannel(channel);
+    if (pending.sealed && this.#connection !== "closed") this.#connection = "cleanupOnly";
+    for (const fence of pending.fences) this.fence(fence.scopeId, fence.scopeGeneration);
+    if (pending.sealed) for (const entry of this.#executions.values()) entry.lifetime.beginClose();
+    // Closing work can reenter and retire this channel again.
+    channel.assertLive();
+    if (this.#connection === "paused") this.#connection = "connected";
+    return pending;
   }
 
   /**
@@ -529,54 +487,27 @@ export class Runtime {
    */
   async poll(schedule: (plans: readonly LocalPlan[]) => void, wait = false, owner?: AbortSignal): Promise<void> {
     if (this.#connection === "closed") return;
-    let revision = this.#connectionRevision;
+    const channel = this.#channel;
+    const executionProjectionRevision = this.#executionProjectionRevision;
     let plans: LocalPlan[];
     try {
-      if (this.#connection === "paused") {
-        let work = this.#revalidation?.work;
-        if (!work) ({ revision, work } = this.#revalidate(this.control));
-        await work;
-      }
-      if (revision !== this.#connectionRevision) return;
-      const executionProjectionRevision = this.#executionProjectionRevision;
-      const request = this.#pollRequest(wait);
-      const pending = await this.#channel.observe((control, signal) => control.poll(request, signal), owner);
-      // A replacement channel owns current admission. A late observation from
-      // the retired channel cannot fence it or turn it back into a paused one.
-      if (revision !== this.#connectionRevision) return;
-      this.#checkPollOwner(pending);
-      for (const fence of pending.fences) {
-        if (revision !== this.#connectionRevision) return;
-        this.fence(fence.scopeId, fence.scopeGeneration);
-      }
-      if (revision !== this.#connectionRevision) return;
-      plans = this.#adoptProjection(pending, executionProjectionRevision);
+      const pending = await this.#synchronize(channel, wait ? channel.projection : undefined, owner);
+      channel.assertLive();
+      plans = this.#adoptProjection(channel, pending, executionProjectionRevision);
     } catch (error) {
-      if (owner?.aborted) return;
-      if (revision !== this.#connectionRevision) return;
+      // Its replacement owns admission now, so this channel can neither schedule nor pause it.
+      if (owner?.aborted || channel.retired) return;
       this.disconnect();
       throw error;
     }
     schedule(plans);
   }
 
-  #checkPollOwner(pending: Poll): void {
-    if (pending.realm !== this.#realm)
-      throw new RealmError("permission_denied", "pending plans belong to another realm");
-    if (!sameAuthority(pending.authority, this.#authority))
-      throw new RealmError("unavailable", "pending plans require authority revalidation");
-  }
-
-  #pollRequest(wait: boolean): PollRequest {
-    const after = wait ? this.#observedProjection : undefined;
-    return after === undefined ? {} : { after };
-  }
-
   // Stale observations cannot create executions, but already reserved admissions remain owned.
   // A stale projection was not scheduled from, so the next poll must read it again.
-  #adoptProjection(pending: Poll, projectionRevision: number): LocalPlan[] {
+  #adoptProjection(channel: ControlChannel, pending: Poll, projectionRevision: number): LocalPlan[] {
     const current = projectionRevision === this.#executionProjectionRevision;
-    this.#observedProjection = current ? pending.revision : undefined;
+    channel.projection = current ? pending.revision : undefined;
     const plans =
       this.#connection === "connected" && current
         ? pending.plans.filter(
@@ -617,8 +548,8 @@ export class Runtime {
 
   async #close(): Promise<readonly CloseOutcome[]> {
     this.#connection = "closed";
-    this.#retireChannel();
-    this.#channel = new ControlChannel(this.#authority, this.control);
+    this.#replacement?.retire();
+    this.disconnect();
     const entries = [...this.#executions.values()];
     const unresolved = new Set(entries.filter((entry) => entry.admission.pending));
     const exits = entries.map((entry) => entry.lifetime.beginClose());

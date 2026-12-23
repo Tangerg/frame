@@ -9,6 +9,7 @@ import { Runtime } from "./runtime.js";
 const authority = { id: "host", epoch: "1" };
 const realm = "window";
 const digest = "a".repeat(64);
+const idle: Poll = { realm, revision: "0", sealed: false, plans: [], fences: [] };
 
 function plan(id: string): LocalPlan {
   return {
@@ -35,12 +36,7 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
     throw new Error("unexpected control operation");
   };
   const control: HostControl = {
-    admitPlan: vi.fn<HostControl["admitPlan"]>(async (plan) => ({
-      authority,
-      realm,
-      execution: plan.execution,
-      decision: "admitted",
-    })),
+    admitPlan: vi.fn<HostControl["admitPlan"]>(async () => "admitted"),
     ready: vi.fn<HostControl["ready"]>(async (report) => {
       pending.plans = pending.plans.filter((plan) => plan.execution.id !== report.execution.id);
       return { decision: "accepted" };
@@ -51,19 +47,12 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
         await new Promise<never>((_resolve, reject) =>
           signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
         );
-      return { authority, realm, revision: "0", ...pending };
+      return { ...idle, ...pending };
     }),
     prove: vi.fn<HostControl["prove"]>(async (proof) => {
       if (proof.scopeKind === "execution")
         pending.plans = pending.plans.filter((plan) => plan.execution.id !== proof.execution.id);
-      return { closeId: proof.closeId, recorded: true, authority };
     }),
-    reconnect: vi.fn<HostControl["reconnect"]>(async (request) => ({
-      authority,
-      realm,
-      mode: "revalidated",
-      executions: request.executions.map((execution) => ({ execution, scopeId: execution.id, scopeGeneration: "1" })),
-    })),
     acquire: unexpected,
     validateUse: unexpected,
     validateRoute: unexpected,
@@ -260,17 +249,16 @@ describe("control pump ownership", () => {
     const f = fixture([defineUnit({ id: "original", imports: {}, exports: {}, setup: () => ({}) })]);
     const execution = await f.runtime.prepare(plan("original"));
     const polling = Promise.withResolvers<void>();
-    const idle = Promise.withResolvers<Poll>();
+    const held = Promise.withResolvers<Poll>();
     vi.mocked(f.control.poll).mockImplementationOnce(async () => {
       polling.resolve();
-      return idle.promise;
+      return held.promise;
     });
     const recorded = Promise.withResolvers<CloseProof>();
     const prove = vi.mocked(f.control.prove).getMockImplementation()!;
     vi.mocked(f.control.prove).mockImplementationOnce(async (proof) => {
-      const acknowledgement = await prove(proof);
+      await prove(proof);
       recorded.resolve(proof);
-      return acknowledgement;
     });
     const running = f.pump.run();
     try {
@@ -279,7 +267,7 @@ describe("control pump ownership", () => {
       expect((await recorded.promise).execution).toEqual(execution.identity);
       expect(f.control.poll).toHaveBeenCalledOnce();
     } finally {
-      idle.resolve({ authority, realm, revision: "0", plans: [], fences: [] });
+      held.resolve(idle);
       await f.pump.close();
       await running;
     }
@@ -409,10 +397,7 @@ describe("control pump ownership", () => {
     ]);
     const released = await f.runtime.prepare(plan("released"));
     await released.close();
-    vi.mocked(f.control.prove).mockImplementationOnce(async (proof: CloseProof) => {
-      await acknowledgement.promise;
-      return { closeId: proof.closeId, recorded: true, authority };
-    });
+    vi.mocked(f.control.prove).mockImplementationOnce(() => acknowledgement.promise);
     await f.pump.synchronize();
     await entered.promise;
     f.pending.fences = [{ scopeId: "slow", scopeGeneration: "1" }];
@@ -478,23 +463,16 @@ describe("control pump ownership", () => {
     const polling = f.pump.synchronize();
     const current: HostControl = {
       ...f.control,
-      poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, revision: "0", ...f.pending })),
+      poll: vi.fn<HostControl["poll"]>(async () => ({ ...idle, ...f.pending })),
     };
     await f.runtime.reconnect(current);
     if (outcome === "reply")
-      oldPoll.resolve({
-        authority: { id: "retired", epoch: "0" },
-        realm,
-        revision: "0",
-        plans: [],
-        fences: [{ scopeId: "current", scopeGeneration: "1" }],
-      });
+      oldPoll.resolve({ ...idle, sealed: true, fences: [{ scopeId: "current", scopeGeneration: "1" }] });
     else oldPoll.reject(new Error("retired transport failed"));
     await polling;
     expect(f.runtime.connection).toBe("connected");
     await f.pump.synchronize();
     await vi.waitFor(() => expect(current.ready).toHaveBeenCalledOnce());
-    expect(current.poll).toHaveBeenCalledOnce();
     expect(f.control.poll).toHaveBeenCalledOnce();
     expect(f.runtime.connection).toBe("connected");
     expect(f.onError).not.toHaveBeenCalled();

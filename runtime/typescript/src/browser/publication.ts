@@ -197,9 +197,8 @@ export class Publication<M, V> {
     const accepted = this.#receipt.acceptedPublication;
     if (!accepted) return this.#receipt.outcome;
     channel = this.#connectedChannel(active);
-    const current = channel.channel;
-    const result = await current.observe((control, signal) =>
-      control.withdraw({ authority: current.authority, operationId: accepted.operationId }, signal),
+    const result = await channel.channel.observe((control, signal) =>
+      control.withdraw({ authority: active.request.authority, operationId: accepted.operationId }, signal),
     );
     if (result.decision === "accepted") {
       this.#receipt.acknowledgeWithdrawal();

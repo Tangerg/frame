@@ -301,9 +301,6 @@ export class ExecutionResources {
       case "cleanupRequired":
         this.#observeExit();
         if (decision === "cleanupRequired") this.lifetime.beginClose();
-        return;
-      default:
-        throw new RealmError("outcome_unknown", "host has not settled the original preparation admission");
     }
   }
 

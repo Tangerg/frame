@@ -6,6 +6,7 @@ import {
   type CloseProof,
   type LocalPlan,
   type PlannedUnit,
+  type Poll,
   type PublicationResult,
   type ReadyReport,
   type UseGrant,
@@ -16,6 +17,7 @@ import type { HostControl } from "./control.js";
 export const digest = "a".repeat(64);
 export const authority = { id: "host", epoch: "host-1" };
 export const realm = "window";
+export const idle: Poll = { realm, revision: "0", sealed: false, plans: [], fences: [] };
 export const ref = (name: string, kind: ContractRef["kind"] = "service"): ContractRef => ({
   name,
   version: "1",
@@ -65,7 +67,7 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
   const control: HostControl = {
     admitPlan: vi.fn<HostControl["admitPlan"]>(async (value) => {
       if (value.approvalToken !== `plan:${value.execution.id}`) throw new Error("invalid plan approval");
-      return { authority, realm, execution: value.execution, decision: "admitted" };
+      return "admitted";
     }),
     ready: vi.fn<HostControl["ready"]>(async (report) => {
       ready.set(report.execution.id, report);
@@ -102,15 +104,8 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
       if (previous && JSON.stringify(previous) !== JSON.stringify(proof)) throw new Error("proof changed");
       proofs.set(proof.closeId, proof);
       if (proof.useId) grants.delete(proof.useId);
-      return { closeId: proof.closeId, recorded: true, authority };
     }),
-    poll: vi.fn<HostControl["poll"]>(async () => ({ authority, realm, revision: "0", plans: [], fences: [] })),
-    reconnect: vi.fn<HostControl["reconnect"]>(async (request) => ({
-      authority,
-      realm,
-      mode: "revalidated",
-      executions: request.executions.map((execution) => ({ execution, scopeId: execution.id, scopeGeneration: "1" })),
-    })),
+    poll: vi.fn<HostControl["poll"]>(async () => idle),
   };
   const runtime = new Runtime({
     authority,

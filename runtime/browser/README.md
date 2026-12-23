@@ -18,10 +18,11 @@ import. The Bridge admits Setup only from its own Host and validates each browse
 
 Create an operation ID and random resume token before `OpenRealm`; SQLite keeps
 the Realm mapping and a credential verifier, so replay resolves a lost
-acknowledgement. A sealed or reconstructed Realm admits cleanup only. Trusted
-in-process composition can read `Credentials`; the HTTP `Handler` exposes only
-the control API. Host reconstruction rotates the authority epoch and signing key;
-`ResumeRealm` delivers old proofs on the cleanup channel.
+acknowledgement. A sealed Realm admits cleanup only, and Host reconstruction
+seals every Realm of the earlier Host. Trusted in-process composition can read
+`Credentials`; the HTTP `Handler` exposes only the control API. Host
+reconstruction rotates the authority epoch and signing key; `ResumeRealm`
+delivers old proofs on the cleanup channel.
 
 ## Wire contracts
 
@@ -53,8 +54,10 @@ instance and generation, `unit.source` the installed Unit and
 remote source and token, or explicit absence.
 
 - **Approval and `Poll`.** The Bridge retains the execution before persistence;
-  Poll exposes pending plans and fences once approval commits. A definite refusal
-  frees the reservation; an uncertain one settles through `SettleAttempt`.
+  Poll exposes pending plans and fences once approval commits, and `sealed` once
+  the Realm admits only cleanup. A reconnecting Runtime needs nothing else. A
+  definite refusal frees the reservation; an uncertain one settles through
+  `SettleAttempt`.
 - **`AdmitPlan`.** Only `admitted` permits loading; `cleanupRequired` permits the
   proof; `notAdmitted` and `settled` release the reservation. A lost reply
   resolves against the same plan.

@@ -5,7 +5,6 @@ import { parseJSON } from "@frame/sdk/json";
 import { DocumentServer } from "./src/document-server.ts";
 import { PreviewSession } from "./src/preview-session.ts";
 
-const authority = { id: "host", epoch: "1" };
 const realm = "realm";
 const contract = { name: "preview", version: "1", digest: "a".repeat(64), kind: "point", mode: "native" };
 
@@ -17,7 +16,6 @@ async function sessionFixture(t) {
   let interruptReplacement = false;
   const controlRequests = [];
   const credentials = () => ({
-    authority,
     realm,
     token: "credential:" + resumed,
     resumeToken: "original-resume",
@@ -86,7 +84,7 @@ test("releases each authenticated channel across more than 1024 cleanup replacem
   const f = await sessionFixture(t);
   f.loseSealReply = true;
   for (let index = 0; index < 1030; index++) {
-    await assert.rejects(f.session.close(), /release did not complete/);
+    await assert.rejects(f.session.close(), { code: "outcome_unknown" });
     const live = f.controlRequests.filter((request) => !request.signal.aborted);
     assert.ok(live.every((request) => request === f.controlRequests.at(-1)));
   }
@@ -102,7 +100,7 @@ test("releases each authenticated channel across more than 1024 cleanup replacem
 test("releases an unsuccessful replacement without losing the original cleanup owner", async (t) => {
   const f = await sessionFixture(t);
   f.loseSealReply = true;
-  await assert.rejects(f.session.close(), /release did not complete/);
+  await assert.rejects(f.session.close(), { code: "outcome_unknown" });
   f.loseSealReply = false;
   f.interruptNextReplacement();
   await assert.rejects(f.session.close());

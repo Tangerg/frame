@@ -1,98 +1,84 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { connectRealm, type RealmTransport } from "./session.js";
-import { authority, idle, realm } from "./runtime.test.fixture.js";
+import type { ControlInputs, Poll } from "../protocol.generated.js";
+import { aborted, idle } from "./runtime.test.fixture.js";
+import { connectRealm, type RealmOptions, type RealmTransport } from "./session.js";
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-const transport: RealmTransport = {
-  endpoint: "http://localhost/frame/control",
-  credential: "original",
-  maximumMessageBytes: 4096,
-  fetch: async (_url, init) => {
-    const { input } = JSON.parse(init!.body as string) as { input: { after?: string } };
-    if (input.after !== undefined) {
-      const signal = init!.signal!;
-      await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-    }
-    return Response.json(idle);
-  },
-};
+type Answer = (method: keyof ControlInputs, input: { after?: string }, signal: AbortSignal) => unknown;
 
-function connect(original: RealmTransport, onError: (error: unknown) => void = () => {}) {
+/** The control endpoint of a Host that holds a waiting read, unless the test answers instead. */
+function transport(answer: Answer = () => undefined): RealmTransport {
+  return {
+    endpoint: "http://localhost/frame/control",
+    credential: "original",
+    maximumMessageBytes: 4096,
+    async fetch(_url, init) {
+      const { method, input } = JSON.parse(init!.body as string);
+      const answered = await answer(method, input, init!.signal!);
+      if (answered !== undefined) return Response.json(answered);
+      if (input.after !== undefined) await aborted(init!.signal!);
+      return Response.json(method === "poll" ? idle : null);
+    },
+  };
+}
+
+function connect(original: RealmTransport, options: Partial<RealmOptions> = {}) {
   return connectRealm({
-    authority,
-    realm,
     transport: original,
     modules: { maximumBytes: 64 },
     proofCapacity: 1,
     preparationCapacity: 1,
     remote() {
-      throw Error("unexpected import");
+      throw new Error("unexpected remote import");
     },
-    onError,
+    onError() {},
+    ...options,
   });
 }
 
 test("closing cancels a pending reconnect and joins its original fetch", async () => {
   const dispatched = Promise.withResolvers<AbortSignal>();
-  const exited = Promise.withResolvers<void>();
-  const session = connect(transport);
-  const replacement = session.reconnect({
-    ...transport,
-    credential: "replacement",
-    async fetch(_url, init) {
-      dispatched.resolve(init!.signal!);
-      await exited.promise;
-      return Response.json(idle);
-    },
-  });
+  const exited = Promise.withResolvers<Poll>();
+  const session = connect(transport());
+  const replacement = session.reconnect(
+    transport((_method, _input, signal) => {
+      dispatched.resolve(signal);
+      return exited.promise;
+    }),
+  );
+  const rejected = expect(replacement).rejects.toMatchObject({ code: "unavailable" });
   const signal = await dispatched.promise;
-  const interrupted = signal.aborted
-    ? Promise.resolve()
-    : new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
-  const rejected = expect(replacement).rejects.toThrow();
-  let closed = false;
-  const closing = session.close().then(() => {
-    closed = true;
-  });
-  try {
-    await interrupted;
-    expect(closed).toBe(false);
-  } finally {
-    exited.resolve();
-    await Promise.all([closing, rejected]);
-  }
+  const interrupted = aborted(signal).catch(() => {});
+  const closed = vi.fn();
+  const closing = session.close().then(closed);
+  await interrupted;
+  expect(closed).not.toHaveBeenCalled();
+  exited.resolve(idle);
+  await Promise.all([closing, rejected]);
   expect(session.connection).toBe("closed");
 });
 
-test("resumes polling over a replacement without waiting out the failed transport's retry delay", async () => {
+test("resumes reading over a replacement without waiting out the failed transport's retry delay", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout"] });
   const failed = Promise.withResolvers<unknown>();
   const held = Promise.withResolvers<void>();
   const session = connect(
-    {
-      ...transport,
-      async fetch() {
-        throw new Error("original transport failed");
-      },
-    },
-    failed.resolve,
+    transport(() => {
+      throw new Error("original transport failed");
+    }),
+    { onError: failed.resolve },
   );
-  try {
-    await failed.promise;
-    expect(session.connection).toBe("paused");
-    await session.reconnect({
-      ...transport,
-      fetch(url, init) {
-        if ("after" in JSON.parse(init!.body as string).input) held.resolve();
-        return transport.fetch!(url, init);
-      },
-    });
-    expect(session.connection).toBe("connected");
-    await held.promise;
-  } finally {
-    await session.close();
-  }
+  await failed.promise;
+  expect(session.connection).toBe("paused");
+  await session.reconnect(
+    transport((_method, { after }) => {
+      if (after !== undefined) held.resolve();
+    }),
+  );
+  expect(session.connection).toBe("connected");
+  await held.promise;
+  await session.close();
 });

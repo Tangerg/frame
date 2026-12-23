@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"sync"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
@@ -18,9 +17,9 @@ type ModuleSource interface {
 
 // RemoteSource binds a declared Portable transport to an exact approved import.
 // The adapter registers all sessions and call resources with the original Setup
-// before returning. A descriptor alone never creates a callable transport.
+// before returning. Its token alone never creates a callable transport.
 type RemoteSource interface {
-	Import(context.Context, framehost.Setup, frame.BoundValue) (RemoteImport, error)
+	Import(context.Context, framehost.Setup, frame.BoundValue) (token string, err error)
 }
 
 type BridgeConfig struct {
@@ -41,7 +40,6 @@ type BridgeConfig struct {
 // trusted application's bootstrap channel, never to plugin modules or URLs.
 type Credentials struct {
 	MaxMessageBytes int64             `json:"maxMessageBytes"`
-	Authority       Authority         `json:"authority"`
 	Realm           framehost.RealmID `json:"realm"`
 	Token           string            `json:"token"`
 	ResumeToken     string            `json:"resumeToken"`
@@ -50,28 +48,23 @@ type Credentials struct {
 // Bridge is the browser-js driver and the Host side of every Realm's control
 // channel. Its tables project Host and SQLite owners for one authority epoch.
 type Bridge struct {
-	config    BridgeConfig
-	points    map[frame.ContractRef]struct{}
-	store     sqlite.Store
-	authority Authority
-	signer    realmSigner
+	config BridgeConfig
+	points map[frame.ContractRef]struct{}
+	store  sqlite.Store
+	signer realmSigner
 
 	// mu guards every table below and the mutable state of their entries.
-	mu             sync.Mutex
-	openings       map[string]*realmOpening
-	sessions       boundedTable[framehost.RealmID, *realmSession]
-	executionSlots int
-	operations     map[string]*operationSlot
-	uses           map[string]*browserUse
+	mu         sync.Mutex
+	openings   map[string]*realmOpening
+	sessions   boundedTable[framehost.RealmID, *realmSession]
+	executions int
 }
 
-// An observed exit closes admission before the original Use joins settlement.
-type browserUse struct {
-	grant        UseGrant
-	use          framehost.Use
-	resource     frame.ResourceHandle
-	exitObserved bool
-}
+const (
+	defaultMaxRealms       = 64
+	defaultMaxPending      = 4096
+	defaultMaxMessageBytes = 4 << 20
+)
 
 func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 	if !config.Host.Valid() || lo.IsNil(config.Source) || config.Remote != nil && lo.IsNil(config.Remote) {
@@ -100,15 +93,12 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		}
 	}
 	bridge := &Bridge{
-		config:     config,
-		points:     lo.Keyify(config.Points),
-		store:      store,
-		authority:  Authority{ID: store.ID(), Epoch: strconv.FormatUint(store.Epoch(), 10)},
-		signer:     newRealmSigner(),
-		openings:   make(map[string]*realmOpening),
-		sessions:   newBoundedTable[framehost.RealmID, *realmSession]("realms", config.MaxRealms),
-		operations: make(map[string]*operationSlot),
-		uses:       make(map[string]*browserUse),
+		config:   config,
+		points:   lo.Keyify(config.Points),
+		store:    store,
+		signer:   newRealmSigner(),
+		openings: make(map[string]*realmOpening),
+		sessions: newBoundedTable[framehost.RealmID, *realmSession]("realms", config.MaxRealms),
 	}
 	if err := bridge.recoverDocuments(ctx); err != nil {
 		return nil, err
@@ -123,6 +113,3 @@ var (
 
 func (*Bridge) Profile() frame.Profile { return frame.BrowserJS }
 func (*Bridge) RealmBound() bool       { return true }
-func (b *Bridge) Authority() Authority { return b.authority }
-
-const useResourcePrefix = "browser use "

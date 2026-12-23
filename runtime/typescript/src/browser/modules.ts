@@ -2,7 +2,6 @@ import { RealmError } from "./error.js";
 import { type Awaitable, type Cleanup, type Lifetime, type Release, type Unit } from "@frame/sdk";
 import type { LocalPlan, PlannedUnit } from "../protocol.generated.js";
 import { observePromise } from "../promise-observation.js";
-import { sameAuthority } from "./identity.js";
 
 export interface ModuleLease {
   readonly bytes: Uint8Array<ArrayBuffer>;
@@ -51,7 +50,6 @@ export class RealmModules {
   readonly #evaluated = new Map<string, Evaluation>();
   readonly #artifacts = new Map<string, Evaluation>();
   readonly #releases = new Map<string, string>();
-  #authority?: LocalPlan["authority"];
 
   constructor(open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>) {
     this.#open = open;
@@ -62,20 +60,10 @@ export class RealmModules {
     const { unit } = plan;
     const { installationId: installation, release } = unit.source;
     const { path, digest } = unit.module;
-    const authority = Object.freeze({ ...plan.authority });
-    const assertEvaluationDomain = () => {
-      if (
-        (this.#authority && !sameAuthority(this.#authority, authority)) ||
-        (this.#releases.has(installation) && this.#releases.get(installation) !== release)
-      )
-        throw new RealmError(
-          "reload_required",
-          "evaluated installation requires a new realm after release or authority replacement",
-        );
-    };
     const key = JSON.stringify([installation, path]);
     const currentEvaluation = () => {
-      assertEvaluationDomain();
+      if ((this.#releases.get(installation) ?? release) !== release)
+        throw new RealmError("reload_required", "an evaluated installation requires a new realm for another release");
       const current = this.#artifacts.get(key);
       if (current && (current.retired || current.digest !== digest))
         throw new RealmError("reload_required", "evaluated module cannot be replaced or revived in this realm");
@@ -144,7 +132,6 @@ export class RealmModules {
       evaluation = { digest: digest, promise, leases: 0, retired: false };
       this.#evaluated.set(digest, evaluation);
     }
-    this.#authority ??= authority;
     this.#releases.set(installation, release);
     this.#artifacts.set(key, evaluation);
     evaluation.leases++;

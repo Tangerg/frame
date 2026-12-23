@@ -340,21 +340,14 @@ func (a App) Theme(ctx context.Context) (string, error) {
 	return text, errors.Join(err, closeErr)
 }
 
-func (a App) ActivatePreview(ctx context.Context, credentials browser.Credentials) error {
+// ActivatePreview prepares the preview in the Realm that the token
+// authenticates and names the execution that owns every Use of it.
+func (a App) ActivatePreview(ctx context.Context, token string) (browser.ExitScope, error) {
 	preview, err := a.previewInstallation()
 	if err != nil {
-		return err
+		return browser.ExitScope{}, err
 	}
-	poll, err := a.bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
-	if err != nil {
-		return err
-	}
-	if poll.Realm != credentials.Realm {
-		return framehost.ErrFenced
-	}
-	root := preview.Unit(previewUnitID).Export(previewExportName, a.contracts.Previews.Ref())
-	_, err = a.host.ActivateIn(ctx, credentials.Realm, root)
-	return err
+	return a.bridge.ActivateUnit(ctx, token, preview.Unit(previewUnitID))
 }
 
 func (a App) Close(ctx context.Context) error {

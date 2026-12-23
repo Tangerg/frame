@@ -26,7 +26,7 @@ func (e *typeScriptEmitter) writeProtocolDecoders() error {
 				return err
 			}
 		}
-		fmt.Fprintf(e, "  %s: (value: unknown) => %s,\n", tsliteral.ComputedKey(string(method.name)), check)
+		fmt.Fprintf(e, "  %s: (value: unknown) => %s,\n", tsliteral.ComputedKey(method.name), check)
 	}
 	e.WriteString(`} as const;
 

@@ -23,9 +23,9 @@ func protocolIdentity(methods []controlMethod) (string, error) {
 		Refuses bool `json:"refuses"`
 	}
 	operations := lo.SliceToMap(methods, func(method controlMethod) (string, operation) {
-		return string(method.name), operation{method.input.schema, method.output.schema, method.effect == mutates}
+		return method.name, operation{method.input.schema, method.output.schema, method.effect == mutates}
 	})
-	problems := lo.SliceToMap(controlProblems, func(p httpProblemKind) (string, problem) { return p.code, problem{p.status, p.refuses} })
+	problems := lo.SliceToMap(controlProblems, func(p controlProblem) (string, problem) { return p.code, problem{p.status, p.refuses} })
 	contract, err := value.EncodeJSON(struct {
 		Methods       map[string]operation `json:"methods"`
 		Problems      map[string]problem   `json:"problems"`

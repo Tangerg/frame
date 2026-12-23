@@ -26,9 +26,8 @@ var (
 )
 
 const (
-	defaultMaxRequestBytes      = 1 << 20
-	defaultMaxSubmissions       = 4096
-	defaultMaxRealmHistoryBytes = 256 << 20
+	defaultMaxRequestBytes = 1 << 20
+	defaultMaxSubmissions  = 4096
 	// Write-ahead logging lets readers proceed beside the single writer.
 	walJournalMode  = "wal"
 	synchronousFull = 2
@@ -67,7 +66,6 @@ type Config struct {
 	Owners                 []OwnerSchema
 	MaxRequestBytes        int
 	MaxSubmissionsPerOwner int
-	MaxRealmHistoryBytes   int64
 }
 
 // Store is a value handle. Passing it to a Host or driver captures the original
@@ -80,13 +78,12 @@ func (s Store) Valid() bool { return s.storeAuthority != nil }
 // Issued capabilities retain this authority, never a caller-owned Store handle.
 type storeAuthority struct {
 	*databaseOwner
-	admission            framehost.Admission
-	id                   string
-	epoch                uint64
-	owners               map[string]Owner
-	maxRequestBytes      int
-	maxSubmissions       int
-	maxRealmHistoryBytes int64
+	admission       framehost.Admission
+	id              string
+	epoch           uint64
+	owners          map[string]Owner
+	maxRequestBytes int
+	maxSubmissions  int
 }
 
 // Owner is a value capability for an admitted schema. Copies keep that original
@@ -123,8 +120,7 @@ var schema = `
 CREATE TABLE frame_meta (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
   store_id TEXT NOT NULL,
-  epoch INTEGER NOT NULL CHECK(epoch>0),
-  realm_history_bytes INTEGER NOT NULL DEFAULT 0 CHECK(typeof(realm_history_bytes)='integer' AND realm_history_bytes>=0)
+  epoch INTEGER NOT NULL CHECK(epoch>0)
 );
 CREATE TABLE frame_owners (
   id TEXT PRIMARY KEY,
@@ -186,7 +182,7 @@ CREATE TABLE frame_use_approvals (
   proof BLOB
 );
 CREATE INDEX frame_uses_by_execution ON frame_use_approvals(execution_id,id);
-CREATE INDEX frame_open_uses_by_execution ON frame_use_approvals(execution_id,id) WHERE proof IS NULL;
+CREATE INDEX frame_open_uses_by_execution ON frame_use_approvals(execution_id) WHERE proof IS NULL;
 CREATE TABLE frame_use_instances (
   instance_id TEXT NOT NULL,
   use_id TEXT NOT NULL REFERENCES frame_use_approvals(id) ON DELETE CASCADE,
@@ -204,12 +200,9 @@ CREATE TABLE frame_realms (
   id TEXT NOT NULL PRIMARY KEY,
   operation_id TEXT NOT NULL UNIQUE,
   resume_verifier TEXT NOT NULL,
-  destroyed INTEGER NOT NULL DEFAULT 0 CHECK(destroyed IN (0,1)),
-  history_bytes INTEGER GENERATED ALWAYS AS (
-    length(CAST(id AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))
-  ) VIRTUAL
+  destroyed INTEGER NOT NULL DEFAULT 0 CHECK(destroyed IN (0,1))
 );
-` + realmReceiptSchema + realmHistoryTriggers("frame_realms") + realmHistoryTriggers("frame_realm_receipts")
+`
 
 // sqlStrings renders closed state values as an SQL list; the values are
 // package constants, never caller input.

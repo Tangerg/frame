@@ -125,17 +125,15 @@ func (s *storeAuthority) recordRelease(ctx context.Context, proof framehost.Exit
 	if err != nil {
 		return err
 	}
-	release := attemptRelease{proof: proof, encoded: encoded, target: target, original: original}
-	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
-		_, err := s.protectionTransaction(ctx, func(tx Executor) error { return release.apply(ctx, tx) })
-		return err
-	})
+	return s.releaseProtection(ctx, attemptRelease{proof: proof, encoded: encoded, target: target, original: original}.apply)
 }
 
-// attemptRelease advances one attempt by a proof of its exit. An attempt exits
-// once, so the first proof stands and a later one can only complete its handoff.
-// A nil original addresses the attempt by ID alone; otherwise only those
-// request bytes may.
+// An attempt exits once, so its first proof stands and a later one can only
+// complete its handoff.
+const settleAttempt = `UPDATE frame_attempts SET proof=coalesce(proof,?),acknowledged=max(acknowledged,?) WHERE id=?`
+
+// attemptRelease advances one attempt by a proof of its exit. A nil original
+// addresses the attempt by ID alone; otherwise only those request bytes may.
 type attemptRelease struct {
 	proof    framehost.ExitProof
 	encoded  []byte
@@ -158,7 +156,6 @@ func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
 	if !r.proof.Proves(record.Attempt.ID, record.Attempt.Realm) {
 		return ErrConflict
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET proof=coalesce(proof,?),acknowledged=max(acknowledged,?) WHERE id=?`,
-		r.encoded, r.target == framehost.AttemptReleased, r.proof.AttemptID)
+	_, err = tx.ExecContext(ctx, settleAttempt, r.encoded, r.target == framehost.AttemptReleased, r.proof.AttemptID)
 	return err
 }

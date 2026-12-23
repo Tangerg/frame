@@ -211,7 +211,7 @@ func (h *hostState) Acquire(ctx context.Context, plan BindingPlan, config UseCon
 	if !plan.Valid() {
 		return Use{}, frame.ErrInvalid
 	}
-	realm := plan.plan.header().realm
+	realm := plan.Realm()
 	if err := h.validateRootUse(realm, config); err != nil {
 		return Use{}, err
 	}
@@ -226,7 +226,7 @@ func (h *hostState) AcquireChild(ctx context.Context, parent Use, plan BindingPl
 	if err != nil {
 		return Use{}, err
 	}
-	if request.realm != plan.plan.header().realm {
+	if request.realm != plan.Realm() {
 		return Use{}, frame.ErrContractMismatch
 	}
 	return plan.plan.acquire(ctx, h, request)

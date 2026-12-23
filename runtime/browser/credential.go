@@ -11,11 +11,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-const (
-	credentialSeparator    = "."
-	realmCredentialPurpose = "realm:"
-	useApprovalPurpose     = "use:"
-)
+const credentialSeparator = "."
 
 // A sealed Realm can authenticate proof retries after its live session is reclaimed.
 // The key belongs to this Bridge incarnation; reconstruction requires ResumeRealm.
@@ -25,14 +21,12 @@ func newRealmSigner() (key realmSigner) { rand.Read(key[:]); return key }
 
 func (key *realmSigner) token(realm framehost.RealmID) string {
 	claim := base64.RawURLEncoding.EncodeToString([]byte(realm))
-	return claim + credentialSeparator + key.signature(realmCredentialPurpose+claim)
+	return claim + credentialSeparator + key.signature(claim)
 }
 
-func (key *realmSigner) approval(id string) string { return key.signature(useApprovalPurpose + id) }
-
-func (key *realmSigner) signature(scope string) string {
+func (key *realmSigner) signature(claim string) string {
 	mac := hmac.New(sha256.New, key[:])
-	mac.Write([]byte(scope))
+	mac.Write([]byte(claim))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
@@ -44,7 +38,7 @@ func (key *realmSigner) authenticate(token string) (framehost.RealmID, bool) {
 	}
 	claim, signature, signed := strings.Cut(token, credentialSeparator)
 	if !signed || len(claim) > claimBytes || len(signature) != signatureBytes ||
-		!hmac.Equal([]byte(signature), []byte(key.signature(realmCredentialPurpose+claim))) {
+		!hmac.Equal([]byte(signature), []byte(key.signature(claim))) {
 		return "", false
 	}
 	identity, err := base64.RawURLEncoding.Strict().DecodeString(claim)

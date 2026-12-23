@@ -92,7 +92,7 @@ type hostState struct {
 	nextGeneration         uint64
 	catalog                catalog
 	uses                   activeUses
-	routes                 map[string]*eventRoute
+	routes                 map[*eventRoute]struct{}
 }
 
 func New(ctx context.Context, config Config) (_ Host, err error) {
@@ -139,7 +139,7 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		},
 		catalog: newCatalog(limits.MaxPublications),
 		uses:    newActiveUses(),
-		routes:  make(map[string]*eventRoute),
+		routes:  make(map[*eventRoute]struct{}),
 	}
 	for _, driver := range config.Drivers {
 		if err := h.RegisterDriver(driver); err != nil {

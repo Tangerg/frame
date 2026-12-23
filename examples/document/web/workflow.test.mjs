@@ -104,7 +104,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       throw new Error("activation acknowledgement lost after host commit");
     }
     if (message && reply.ok) {
-      if (message.method === "ready") previewExecutions.add(message.input.execution.id);
+      if (message.method === "ready") previewExecutions.add(message.input.executionId);
       if (message.method === "snapshot" && !snapshotLost) {
         snapshotLost = true;
         throw new Error("snapshot reply lost");
@@ -303,10 +303,7 @@ test("dynamic native publication exits through its original execution and resend
       return { bytes, close() {} };
     };
     let cleanups = 0;
-    let execution;
     const session = connectRealm({
-      authority: credentials.authority,
-      realm: credentials.realm,
       transport,
       modules: openModule,
       preparationCapacity: 1,
@@ -315,7 +312,6 @@ test("dynamic native publication exits through its original execution and resend
       },
       proofCapacity: 128,
       load(plan, owner, modules) {
-        execution = plan.execution;
         owner.cleanup(() => {
           cleanups++;
         });
@@ -325,17 +321,13 @@ test("dynamic native publication exits through its original execution and resend
         throw new Error("this consumer has no remote import contract");
       },
     });
-    await api("/api/preview/activate", credentials);
-    assert.ok(execution);
+    const owner = await api("/api/preview/activate", { token: credentials.token });
     const native = { mount() {} };
-    const publication = await session.publish(
-      execution,
-      point,
-      "dynamic-preview",
-      { format: "html", priority: 99 },
-      native,
-    );
-    assert.equal(publication.outcome.decision, "accepted");
+    const publication = session.publication(owner.executionId, point, "dynamic-preview", {
+      metadata: { format: "html", priority: 99 },
+      value: native,
+    });
+    await publication.publish();
     const snapshot = await session.snapshot([point.ref]);
     const choice = select(
       snapshot,
@@ -347,28 +339,23 @@ test("dynamic native publication exits through its original execution and resend
     assert.equal(choice.publicationIds.length, 1);
     const use = await session.acquire({
       operationId: crypto.randomUUID(),
-      execution: execution,
+      owner,
       reads: snapshot.reads,
       selections: [choice],
     });
     await use.with(publication.object, point, (value) => {
       assert.equal(value, native, "the approved Use must retain the original native object");
     });
-    await assert.rejects(
-      session.close(),
-      (error) => error instanceof AggregateError && error.errors.some((cause) => cause.code === "outcome_unknown"),
-    );
+    await assert.rejects(session.close(), { code: "outcome_unknown" });
     assert.equal(cleanups, 1);
-    const original = { executionId: execution.id };
-    assert.deepEqual(session.pendingProofs, [original]);
+    assert.deepEqual(session.pendingProofs, [owner]);
     await session.close();
     assert.equal(cleanups, 1, "proof retry must not repeat cleanup");
     assert.equal(session.pendingProofs.length, 0);
     assert.deepEqual(
       proofs.filter((proof) => !proof.useId),
-      [original, original],
+      [owner, owner],
     );
-
     completed = true;
   } finally {
     const exit = await host.stop(completed ? "SIGINT" : "SIGKILL");

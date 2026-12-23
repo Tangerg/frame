@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -106,9 +107,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 				corrupt = `UPDATE frame_use_approvals SET request_digest=? WHERE id=?`
 				protectedQuery = `SELECT proof IS NULL FROM frame_use_approvals WHERE id=?`
 				store.epoch++
-				settle = func() error {
-					return store.ReleaseRealmUse(t.Context(), id, proof)
-				}
+				settle = func() error { return store.SettleRealmExit(t.Context(), id, proof) }
 			}
 			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
 			testcheck.NoError(t, err)
@@ -461,9 +460,7 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 			case "realm use settlement":
 				store.epoch++
 				statement = "UPDATE frame_use_approvals"
-				apply = func(ctx context.Context) error {
-					return store.ReleaseRealmUse(ctx, approval.ID, proof)
-				}
+				apply = func(ctx context.Context) error { return store.SettleRealmExit(ctx, approval.ID, proof) }
 			}
 			var injected atomic.Bool
 			var rollbacks atomic.Int32
@@ -573,7 +570,7 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "approval without an execution")
 	unknown := framehost.ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
 	testcheck.ErrorIs(t, store.SettleUse(ctx, orphan, frame.ReleaseProof{CloseID: 1}), nil, "completed Host close with no stored use")
-	testcheck.ErrorIs(t, store.ReleaseRealmUse(ctx, "unknown", unknown), sql.ErrNoRows, "release of an unknown use")
+	testcheck.ErrorIs(t, store.SettleRealmExit(ctx, "", unknown), framehost.ErrStaleBinding, "exit of an unknown execution")
 	testcheck.ErrorIs(t, a.RecoveryError(), nil, "a refused write fenced the store")
 }
 
@@ -612,10 +609,8 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	attempt := protectedAttempt(t, store)
 	approval := protectedUse(t, store, attempt)
 	proof := attempt.LocalExit("original-exit", "execution exited")
-	release := func(p framehost.ExitProof) error {
-		return store.ReleaseRealmUse(ctx, approval.ID, p)
-	}
-	testcheck.ErrorIs(t, release(proof), ErrConflict, "current Host approval was eligible for recovery")
+	settle := func(p framehost.ExitProof) error { return store.SettleRealmExit(ctx, approval.ID, p) }
+	testcheck.ErrorIs(t, settle(proof), nil, "an exit that the current Host settles was refused")
 	otherScope := approval
 	otherScope.ScopeGeneration++
 	testcheck.ErrorIs(t, store.SettleUse(ctx, otherScope, frame.ReleaseProof{CloseID: 1}), ErrConflict, "local close matched another approval with the same ID")
@@ -626,33 +621,82 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	current := approval
 	current.Epoch = store.Epoch()
 	testcheck.ErrorIs(t, store.SettleUse(ctx, current, frame.ReleaseProof{CloseID: 1}), ErrConflict, "changing the request epoch released the original approval")
-	if record, err := store.Use(ctx, approval.ID); err != nil || record.Released() {
-		t.Fatalf("original approval lost protection: %+v, %v", record, err)
-	}
 	for _, defect := range []struct {
 		name   string
 		mutate func(*framehost.ExitProof)
 		want   error
 	}{
-		{"another execution", func(p *framehost.ExitProof) { p.AttemptID = "other" }, ErrConflict},
-		{"another realm", func(p *framehost.ExitProof) { p.Realm = "other" }, ErrConflict},
+		{"another execution", func(p *framehost.ExitProof) { p.AttemptID = "other" }, framehost.ErrStaleBinding},
+		{"another realm", func(p *framehost.ExitProof) { p.Realm = "other" }, framehost.ErrStaleBinding},
 		{"missing kind", func(p *framehost.ExitProof) { p.Kind = "" }, frame.ErrInvalid},
 		{"missing evidence", func(p *framehost.ExitProof) { p.Evidence = nil }, frame.ErrInvalid},
 	} {
 		forged := proof
 		defect.mutate(&forged)
-		if err := release(forged); !errors.Is(err, defect.want) {
-			t.Errorf("%s: %v", defect.name, err)
-		}
+		testcheck.ErrorIs(t, settle(forged), defect.want, defect.name)
+	}
+	if record, err := store.Use(ctx, approval.ID); err != nil || record.Released() {
+		t.Fatalf("original approval lost protection: %+v, %v", record, err)
 	}
 	later := proof
 	later.ExitID = "another-exit"
 	for _, stated := range []framehost.ExitProof{proof, later} {
-		testcheck.NoError(t, release(stated))
+		testcheck.NoError(t, settle(stated))
 		record, err := store.Use(ctx, approval.ID)
 		if err != nil || !reflect.DeepEqual(record.Proof, &UseProof{Realm: &proof}) {
 			t.Fatalf("a later witness replaced the proof that settled this Use: %+v, %v", record.Proof, err)
 		}
 	}
 	testcheck.ErrorIs(t, store.SettleUse(ctx, current, frame.ReleaseProof{CloseID: 1}), ErrConflict, "a Host close settled another epoch's approval")
+}
+
+func TestRecoveredRealmExitSettlesExactlyItsScope(t *testing.T) {
+	for _, test := range []struct {
+		name, useID string
+		uses        []string
+		execution   bool
+	}{
+		{"delegated Use", "child", []string{"child", "grandchild"}, false},
+		{"root Use", "parent", []string{"child", "grandchild", "parent"}, false},
+		{"execution", "", []string{"child", "grandchild", "parent", "unrelated"}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store, _, admission := testStore(t)
+			ctx := t.Context()
+			attempt := protectedAttempt(t, store)
+			for _, use := range []struct{ id, parent string }{{"parent", ""}, {"child", "parent"}, {"grandchild", "child"}, {"unrelated", ""}} {
+				approval := framehost.UseApproval{
+					ID: use.id, ParentID: use.parent, ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm),
+					Scope: attempt.Scope, ScopeGeneration: attempt.ScopeGeneration, Epoch: store.Epoch(), Binding: attempt.Binding(),
+				}
+				testcheck.NoError(t, admission.Admit(ctx, func(ctx context.Context) error {
+					_, err := store.ApproveUse(ctx, approval)
+					return err
+				}))
+			}
+			settled := func() (released []string, execution bool) {
+				t.Helper()
+				uses, err := store.Uses(ctx)
+				testcheck.NoError(t, err)
+				for _, record := range uses {
+					if record.Released() {
+						released = append(released, record.Approval.ID)
+					}
+				}
+				record, err := store.Attempt(ctx, attempt.ID)
+				testcheck.NoError(t, err)
+				return released, record.State() == framehost.AttemptReleased
+			}
+			proof := attempt.LocalExit("exited", "original scope ended")
+			testcheck.NoError(t, store.SettleRealmExit(ctx, test.useID, proof))
+			if released, execution := settled(); len(released) != 0 || execution {
+				t.Fatalf("the Store settled what its own Host still runs: %v, %t", released, execution)
+			}
+			store.epoch++
+			testcheck.NoError(t, store.SettleRealmExit(ctx, test.useID, proof))
+			if released, execution := settled(); !slices.Equal(released, test.uses) || execution != test.execution {
+				t.Fatalf("settled %v and execution=%t, want %v and %t", released, execution, test.uses, test.execution)
+			}
+		})
+	}
 }

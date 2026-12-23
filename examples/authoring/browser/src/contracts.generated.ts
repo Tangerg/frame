@@ -38,11 +38,6 @@ const matchesWireActivityView: (value: unknown) => value is ActivityView = wireO
   ["cancelled", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
 ]);
 
-const matchesWireAuthority: (value: unknown) => value is Authority = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["epoch", (member) => typeof member === "string"],
-]);
-
 const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject([
   ["origin", (member) => typeof member === "string"],
   ["credentials", (member) => matchesWireCredentials(member)],
@@ -60,7 +55,6 @@ const matchesWireConverterMetadata: (value: unknown) => value is ConverterMetada
 
 const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["authority", (member) => matchesWireAuthority(member)],
   ["realm", (member) => matchesWireRealmID(member)],
   ["token", (member) => typeof member === "string"],
   ["resumeToken", (member) => typeof member === "string"],
@@ -76,9 +70,9 @@ const matchesWireDocumentRef: (value: unknown) => value is DocumentRef = wireObj
   ["revision", (member) => matchesWireDigest(member)],
 ]);
 
-const matchesWireExecution: (value: unknown) => value is Execution = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["generation", (member) => typeof member === "string"],
+const matchesWireExitScope: (value: unknown) => value is ExitScope = wireObject([
+  ["executionId", (member) => typeof member === "string"],
+  ["useId", (member) => typeof member === "string", "optional"],
 ]);
 
 function matchesWireRealmID(value: unknown): value is RealmID {
@@ -104,7 +98,7 @@ const httpOperations = {
     path: "/activate",
     status: 200,
     accepts: matchesWireActivationRequest,
-    returns: matchesWireExecution,
+    returns: matchesWireExitScope,
   },
   ["sealRealm"]: {
     method: "POST",
@@ -157,7 +151,6 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
 const wireValues = {
   ["ActivationRequest"]: matchesWireActivationRequest,
   ["ActivityView"]: matchesWireActivityView,
-  ["Authority"]: matchesWireAuthority,
   ["Bootstrap"]: matchesWireBootstrap,
   ["Converted"]: matchesWireConverted,
   ["ConverterMetadata"]: matchesWireConverterMetadata,
@@ -165,7 +158,7 @@ const wireValues = {
   ["Diagnostic"]: matchesWireDiagnostic,
   ["Digest"]: matchesWireDigest,
   ["DocumentRef"]: matchesWireDocumentRef,
-  ["Execution"]: matchesWireExecution,
+  ["ExitScope"]: matchesWireExitScope,
   ["RealmID"]: matchesWireRealmID,
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
   ["UnitID"]: matchesWireUnitID,
@@ -190,11 +183,6 @@ export interface ActivityView {
   readonly cancelled: import("@frame/sdk/json").JSONNumber;
 }
 
-export interface Authority {
-  readonly id: string;
-  readonly epoch: string;
-}
-
 export interface Bootstrap {
   readonly origin: string;
   readonly credentials: Credentials;
@@ -212,7 +200,6 @@ export interface ConverterMetadata {
 
 export interface Credentials {
   readonly maxMessageBytes: import("@frame/sdk/json").JSONNumber;
-  readonly authority: Authority;
   readonly realm: RealmID;
   readonly token: string;
   readonly resumeToken: string;
@@ -228,9 +215,9 @@ export interface DocumentRef {
   readonly revision: import("@frame/sdk").Digest;
 }
 
-export interface Execution {
-  readonly id: string;
-  readonly generation: string;
+export interface ExitScope {
+  readonly executionId: string;
+  readonly useId?: string;
 }
 
 export type RealmID = string;

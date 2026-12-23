@@ -18,7 +18,8 @@ func WriteControlProtocol(goOut, typeScriptOut io.Writer) error {
 	if err != nil {
 		return err
 	}
-	roots := []reflect.Type{reflect.TypeFor[HTTPProblem]()}
+	// An application delivers the RouteGrant that no control method returns.
+	roots := []reflect.Type{reflect.TypeFor[HTTPProblem](), reflect.TypeFor[RouteGrant]()}
 	for _, method := range controlMethods {
 		roots = append(roots, method.input.goType)
 		if method.output.goType != nil {
@@ -92,7 +93,7 @@ func (e *typeScriptEmitter) writeProtocol(identity string) error {
 	e.WriteString("] as const);\n\nexport const CONTROL_MUTATIONS = Object.freeze([\n")
 	for _, method := range controlMethods {
 		if method.effect == mutates {
-			fmt.Fprintf(e, "  %s,\n", tsliteral.String(string(method.name)))
+			fmt.Fprintf(e, "  %s,\n", tsliteral.String(method.name))
 		}
 	}
 	e.WriteString("] as const);\n\n")
@@ -106,7 +107,7 @@ func (e *typeScriptEmitter) writeMethodMap(name string, message func(controlMeth
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(string(method.name)), spelling)
+		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(method.name), spelling)
 	}
 	e.WriteString("}\n\n")
 	return nil

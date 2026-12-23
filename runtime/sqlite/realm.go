@@ -33,10 +33,8 @@ func (s *storeAuthority) RegisterRealm(ctx context.Context, credential RealmCred
 				err := tx.QueryRowContext(ctx, `SELECT id,operation_id,resume_verifier FROM frame_realms WHERE id=? OR operation_id=?`, credential.ID, credential.OperationID).Scan(&previous.ID, &previous.OperationID, &previous.ResumeVerifier)
 				return previous == credential, err
 			}, func() error {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO frame_realms(id,operation_id,resume_verifier) VALUES(?,?,?)`, credential.ID, credential.OperationID, credential.ResumeVerifier); err != nil {
-					return err
-				}
-				return s.checkRealmHistoryCapacity(ctx, tx)
+				_, err := tx.ExecContext(ctx, `INSERT INTO frame_realms(id,operation_id,resume_verifier) VALUES(?,?,?)`, credential.ID, credential.OperationID, credential.ResumeVerifier)
+				return err
 			})
 		}, nil)
 		return err

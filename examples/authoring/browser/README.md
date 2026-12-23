@@ -37,29 +37,28 @@ owner revoked it; the failed Unit never publishes.
 - `task.run()` reads the Converters and Validators Points in one snapshot,
   applies named selection rules and acquires one Use, then returns an
   `Acquired<RenderedDocument>` backed by a Blob URL whose cleanup is reserved
-  before creation and owned by that Use. A failed read or selection settles the
-  task with its error.
-- After a lost acknowledgement, call `run()` again on the same task: it retries
-  the original request and converts once. Never create another task to retry an
-  unknown one.
+  before creation and owned by that Use.
+- A task that acquired no Use can `run()` again: it repeats a request whose
+  acknowledgement was lost, and otherwise reads and chooses anew. Never create
+  another task to retry an unknown request. A conversion runs once, and later
+  calls join its result.
 - `task.close()` stops conversion, resolves an uncertain acquisition without
-  running the Converter and waits for the Use's close proof; a failure stays
-  retryable. The application closes unsettled tasks before stopping its control
-  pump.
+  running the Converter and waits until the Host has acknowledged the Use's exit;
+  a failure stays retryable.
 
 Application requests live in a Lifetime separate from the cleanup transport.
-`client.close()` seals admission, cancels requests, closes tasks, asks the
-application endpoint to seal the Host Realm (covering plans the Runtime has not
-observed), joins requests and proofs, then closes the transport. Concurrent
-closes share one attempt; a failed close keeps admission sealed and the cleanup
+`client.close()` cancels requests, asks the application endpoint to seal the Host
+Realm (covering plans the Runtime has not observed), releases every execution
+along with the tasks it owns, joins requests and proofs, then closes the
+transport. Concurrent closes share one attempt; a failed close keeps the cleanup
 channel open for a retry.
 
 The Go application owns endpoint paths, models and success statuses and generates
 their TypeScript projection and decoders, which the client passes to
 `connectAuthor(bootstrap, protocol, report)`. Reads use
 `client.request(protocol.httpRequest("activity", undefined))`. Activation reads
-and validates the whole bounded body before creating a plan and returns the
-execution's ID and generation; the seal request carries no Realm or credential
+and validates the whole bounded body before creating a plan and names the
+execution that prepared the Unit; the seal request carries no Realm or credential
 and succeeds with an empty 204. Responses share the Host's message budget.
 `go generate` formats the projection with the lockfile-pinned Prettier.
 

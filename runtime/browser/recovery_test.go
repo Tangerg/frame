@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -25,8 +24,8 @@ import (
 )
 
 type childRecoveryProvider struct {
-	Plan  browser.LocalPlan `json:"plan"`
-	Grant browser.UseGrant  `json:"grant"`
+	Plan browser.LocalPlan   `json:"plan"`
+	Use  browser.AcquiredUse `json:"use"`
 }
 
 type childRecoveryFixture struct {
@@ -43,21 +42,21 @@ func TestBridgeChildRecoveryHelper(t *testing.T) {
 	e := openBridge(t, path, false)
 	parentPlan := e.start("parent")
 	_, parent := e.acquire(parentPlan, "parent-use")
-	fixture := childRecoveryFixture{Parent: recoveryFixture{Credentials: e.credentials, Plan: parentPlan, Grant: parent}}
+	fixture := childRecoveryFixture{Parent: recoveryFixture{Credentials: e.credentials, Plan: parentPlan, Use: parent}}
 	for _, id := range []string{"provider-a", "provider-b"} {
 		plan := e.start(id)
 		root := frame.ExportRef{InstallationID: frame.InstallationID(id), Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 		binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 		testcheck.NoError(t, err)
-		child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child:"+id, binding, parent.ID)
+		child, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "child:"+id, binding, parent.Scope())
 		testcheck.NoError(t, err)
-		fixture.Providers = append(fixture.Providers, childRecoveryProvider{Plan: plan, Grant: child})
+		fixture.Providers = append(fixture.Providers, childRecoveryProvider{Plan: plan, Use: child})
 	}
 	otherPlan := e.start("unrelated")
 	_, other := e.acquire(otherPlan, "unrelated-use")
-	fixture.Unrelated = childRecoveryProvider{Plan: otherPlan, Grant: other}
+	fixture.Unrelated = childRecoveryProvider{Plan: otherPlan, Use: other}
 	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(fixture))
-	// The parent kills the actual process after it receives the durable grants.
+	// The parent kills the actual process after it receives the durable Uses.
 	// No Host, Store, Use or execution cleanup runs before the crash.
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	t.Fatal("parent ended helper input instead of killing the original Host")
@@ -89,7 +88,7 @@ func crashBridgeWithChildren(t *testing.T, path string) childRecoveryFixture {
 		_ = command.Process.Kill()
 		_ = command.Wait()
 		stopped = true
-		t.Fatalf("receive original child grants: %v\n%s", err, stderr.String())
+		t.Fatalf("receive original child Uses: %v\n%s", err, stderr.String())
 	}
 	testcheck.NoError(t, command.Process.Kill())
 	err = command.Wait()
@@ -113,7 +112,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 		t.Fatalf("original execution attempts: %+v %v", attempts, err)
 	}
 	for _, record := range attempts {
-		if record.Attempt.ID == fixture.Parent.Plan.Execution.ID {
+		if record.Attempt.ID == fixture.Parent.Plan.ExecutionID {
 			dependencies := record.Attempt.Binding().Dependencies()
 			if len(dependencies) != 1 || dependencies[0].InstallationID != "parent" {
 				t.Fatalf("fixture already included child providers in StartAttempt: %+v", dependencies)
@@ -134,8 +133,8 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	uses := readUses()
 	for _, provider := range fixture.Providers {
-		child, exists := uses[provider.Grant.ID]
-		if !exists || child.Released() || child.Approval.ParentID != fixture.Parent.Grant.ID || child.Approval.ExecutionID != fixture.Parent.Plan.Execution.ID {
+		child, exists := uses[provider.Use.ID]
+		if !exists || child.Released() || child.Approval.ParentID != fixture.Parent.Use.ID || child.Approval.ExecutionID != fixture.Parent.Plan.ExecutionID {
 			t.Fatalf("crash lost the original delegated child owner: %+v", child)
 		}
 		dependencies := child.Approval.Binding.Dependencies()
@@ -164,10 +163,10 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	credentials, err := e.bridge.ResumeRealm(e.ctx, fixture.Parent.Credentials.Realm, fixture.Parent.Credentials.ResumeToken)
 	testcheck.NoError(t, err)
 	projection, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
-	if err != nil || !projection.Sealed || credentials.Authority.Epoch == fixture.Parent.Credentials.Authority.Epoch {
+	if err != nil || !projection.Sealed {
 		t.Fatalf("old Realm stayed open in the new epoch: %+v %v", projection, err)
 	}
-	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "after-crash", ParentUseID: fixture.Parent.Grant.ID})
+	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{OperationID: "after-crash", Owner: fixture.Parent.Use.Scope()})
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old parent admitted new work after reconstruction")
 	replacement, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []frame.Unit{{Declaration: e.plugin.Units()[0].Declaration}}})
 	testcheck.NoError(t, err)
@@ -180,26 +179,26 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	first := fixture.Providers[0]
 	second := fixture.Providers[1]
-	foreign := browser.ExitScope{ExecutionID: first.Plan.Execution.ID, UseID: first.Grant.ID}
+	foreign := browser.ExitScope{ExecutionID: first.Plan.ExecutionID, UseID: first.Use.ID}
 	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, foreign), framehost.ErrStaleBinding, "an execution released a Use that another one acquired")
-	prove(useExit(first.Grant))
+	prove(first.Use.Scope())
 	uses = readUses()
-	if !uses[first.Grant.ID].Released() || uses[second.Grant.ID].Released() || uses[fixture.Parent.Grant.ID].Released() || uses[fixture.Unrelated.Grant.ID].Released() {
+	if !uses[first.Use.ID].Released() || uses[second.Use.ID].Released() || uses[fixture.Parent.Use.ID].Released() || uses[fixture.Unrelated.Use.ID].Released() {
 		t.Fatalf("child proof released another owner: %+v", uses)
 	}
 	prove(executionExit(first.Plan))
 	assertDependencies("parent", "provider-b", "unrelated")
-	parentProof := useExit(fixture.Parent.Grant)
+	parentProof := fixture.Parent.Use.Scope()
 	prove(parentProof)
 	prove(parentProof) // Lost acknowledgement reuses the same original evidence.
 	uses = readUses()
-	if !uses[fixture.Parent.Grant.ID].Released() || !uses[second.Grant.ID].Released() || uses[fixture.Unrelated.Grant.ID].Released() {
+	if !uses[fixture.Parent.Use.ID].Released() || !uses[second.Use.ID].Released() || uses[fixture.Unrelated.Use.ID].Released() {
 		t.Fatalf("parent proof failed to settle exactly its delegated closure: %+v", uses)
 	}
 	attempts, err = e.store.Attempts(e.ctx)
 	testcheck.NoError(t, err)
 	for _, record := range attempts {
-		if record.Attempt.ID != first.Plan.Execution.ID && record.ExitProven() {
+		if record.Attempt.ID != first.Plan.ExecutionID && record.ExitProven() {
 			t.Fatalf("a subordinate Use proof released an independent execution: %+v", record)
 		}
 	}
@@ -234,7 +233,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		t.Fatalf("ready execution was already fenced: %+v %v", before, err)
 	}
 	_, use := e.acquire(plan, "last-use")
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(use)))
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, use.Scope()))
 	fault, err := sql.Open("sqlite", path)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
@@ -248,13 +247,12 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	testcheck.Error(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof), "fault did not reach durable release")
 	for range 2 {
 		pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
-		if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 1 || pending.Fences[0] != plan.ScopeRef {
+		if err != nil || len(pending.Plans) != 0 || len(pending.Fences) != 1 || pending.Fences[0] != executionExit(plan) {
 			t.Fatalf("unsettled exit disappeared from complete projection: %+v %v", pending, err)
 		}
 		held, err := e.bridge.Retained(e.ctx)
 		testcheck.NoError(t, err)
-		if len(held) != 1 || held[0].UseID != "" || held[0].Realm != pending.Realm ||
-			held[0].ExecutionID != plan.Execution.ID || held[0].ScopeRef != pending.Fences[0] {
+		if len(held) != 1 || held[0].Realm != pending.Realm || held[0].ExitScope != pending.Fences[0] {
 			t.Fatalf("cannot identify the fenced execution after its last Use: %+v", held)
 		}
 	}
@@ -288,7 +286,7 @@ func (m *interruptedPublicationMetadata) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
+func TestInterruptedPublicationLeavesNothingBehind(t *testing.T) {
 	point, err := frame.NewPoint[interruptedPublicationMetadata, browser.Object]("test.interrupted-publication", "1")
 	testcheck.NoError(t, err)
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.db"), true)
@@ -297,46 +295,28 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	testcheck.NoError(t, err)
 	plan, activated := e.beginActivation("publisher")
 	report := e.readyReport(plan)
-	for i := range report.Objects {
-		if report.Objects[i].Object.Export.Contract == point.Ref() {
-			report.Objects[i].MetadataJSON = `"safe"`
-		}
-	}
-	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, report); err != nil || result.Decision != browser.Accepted {
-		t.Fatalf("Ready: %+v %v", result, err)
-	}
+	report.Objects[2].MetadataJSON = `"safe"`
+	testcheck.NoError(t, e.bridge.Ready(e.ctx, e.credentials.Token, report))
 	testcheck.NoError(t, <-activated)
-	request := browser.PublicationRequest{OperationID: "interrupted", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Object: browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Execution.ID, Name: "dynamic", Contract: point.Ref()}}, MetadataJSON: `"panic"`}
+	request := e.dynamicMember(plan)
+	request.Export.Contract, request.MetadataJSON = point.Ref(), `"panic"`
 	done := make(chan struct{})
 	var returned bool
 	var panicked any
 	go func() {
 		defer close(done)
 		defer func() { panicked = recover() }()
-		_, _ = e.bridge.Publish(e.ctx, e.credentials.Token, request)
+		_ = e.bridge.Publish(e.ctx, e.credentials.Token, request)
 		returned = true
 	}()
 	testcheck.Await(t, e.ctx, done, "done")
 	if returned || panicked != errPublicationCodec {
 		t.Fatalf("unexpected interruption: returned=%v panic=%v", returned, panicked)
 	}
-	for range 2 {
-		observed, err := e.bridge.Publication(e.ctx, e.credentials.Token, request.OperationID)
-		if !errors.Is(err, framehost.ErrUnavailable) || observed.Publication != nil {
-			t.Fatalf("interrupted publication appeared successful: %+v, %v", observed, err)
-		}
-	}
-	replayed, err := e.bridge.Publish(e.ctx, e.credentials.Token, request)
-	if !errors.Is(err, framehost.ErrUnavailable) || replayed.Publication != nil {
-		t.Fatalf("interrupted publication replayed as success: %+v, %v", replayed, err)
-	}
-	changed := request
-	changed.MetadataJSON = `"safe"`
-	_, err = e.bridge.Publish(e.ctx, e.credentials.Token, changed)
-	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "interrupted operation admitted another request")
-	testcheck.Equal(t, e.published(point.Ref(), "dynamic"), false, "interrupted operation published")
-	_, err = e.store.RealmReceipt(e.ctx, request.OperationID)
-	testcheck.ErrorIs(t, err, nil, "receipt not archived")
+	testcheck.Equal(t, e.published(point.Ref(), "dynamic"), false, "interrupted publication reached the catalog")
+	request.MetadataJSON = `"safe"`
+	testcheck.ErrorIs(t, e.bridge.Publish(e.ctx, e.credentials.Token, request), nil, "interrupted publication kept its object's name")
+	testcheck.Equal(t, e.published(point.Ref(), "dynamic"), true, "acknowledged publication is not visible")
 }
 
 func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
@@ -364,33 +344,40 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 }
 
 func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
-	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-	original := framehost.RealmID("realm:epoch")
-	foreign := framehost.RealmID("realm")
 	const resumeToken = "0123456789abcdef0123456789abcdef"
-	_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: foreign, OperationID: "foreign-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
-	testcheck.NoError(t, err)
-	credentials, err := e.bridge.ResumeRealm(e.ctx, foreign, resumeToken)
-	testcheck.NoError(t, err)
+	const original, foreign framehost.RealmID = "realm:epoch", "realm"
+	path := filepath.Join(t.TempDir(), "state.sqlite")
 	source := frame.UnitRef{InstallationID: "provider", Release: value.Hash([]byte("provider")), UnitID: "view"}
+	earlier, err := sqlite.Open(t.Context(), sqlite.Config{Path: path, Admission: framehost.NewAdmission()})
+	testcheck.NoError(t, err)
 	attempt := framehost.Attempt{
-		ID: "original-execution", Epoch: e.store.Epoch(), Source: source,
+		ID: "original-execution", Epoch: earlier.Epoch(), Source: source,
 		Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}},
 		Realm: string(original), Profile: frame.BrowserJS, Scope: "original-scope", ScopeGeneration: 1, Generation: 1,
 	}
-	_, err = e.store.RecordAttempt(e.ctx, attempt)
+	_, err = earlier.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
-	exited := browser.ExitScope{ExecutionID: attempt.ID}
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, exited), framehost.ErrStaleBinding, "another Realm settled the original execution")
-	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State() != framehost.AttemptApproved {
-		t.Fatalf("foreign proof changed original protection: %+v, %v", record, err)
+	for _, realm := range []framehost.RealmID{original, foreign} {
+		_, err := earlier.RegisterRealm(t.Context(), sqlite.RealmCredential{ID: realm, OperationID: "open:" + string(realm), ResumeVerifier: value.Hash([]byte(resumeToken))})
+		testcheck.NoError(t, err)
 	}
-	_, err = e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: original, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
-	testcheck.NoError(t, err)
-	owner, err := e.bridge.ResumeRealm(e.ctx, original, resumeToken)
-	testcheck.NoError(t, err)
-	if err := e.bridge.Prove(e.ctx, owner.Token, exited); err != nil {
-		t.Fatalf("original Realm cannot settle its execution: %v", err)
+	testcheck.NoError(t, earlier.Close())
+
+	e := openBridge(t, path, true)
+	for _, statement := range []struct {
+		realm   framehost.RealmID
+		want    error
+		settled framehost.AttemptState
+	}{
+		{foreign, framehost.ErrStaleBinding, framehost.AttemptApproved},
+		{original, nil, framehost.AttemptReleased},
+	} {
+		credentials, err := e.bridge.ResumeRealm(e.ctx, statement.realm, resumeToken)
+		testcheck.NoError(t, err)
+		testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, browser.ExitScope{ExecutionID: attempt.ID}), statement.want, "exit stated by "+string(statement.realm))
+		record, err := e.store.Attempt(e.ctx, attempt.ID)
+		testcheck.NoError(t, err)
+		testcheck.Equal(t, record.State(), statement.settled, "protection after "+string(statement.realm))
 	}
 }
 
@@ -411,49 +398,5 @@ func TestResumeRealmPreservesCredentialReadFailures(t *testing.T) {
 	testcheck.NoError(t, e.store.Close())
 	if _, err := e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken); err == nil || errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("storage failure was reported as a credential refusal: %v", err)
-	}
-}
-
-func TestSharedStoreGivesOneOperationOneOwner(t *testing.T) {
-	e := openBridge(t, filepath.Join(t.TempDir(), "receipt-identity.db"), true)
-	_, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "shared", Plugin: e.plugin, Enabled: true})
-	testcheck.NoError(t, err)
-	// Neither Bridge drives the unit, so the owner of an operation records its own
-	// refusal and the other Bridge conflicts with that identity instead.
-	bridges, credentials := make([]*browser.Bridge, 2), make([]browser.Credentials, 2)
-	for i := range bridges {
-		bridges[i], err = browser.NewBridge(t.Context(), browser.BridgeConfig{Host: e.host, Source: testModules{}, MaxPending: 1})
-		testcheck.NoError(t, err)
-		credentials[i], err = bridges[i].OpenRealm(e.ctx, fmt.Sprintf("open-realm-%d", i), "0123456789abcdef0123456789abcdef")
-		testcheck.NoError(t, err)
-	}
-	root := frame.ExportRef{InstallationID: "shared", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
-	plan, err := e.host.PlanWith(e.ctx, credentials[0].Realm, nil, root)
-	testcheck.NoError(t, err)
-	for iteration := range 8 {
-		start := make(chan struct{})
-		completed := make(chan error, len(bridges))
-		for i, bridge := range bridges {
-			go func() {
-				<-start
-				_, err := bridge.AcquirePlan(e.ctx, credentials[i].Token, fmt.Sprintf("shared-%d", iteration), plan, "")
-				completed <- err
-			}()
-		}
-		close(start)
-		owners := 0
-		for range bridges {
-			err := testcheck.Await(t, e.ctx, completed, "completed")
-			if errors.Is(err, framehost.ErrUnavailable) {
-				owners++
-			} else if !errors.Is(err, sqlite.ErrConflict) || errors.Is(err, sqlite.ErrIndeterminate) {
-				t.Fatalf("another Realm was not refused by the original identity: %v", err)
-			}
-		}
-		testcheck.Equal(t, owners, 1, "operation owners")
-		for i, bridge := range bridges {
-			_, err := bridge.AcquirePlan(e.ctx, credentials[i].Token, fmt.Sprintf("fresh-%d-%d", iteration, i), plan, "")
-			testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "shared operation stranded its pending slot")
-		}
 	}
 }

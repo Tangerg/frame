@@ -2,62 +2,13 @@
 import { act, useEffect, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { Lifetime, Service, type Awaitable } from "@frame/sdk";
-import type { Use } from "../browser/index.js";
-import type { ObjectRef } from "../protocol.generated.js";
+import type { ObjectRef, Use } from "../browser/index.js";
 import { useLifetime } from "@frame/sdk/react";
 import { bindComponent, mount, type ComponentBinding, type MountOptions } from "./index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("React adapter", () => {
-  it("binds a detached copy of the object reference", async () => {
-    const Preview = ({ title }: { title: string }) => <span>{title}</span>;
-    const contract = new Service<typeof Preview>({
-      name: "documents.captured-preview",
-      version: "1",
-      digest: "a".repeat(64),
-      kind: "service",
-      mode: "native",
-    });
-    const source = {
-      objectId: "original-object",
-      export: { instanceId: "original-instance", name: "preview", contract: { ...contract.ref } },
-    };
-    const expected = structuredClone(source);
-    const reference: ObjectRef = source;
-    const owner = new Lifetime("captured component use");
-    const observed: ObjectRef[] = [];
-    const use: Use = {
-      id: "use",
-      objects: [expected],
-      lifetime: owner,
-      with(received, receivedContract, work) {
-        expect(this).toBe(use);
-        observed.push(received);
-        expect(receivedContract).toBe(contract);
-        return owner.run((signal) => work(Preview as never, signal));
-      },
-      close: (signal) => owner.close(signal),
-      wait: (signal) => owner.wait(signal),
-    };
-    const binding = bindComponent(use, reference, contract);
-    source.objectId = "replacement-object";
-    source.export.instanceId = "replacement-instance";
-    source.export.name = "replacement-export";
-    source.export.contract.name = "replacement-contract";
-    try {
-      await expect(binding.with((component) => component)).resolves.toBe(Preview);
-      expect(observed).toEqual([expected]);
-      expect(observed[0] === reference).toBe(false);
-      expect(observed[0]!.export).not.toBe(source.export);
-      expect(observed[0]!.export.contract).not.toBe(source.export.contract);
-      expect(Object.isFrozen(observed[0])).toBe(true);
-      expect(Object.isFrozen(observed[0]!.export)).toBe(true);
-    } finally {
-      await owner.close();
-    }
-  });
-
   it("calls the binding and mount callbacks with their receivers", async () => {
     const owner = new Lifetime("mount receivers");
     const component = ({ title }: { title: string }) => <span>{title}</span>;
@@ -139,13 +90,10 @@ describe("React adapter", () => {
       kind: "service",
       mode: "native",
     });
-    const reference: ObjectRef = {
-      objectId: "object",
-      export: { instanceId: "instance", name: "preview", contract: contract.ref },
-    };
+    const reference: ObjectRef = { objectId: "object", name: "preview", contract: contract.ref };
     const lifetime = new Lifetime("component-use");
     const use: Use = {
-      id: "use",
+      scope: { executionId: "execution", useId: "use" },
       objects: [reference],
       lifetime,
       with: (_reference, _contract, work) => lifetime.run((signal) => work(Preview as never, signal)),

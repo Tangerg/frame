@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { Lifetime, type Cleanup } from "@frame/sdk";
-import { PROTOCOL, type LocalPlan, type PlannedUnit } from "../protocol.generated.js";
+import type { LocalPlan, PlannedUnit } from "../protocol.generated.js";
 import { RealmModules } from "./modules";
 
 const source = new TextEncoder().encode("export default {id:'preview',imports:{},exports:{},setup(){return {}}}");
@@ -16,18 +16,7 @@ function unit(path = "module.js", release = digest): PlannedUnit {
     exports: [],
   };
 }
-function plan(value: PlannedUnit, epoch = "1"): LocalPlan {
-  return {
-    protocol: PROTOCOL,
-    approvalToken: "approved",
-    authority: { id: "host", epoch },
-    realm: "window",
-    execution: { id: "execution", generation: "1" },
-    scopeId: "scope",
-    scopeGeneration: "1",
-    unit: value,
-  };
-}
+const plan = (unit: PlannedUnit): LocalPlan => ({ executionId: "execution", unit });
 
 describe("Realm module ownership", () => {
   it("closes its owner when the lease reports closure", async () => {
@@ -137,7 +126,6 @@ describe("Realm module ownership", () => {
     const replacement = unit("other.js", "b".repeat(64));
     const next = new Lifetime("next");
     await expect(modules.load(plan(replacement), next)).rejects.toMatchObject({ code: "reload_required" });
-    await expect(modules.load(plan(entry, "2"), next)).rejects.toMatchObject({ code: "reload_required" });
     expect(open).toHaveBeenCalledOnce();
     await first.close();
     await next.close();

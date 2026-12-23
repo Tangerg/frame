@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { PROTOCOL } from "@frame/runtime/protocol";
 import { connect, sha256 } from "./dist/client.mjs";
 import { controlPath, httpRequest } from "./src/contracts.generated.ts";
 
@@ -9,11 +8,9 @@ const sealRealmPath = httpRequest("sealRealm", {}).path;
 const activatePath = httpRequest("activate", { unit: "converter" }).path;
 const activityPath = httpRequest("activity", undefined).path;
 
-const converter = { id: "converter-execution", generation: "1" };
-const authority = { id: "author-host", epoch: "1" };
+const converter = { executionId: "converter-execution" };
 const realm = "author-window";
 const credentials = {
-  authority,
   realm,
   token: "author-credential",
   resumeToken: "author-resume-credential",
@@ -45,9 +42,8 @@ function fixture(t, application, control) {
           // The Host holds an observed projection until it changes.
           if (input.after !== undefined) await heldPoll(options.signal);
           return json({ realm, revision: "0", sealed: false, plans: [], fences: [] });
+        case "admit":
         case "ready":
-          return json({ decision: "accepted" });
-        case "admitPlan":
         case "prove":
           return json(null);
         default:
@@ -84,7 +80,7 @@ test("close seals application admission, cancels requests, and joins their actua
       dispatched.resolve(options.signal);
       return activation.promise;
     }
-    if (path === sealRealmPath) sealed.resolve(options.signal);
+    if (path === sealRealmPath) sealed.resolve();
   });
   release.push(() => activation.resolve(json(converter)));
   const activating = client.activate("converter");
@@ -97,12 +93,11 @@ test("close seals application admission, cancels requests, and joins their actua
   assert.equal(reentrantClose, closing);
   assert.equal(client.close(), closing);
   assert.equal(signal.aborted, true);
-  assert.equal((await sealed.promise).aborted, false);
+  await sealed.promise;
   await setImmediate();
   assert.equal(closed, false);
   await assert.rejects(client.activate("converter"), { code: "closed" });
   await assert.rejects(client.activity(), { code: "closed" });
-  assert.throws(() => client.createConversion(converter, {}), { code: "closed" });
   assert.equal(requests.filter(({ path }) => path === activatePath).length, 1);
   assert.equal(
     requests.some(({ path }) => path === activityPath),
@@ -113,11 +108,12 @@ test("close seals application admission, cancels requests, and joins their actua
   assert.deepEqual(await activating, converter);
   await closing;
   assert.equal(client.session.connection, "closed");
+  await assert.rejects(client.createConversion(converter, {}).run(), { code: "unavailable" });
   for (const request of requests) assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
 });
 
-test("an incomplete activation reply cannot supply a query execution", async (t) => {
-  const replies = [new Response(null, { status: 204 }), json({ id: converter.id })];
+test("an incomplete activation reply cannot name the owner of a query", async (t) => {
+  const replies = [new Response(null, { status: 204 }), json({})];
   const { client } = fixture(t, (path) => {
     if (path === activatePath) return replies.shift();
   });
@@ -198,7 +194,7 @@ test("cancelling a dispatched activation reports an unknown outcome and still se
 });
 
 for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
-  test(`${failure} keeps the original cleanup channel available for a close retry`, async (t) => {
+  test(`${failure} of the seal lets the client close again`, async (t) => {
     let attempts = 0;
     const { client, requests } = fixture(t, (path) => {
       if (path !== sealRealmPath || ++attempts !== 1) return;
@@ -208,10 +204,6 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
     const closing = client.close();
     assert.equal(client.close(), closing);
     await assert.rejects(closing, { code: "outcome_unknown" });
-    assert.equal(client.session.connection, "connected");
-    await client.session.synchronize();
-    assert.ok(requests.some((request) => request.path === controlPath));
-    await assert.rejects(client.activate("converter"), { code: "closed" });
     await client.close();
     assert.equal(attempts, 2);
     assert.equal(client.session.connection, "closed");
@@ -225,6 +217,17 @@ test("close keeps proof transport alive until the original execution is acknowle
     'export const units = [{id:"empty", imports:{}, exports:{}, setup(){return {}}}];',
   );
   const digest = await sha256(module);
+  const plan = {
+    executionId: "empty-execution",
+    unit: {
+      source: { installationId: "author", release: digest, unitId: "empty" },
+      configurationJson: "{}",
+      module: { path: "/plugin.mjs", digest },
+      imports: [],
+      exports: [],
+    },
+  };
+  const prepared = Promise.withResolvers();
   const proving = Promise.withResolvers();
   const acknowledgement = Promise.withResolvers();
   const { client, release } = fixture(
@@ -233,28 +236,16 @@ test("close keeps proof transport alive until the original execution is acknowle
       if (path === "/plugin.mjs") return new Response(module);
     },
     (method, input, signal) => {
+      if (method === "poll" && input.after === undefined)
+        return json({ realm, revision: "1", sealed: false, plans: [plan], fences: [] });
+      if (method === "ready") prepared.resolve();
       if (method !== "prove") return;
       proving.resolve({ proof: input, signal });
       return acknowledgement.promise;
     },
   );
   release.push(() => acknowledgement.resolve(json(null)));
-  await client.session.prepare({
-    protocol: PROTOCOL,
-    approvalToken: "approved-empty-execution",
-    authority,
-    realm,
-    execution: { id: "empty-execution", generation: "1" },
-    scopeId: "empty-scope",
-    scopeGeneration: "1",
-    unit: {
-      source: { installationId: "author", release: digest, unitId: "empty" },
-      configurationJson: "{}",
-      module: { path: "/plugin.mjs", digest },
-      imports: [],
-      exports: [],
-    },
-  });
+  await prepared.promise;
   let closed = false;
   const closing = client.close();
   closing.then(() => {

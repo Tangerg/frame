@@ -8,24 +8,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-type methodName string
-
-const (
-	admitPlanMethod     methodName = "admitPlan"
-	readyMethod         methodName = "ready"
-	acquireMethod       methodName = "acquire"
-	validateUseMethod   methodName = "validateUse"
-	validateRouteMethod methodName = "validateRoute"
-	snapshotMethod      methodName = "snapshot"
-	publishMethod       methodName = "publish"
-	publicationMethod   methodName = "publication"
-	withdrawMethod      methodName = "withdraw"
-	proveMethod         methodName = "prove"
-	pollMethod          methodName = "poll"
-)
-
-// methodEffect tells a Runtime whether repeating a lost request needs the
-// original operation identity.
+// methodEffect tells a Runtime what a lost reply leaves open: nothing, or
+// whether the request took effect.
 type methodEffect uint8
 
 const (
@@ -43,13 +27,13 @@ func payload[T any]() controlPayload {
 }
 
 type controlMethod struct {
-	name          methodName
+	name          string
 	effect        methodEffect
 	input, output controlPayload
 	handle        func(*Bridge, context.Context, string, HTTPEnvelope) (any, error)
 }
 
-func requestMethod[I, O any](name methodName, effect methodEffect, call func(*Bridge, context.Context, string, I) (O, error)) controlMethod {
+func requestMethod[I, O any](name string, effect methodEffect, call func(*Bridge, context.Context, string, I) (O, error)) controlMethod {
 	return controlMethod{name, effect, payload[I](), payload[O](), func(b *Bridge, ctx context.Context, token string, envelope HTTPEnvelope) (any, error) {
 		input, err := decodeInput[I](envelope.Input)
 		if err != nil {
@@ -59,7 +43,7 @@ func requestMethod[I, O any](name methodName, effect methodEffect, call func(*Br
 	}}
 }
 
-func acknowledgement[I any](name methodName, effect methodEffect, call func(*Bridge, context.Context, string, I) error) controlMethod {
+func acknowledgement[I any](name string, effect methodEffect, call func(*Bridge, context.Context, string, I) error) controlMethod {
 	method := requestMethod(name, effect, func(b *Bridge, ctx context.Context, token string, input I) (any, error) {
 		return nil, call(b, ctx, token, input)
 	})
@@ -68,22 +52,22 @@ func acknowledgement[I any](name methodName, effect methodEffect, call func(*Bri
 }
 
 var controlMethods = []controlMethod{
-	acknowledgement(admitPlanMethod, mutates, (*Bridge).AdmitPlan),
-	requestMethod(readyMethod, mutates, (*Bridge).Ready),
-	requestMethod(acquireMethod, mutates, (*Bridge).Acquire),
-	acknowledgement(validateUseMethod, observes, (*Bridge).ValidateUse),
-	requestMethod(validateRouteMethod, observes, (*Bridge).ValidateRoute),
-	requestMethod(snapshotMethod, observes, (*Bridge).Snapshot),
-	requestMethod(publishMethod, mutates, (*Bridge).Publish),
-	requestMethod(publicationMethod, observes, (*Bridge).Publication),
-	requestMethod(withdrawMethod, mutates, (*Bridge).Withdraw),
-	acknowledgement(proveMethod, mutates, (*Bridge).Prove),
-	requestMethod(pollMethod, observes, (*Bridge).Poll),
+	requestMethod("poll", observes, (*Bridge).Poll),
+	acknowledgement("admit", mutates, (*Bridge).Admit),
+	acknowledgement("ready", mutates, (*Bridge).Ready),
+	requestMethod("snapshot", observes, (*Bridge).Snapshot),
+	requestMethod("acquire", mutates, (*Bridge).Acquire),
+	acknowledgement("publish", mutates, (*Bridge).Publish),
+	acknowledgement("withdraw", mutates, (*Bridge).Withdraw),
+	acknowledgement("prove", mutates, (*Bridge).Prove),
 }
 
 func (b *Bridge) dispatch(ctx context.Context, token string, request HTTPEnvelope) (any, error) {
+	if request.Protocol != Protocol {
+		return nil, mismatch("this Host speaks another control protocol")
+	}
 	for _, method := range controlMethods {
-		if string(method.name) == request.Method {
+		if method.name == request.Method {
 			return method.handle(b, ctx, token, request)
 		}
 	}

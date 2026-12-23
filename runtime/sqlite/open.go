@@ -39,12 +39,11 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 		return Store{}, fmt.Errorf("sqlite: acquire database authority: %w", err)
 	}
 	authority := &storeAuthority{
-		databaseOwner:        &databaseOwner{lock: lock, onFailure: config.Admission.RequireRecovery},
-		admission:            config.Admission,
-		owners:               make(map[string]Owner),
-		maxRequestBytes:      config.MaxRequestBytes,
-		maxSubmissions:       config.MaxSubmissionsPerOwner,
-		maxRealmHistoryBytes: config.MaxRealmHistoryBytes,
+		databaseOwner:   &databaseOwner{lock: lock, onFailure: config.Admission.RequireRecovery},
+		admission:       config.Admission,
+		owners:          make(map[string]Owner),
+		maxRequestBytes: config.MaxRequestBytes,
+		maxSubmissions:  config.MaxSubmissionsPerOwner,
 	}
 	store := Store{storeAuthority: authority}
 	defer func() {
@@ -95,10 +94,7 @@ func (s *storeAuthority) resolveLimits() error {
 	if s.maxRequestBytes, err = frame.ResolveLimit("request bytes", s.maxRequestBytes, defaultMaxRequestBytes); err != nil {
 		return err
 	}
-	if s.maxSubmissions, err = frame.ResolveLimit("submissions per owner", s.maxSubmissions, defaultMaxSubmissions); err != nil {
-		return err
-	}
-	s.maxRealmHistoryBytes, err = frame.ResolveLimit("realm history bytes", s.maxRealmHistoryBytes, defaultMaxRealmHistoryBytes)
+	s.maxSubmissions, err = frame.ResolveLimit("submissions per owner", s.maxSubmissions, defaultMaxSubmissions)
 	return err
 }
 
@@ -231,9 +227,6 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 	if err := s.validateRegisteredOwners(ctx, tx); err != nil {
 		return err
 	}
-	if err := verifyRealmHistory(ctx, tx); err != nil {
-		return err
-	}
 	recoveryRequired, err := requiresProtectionRecovery(ctx, tx)
 	if err != nil {
 		return err
@@ -246,9 +239,6 @@ func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 		if ledger.settledThrough != ledger.issued {
 			recoveryRequired = true
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM frame_realm_receipts`); err != nil {
-		return err
 	}
 	s.epoch++
 	if _, err := tx.ExecContext(ctx, `UPDATE frame_meta SET epoch=? WHERE singleton=1`, s.epoch); err != nil {

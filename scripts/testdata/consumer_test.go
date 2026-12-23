@@ -7,34 +7,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Tangerg/frame/runtime/browser"
 	"github.com/Tangerg/frame/runtime/distribution"
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"github.com/Tangerg/frame/runtime/managed"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/call"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
-
-var _ func(*browser.Bridge, context.Context, string, browser.ReadyReport) (browser.DecisionResult, error) = (*browser.Bridge).Ready
-var _ func(*browser.Bridge, context.Context, string, browser.Withdrawal) (browser.DecisionResult, error) = (*browser.Bridge).Withdraw
-var _ interface{ JSONSchemaEnum() []string } = browser.Decision("")
-var _ func([]byte) ([]value.StringEnumeration, error) = value.ProjectStringEnums
-var _ func(framehost.Host, context.Context, ...frame.ContractRef) (framehost.Snapshot, error) = framehost.Host.Snapshot
-var _ func(framehost.Host, context.Context, framehost.BindingPlan, framehost.UseConfig) (framehost.Use, error) = framehost.Host.Acquire
-var _ func(framehost.Host, context.Context, []*frame.Plugin) error = framehost.Host.Restore
-var _ func(sqlite.Store, context.Context, framehost.UseApproval) (framehost.CommitState, error) = sqlite.Store.ApproveUse
-var _ func(sqlite.Store, context.Context, framehost.Attempt) (framehost.CommitState, error) = sqlite.Store.RecordAttempt
-var _ func(sqlite.Store, context.Context, framehost.Attempt, framehost.ExitProof) error = sqlite.Store.SettleAttempt
-var _ func(*browser.Bridge, context.Context, string, string, framehost.BindingPlan, string) (browser.UseGrant, error) = (*browser.Bridge).AcquirePlan
-var _ func(frame.Lifetime, error) frame.Close = frame.Lifetime.BeginClose
-var _ func(*frame.CloseCauses, ...error) error = (*frame.CloseCauses).Join
-var _ func(context.Context) error = frame.ContextError
-var _ managed.AttemptStore = sqlite.Store{}
-var _ error = frame.ErrConflict
-var _ func(context.Context, call.Invocation) (context.Context, error) = call.WithInvocation
 
 type reconstructionDriver struct{ contract frame.Contract[string] }
 

@@ -3,7 +3,7 @@ import { readResponseBytes } from "@frame/sdk/browser";
 import { select } from "@frame/runtime/browser";
 import { connectAuthor } from "@frame/runtime/browser/author";
 import { inspectors, inspectorUnit, pngFormat } from "./contracts";
-import type { Bootstrap, Execution, SourceConfiguration } from "./contracts.generated";
+import type { Bootstrap, ExitScope, SourceConfiguration } from "./contracts.generated";
 
 const sampleImage = "sample.png";
 const maximumImageBytes = 4 << 20;
@@ -11,7 +11,7 @@ const pngSelection = "image.png/1";
 
 export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, report: (error: unknown) => void) {
   const client = connectAuthor(bootstrap, protocol, report);
-  let inspector: Execution | undefined;
+  let inspector: ExitScope | undefined;
   const query = async () => {
     if (!inspector) throw new Error("prepare the inspector before querying");
     const task = client.query(inspector, {

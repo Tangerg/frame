@@ -287,8 +287,8 @@ func (d wireMetadataDriver) Prepare(context.Context, framehost.Setup) ([]frame.E
 	return []frame.ExportValue{{Name: "member", Contract: d.point, Metadata: d.metadata, Value: "original value"}}, nil
 }
 
-func (d wireMetadataDriver) ValidateExport(instanceID string, export frame.ExportValue) error {
-	if !frame.ValidName(instanceID) || export.Name != "member" || export.Contract != d.point {
+func (d wireMetadataDriver) ValidateExport(export frame.ExportValue) error {
+	if export.Name != "member" || export.Contract != d.point {
 		return frame.ErrContractMismatch
 	}
 	if _, ok := export.Value.(string); !ok {

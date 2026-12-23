@@ -1,7 +1,14 @@
 import { Point, type ContractRef, type Lifetime } from "@frame/sdk";
-import { connectRealm, type RealmSession, type RealmTransport, select, type Use } from "@frame/runtime/browser";
+import {
+  connectRealm,
+  isControlRefusal,
+  type RealmSession,
+  type RealmTransport,
+  select,
+  type Use,
+} from "@frame/runtime/browser";
 import { compareJSONNumbers } from "@frame/sdk/json";
-import type { AcquireRequest, Execution } from "@frame/runtime/protocol";
+import type { AcquireRequest, ExitScope } from "@frame/runtime/protocol";
 import { decodeWireValue, type Converted, type Credentials, type PreviewMetadata } from "./api.generated.ts";
 import { DocumentServer } from "./document-server.ts";
 import { SerialActions } from "./serial-actions.ts";
@@ -11,14 +18,12 @@ const proofCapacity = 512;
 const preparationCapacity = 1;
 const selectionRule = "documents.html-preview-priority/1";
 const previewFormat = "html";
-const previewInactive = "preview activation has not completed; reconnect its Realm";
 
 interface Preview {
   mount(element: HTMLElement, document: Converted, theme: string, owner: Lifetime): void;
 }
 
 type PreviewState = { status: "acquiring"; request: AcquireRequest } | { status: "mounted"; use: Use };
-type PreviewActivation = { readonly execution: Execution; readonly lifetime: Lifetime; status: "preparing" | "active" };
 
 export class PreviewSession {
   readonly #server: DocumentServer;
@@ -26,7 +31,8 @@ export class PreviewSession {
   readonly #point: Point<PreviewMetadata, Preview>;
   readonly #previews: SerialActions;
   #credentials: Credentials;
-  #activation?: PreviewActivation;
+  // The execution that the Host named as the owner of every Use of the preview.
+  #owner?: ExitScope;
   #preview?: PreviewState;
 
   constructor(
@@ -47,17 +53,7 @@ export class PreviewSession {
       seal: () => this.#server.request("sealRealm", { token: this.#credentials.token }),
       preparationCapacity,
       onError: report,
-      authority: credentials.authority,
-      realm: credentials.realm,
       proofCapacity,
-      load: (plan, owner, modules) => {
-        const activation: PreviewActivation = { execution: plan.execution, lifetime: owner, status: "preparing" };
-        this.#activation = activation;
-        owner.observeExit((outcome) => {
-          if (outcome.status === "released" && this.#activation === activation) this.#activation = undefined;
-        });
-        return modules.load(plan, owner);
-      },
       remote: async () => {
         throw new Error("this consumer has no remote import contract");
       },
@@ -65,18 +61,12 @@ export class PreviewSession {
   }
 
   get description(): string {
-    const credentials = this.#credentials;
-    return `Realm ${credentials.realm.slice(0, 12)} / Host epoch ${credentials.authority.epoch}`;
+    return `Realm ${this.#credentials.realm.slice(0, 12)}`;
   }
 
   async activate(signal: AbortSignal): Promise<void> {
-    this.#assertConnected();
-    // Host activation joins the original instance after a lost reply.
-    await this.#server.request("activatePreview", this.#credentials, signal);
-    signal.throwIfAborted();
-    const activation = this.#activation;
-    if (!activation || activation.lifetime.closing) throw new Error(previewInactive);
-    activation.status = "active";
+    // Host activation joins the original execution after a lost reply.
+    this.#owner = await this.#server.request("activatePreview", { token: this.#credentials.token }, signal);
   }
 
   async reconnect(signal: AbortSignal): Promise<string> {
@@ -110,23 +100,8 @@ export class PreviewSession {
     return this.#previews.run(() => this.#releasePreview());
   }
 
-  async close(): Promise<void> {
-    try {
-      await this.#session.close();
-    } catch (cause) {
-      throw new Error("original preview session release did not complete", { cause });
-    }
-  }
-
-  #assertConnected(): void {
-    if (this.#session.connection !== "connected")
-      throw new Error("connect the original Realm before using its preview");
-  }
-
-  #activatedExecution(): Execution {
-    const activation = this.#activation;
-    if (activation?.status !== "active" || activation.lifetime.closing) throw new Error(previewInactive);
-    return activation.execution;
+  close(): Promise<void> {
+    return this.#session.close();
   }
 
   async #acquire(request: AcquireRequest): Promise<Use> {
@@ -136,8 +111,8 @@ export class PreviewSession {
       this.#preview = { status: "mounted", use };
       return use;
     } catch (error) {
-      // Only an uncertain grant keeps its original operation.
-      if (!this.#session.hasPendingAcquisition(request.operationId)) this.#preview = undefined;
+      // Any other failure leaves open whether the Host has acquired it.
+      if (isControlRefusal(error)) this.#preview = undefined;
       throw error;
     }
   }
@@ -150,9 +125,14 @@ export class PreviewSession {
     this.#preview = undefined;
   }
 
+  /** Asks again about an unanswered acquisition, whose Use nobody would close otherwise. */
   async #recover(): Promise<void> {
     if (this.#preview?.status !== "acquiring") return;
-    await this.#acquire(this.#preview.request);
+    try {
+      await this.#acquire(this.#preview.request);
+    } catch (error) {
+      if (this.#preview) throw error;
+    }
     await this.#closeUse();
   }
 
@@ -163,8 +143,10 @@ export class PreviewSession {
 
   async #mount(document: Converted, target: HTMLElement, current: () => boolean, signal: AbortSignal): Promise<void> {
     if (!current()) return;
-    this.#assertConnected();
-    const execution = this.#activatedExecution();
+    if (this.#session.connection !== "connected")
+      throw new Error("connect the original Realm before using its preview");
+    const owner = this.#owner;
+    if (!owner) throw new Error("preview activation has not completed; reconnect its Realm");
     await this.#releasePreview();
     signal.throwIfAborted();
     if (!current()) return;
@@ -181,24 +163,18 @@ export class PreviewSession {
           .slice(0, 1),
       (value) => decodeWireValue("PreviewMetadata", value),
     );
+    if (!choice.publicationIds.length) throw new Error("no approved preview is available");
     const use = await this.#acquire({
       operationId: crypto.randomUUID(),
-      execution,
+      owner,
       reads: snapshot.reads,
       selections: [choice],
     });
     try {
       signal.throwIfAborted();
-      const selected = snapshot.candidates.find((candidate) => candidate.publicationId === choice.publicationIds[0]);
-      if (!selected) throw new Error("no approved preview is available");
       const theme = await this.#server.request("theme", undefined, signal);
       signal.throwIfAborted();
-      const object = use.objects.find(
-        (object) =>
-          object.export.name === selected.source.export && object.export.contract.digest === this.#point.ref.digest,
-      );
-      if (!object) throw new Error("the original Use does not own the selected preview");
-      await use.with(object, this.#point, (preview) => {
+      await use.with(use.objects[0]!, this.#point, (preview) => {
         if (current()) preview.mount(target, document, theme.css, use.lifetime);
       });
       if (!current()) await this.#closeUse();

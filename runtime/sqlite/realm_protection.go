@@ -2,8 +2,14 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	json "encoding/json/v2"
+	"errors"
+	"maps"
+	"slices"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 const openRealmAttempts = attemptRecords + `
@@ -45,4 +51,79 @@ func (s *storeAuthority) UnsettledRealmProtection(ctx context.Context) (RealmPro
 		return RealmProtection{}, err
 	}
 	return result, nil
+}
+
+// SettleRealmExit settles what an earlier Host left behind once an exit in a
+// Realm is proven: one Use with everything delegated through it or, without a
+// useID, the whole execution. A scope of the current epoch only has to exist,
+// because the Host that runs it settles it.
+func (s *storeAuthority) SettleRealmExit(ctx context.Context, useID string, proof framehost.ExitProof) error {
+	if !proof.Valid() {
+		return frame.ErrInvalid
+	}
+	encodedUse, err := json.Marshal(UseProof{Realm: &proof})
+	if err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(proof)
+	if err != nil {
+		return err
+	}
+	return s.releaseProtection(ctx, func(ctx context.Context, tx Executor) error {
+		execution, err := exitedExecution(ctx, tx, useID, proof)
+		if err != nil || execution.Epoch == s.epoch {
+			return err
+		}
+		covered, err := coveredUses(ctx, tx, execution.ID, useID)
+		if err != nil {
+			return err
+		}
+		for _, id := range covered {
+			if _, err := tx.ExecContext(ctx, settleUse, encodedUse, id); err != nil {
+				return err
+			}
+		}
+		if useID != "" {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, settleAttempt, encoded, true, execution.ID)
+		return err
+	})
+}
+
+// exitedExecution finds the execution that a proof names in its own Realm, and
+// requires a named Use to be one of its.
+func exitedExecution(ctx context.Context, tx Reader, useID string, proof framehost.ExitProof) (framehost.Attempt, error) {
+	var row protectedRecord
+	execution, err := row.attempt(tx.QueryRowContext(ctx, attemptByID, proof.AttemptID))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && execution.Attempt.Realm != proof.Realm {
+		return framehost.Attempt{}, framehost.ErrStaleBinding
+	}
+	if err != nil || useID == "" {
+		return execution.Attempt, err
+	}
+	use, err := row.use(tx.QueryRowContext(ctx, useByID, useID))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && use.Approval.ExecutionID != execution.Attempt.ID {
+		return framehost.Attempt{}, framehost.ErrStaleBinding
+	}
+	return execution.Attempt, err
+}
+
+const openUsesOfExecution = useRecords + ` WHERE execution_id=? AND proof IS NULL`
+
+// coveredUses names the open Uses that an exit settles. Following the parents
+// of any Use ends at the empty name, which therefore stands for the execution.
+func coveredUses(ctx context.Context, tx Reader, executionID, useID string) ([]string, error) {
+	parents := make(map[string]string)
+	if err := visitRecords(ctx, tx, openUsesOfExecution, (*protectedRecord).use, func(record UseRecord) {
+		parents[record.Approval.ID] = record.Approval.ParentID
+	}, executionID); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Collect(maps.Keys(parents)), func(id string) bool {
+		for id != useID && id != "" {
+			id = parents[id]
+		}
+		return id != useID
+	}), nil
 }

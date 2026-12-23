@@ -108,10 +108,12 @@ Drivers construct the Host vocabulary `host.Attempt`, `host.ExitProof`,
   Realm, epoch and scope grant, verified in the admission transaction.
   `ApproveUse` returns the commit state separately from diagnostics; `SettleUse`
   records the Host's `frame.ReleaseProof` after comparing the stored request.
-  After reopening, `ReleaseRealmUse` requires the Realm's exit proof.
-- `Attempt`, `Use`, `PendingAttempts`, `UnsettledUses`, `ExecutionDependencies`
-  and `ObserveProtection` read verified records in one committed view. A runner
-  crash, lost connection or new epoch never proves exit.
+- After reopening, `SettleRealmExit` settles what an earlier Host left in a Realm
+  from the proof of its exit: one Use with everything delegated through it, or a
+  whole execution.
+- `Attempt`, `Use`, `PendingAttempts`, `UnsettledRealmProtection`,
+  `ExecutionDependencies` and `ObserveProtection` read verified records in one
+  committed view. A runner crash, lost connection or new epoch never proves exit.
 - An attempt and a Use each exit once. The first proof stands, and a later one
   can only complete its handoff. Releases run under `Admission.Maintenance`.
   Corruption found while advancing protection raises the recovery barrier.
@@ -120,28 +122,18 @@ Drivers construct the Host vocabulary `host.Attempt`, `host.ExitProof`,
 configuration bytes and protection records. Exit proofs use their own
 `MaxExitEvidenceBytes` limit so an admitted execution can record its release.
 
-## Browser history capacity
+## Browser Realms
 
-`Config.MaxRealmHistoryBytes` (default 256 MiB) bounds retained Realm credential
-fields, receipt identities and digests, completed receipts and the reserved reply
-envelope of unfinished operations. The total is charged in the same transaction
-as each row change and verified on reopen.
-
-`RegisterRealm` returns its `CommitState`; after an indeterminate commit,
-`RealmOperation` resolves the credential by its opening operation ID.
-`ReserveRealmReceipt` fixes the request digest before the operation starts and
-returns a `ReceiptReservation` that the caller must settle with `Record`;
-`sql.ErrNoRows` proves the reservation rolled back. Exhaustion returns
-`frame.ErrCapacity`; replay of an admitted operation needs no new capacity.
-
-A new epoch discards its predecessor's live control replies but keeps Realm
-verifiers for original cleanup. Nothing evicts history to invent exit proof;
-reopen with a larger budget when retained responsibility fills it.
+`RegisterRealm` stores the operation that opened a Realm and a verifier of its
+resume token, never the token, and returns its `CommitState`. After an
+indeterminate commit, `RealmOperation` resolves the credential by that operation
+ID. `MarkRealmDestroyed` records that the trusted host witnessed the end of the
+Realm's document, from which a later Host proves the exit of all its executions.
 
 ## Reopen, replace and back up
 
 Reopen with the same owner schemas. Before replacing a deployment, stop new admissions, join runner and browser executions and settle
-their proofs and receipts. A fresh directory is a new authority. Back up after closing the
+their proofs. A fresh directory is a new authority. Back up after closing the
 authority, keeping the database, WAL and application state together. A restored
 backup holds evidence, but surviving executions are still confirmed by their
 original runner or Realm.

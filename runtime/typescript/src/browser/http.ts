@@ -1,5 +1,5 @@
 import { RealmError } from "./error.js";
-import { FrameError, type CloseOutcome, type ContractRef, type Lifetime } from "@frame/sdk";
+import type { CloseOutcome, Lifetime } from "@frame/sdk";
 import { readResponseBytes } from "@frame/sdk/browser";
 import { potentiallyTrustworthy } from "./trust.js";
 import { parseFrozenJSON, stringifyJSON } from "@frame/sdk/json";
@@ -7,21 +7,9 @@ import {
   CONTROL_MUTATIONS,
   decodeControlOutput,
   isControlProblem,
+  PROTOCOL,
   type ControlInputs,
   type ControlOutputs,
-} from "../protocol.generated.js";
-import type {
-  AcquireRequest,
-  DecisionResult,
-  ExitScope,
-  Poll,
-  PublicationRequest,
-  PublicationResult,
-  ReadyReport,
-  RouteGrant,
-  Snapshot,
-  UseGrant,
-  Withdrawal,
 } from "../protocol.generated.js";
 import type { HostControl } from "./control.js";
 
@@ -71,28 +59,30 @@ export class HTTPControl implements HostControl {
     }, "control-credential");
   }
 
-  async #request<K extends keyof ControlInputs>(
+  async request<K extends keyof ControlInputs>(
     method: K,
     input: ControlInputs[K],
     signal?: AbortSignal,
   ): Promise<ControlOutputs[K]> {
     signal?.throwIfAborted();
-    const body = stringifyJSON({ method, input });
+    const body = stringifyJSON({ protocol: PROTOCOL, method, input });
     if (new TextEncoder().encode(body).byteLength > this.#maximumMessageBytes)
-      return Promise.reject(new RealmError("capacity", "control request capacity exceeded before transmission"));
+      throw new RealmError("capacity", "control request capacity exceeded before transmission");
+    let reply: Promise<ControlOutputs[K]>;
     try {
-      // Only synchronous work admission can prove the transport never started.
-      return this.#lifetime.run((owner) => this.#send(method, body, signal ? AbortSignal.any([owner, signal]) : owner));
+      reply = this.#lifetime.run((owner) =>
+        this.#send(method, body, signal ? AbortSignal.any([owner, signal]) : owner),
+      );
     } catch (cause) {
-      if (cause instanceof FrameError && (cause.code === "closed" || cause.code === "capacity"))
-        throw new RealmError(cause.code, "control transport refused work before dispatch", { cause });
-      throw cause;
+      // Only the Host can refuse a request. This one never left, so it can be asked again.
+      throw new RealmError("unavailable", "control transport accepts no request", { cause });
     }
+    return reply;
   }
 
   async #send<K extends keyof ControlInputs>(method: K, body: string, signal: AbortSignal): Promise<ControlOutputs[K]> {
-    signal.throwIfAborted();
-    const mutating = mutations.has(method);
+    const unanswered = (message: string, cause?: unknown) =>
+      new RealmError(mutations.has(method) ? "outcome_unknown" : "unavailable", message, { cause });
     let response: Response;
     try {
       response = await this.#fetch(this.#endpoint, {
@@ -104,11 +94,7 @@ export class HTTPControl implements HostControl {
         signal,
       });
     } catch (cause) {
-      throw new RealmError(
-        mutating ? "outcome_unknown" : "unavailable",
-        "control transport did not return a response",
-        { cause },
-      );
+      throw unanswered("control transport did not return a response", cause);
     }
     let value: unknown;
     try {
@@ -116,62 +102,20 @@ export class HTTPControl implements HostControl {
         new TextDecoder("utf-8", { fatal: true }).decode(await readResponseBytes(response, this.#maximumMessageBytes)),
       );
     } catch (cause) {
-      throw new RealmError(
-        mutating ? "outcome_unknown" : "unavailable",
-        "control response is incomplete or malformed",
-        { cause },
-      );
+      throw unanswered("control response is incomplete or malformed", cause);
     }
     if (!response.ok) {
       if (isControlProblem(value)) throw new RealmError(value.code, value.message);
-      throw new RealmError(mutating ? "outcome_unknown" : "unavailable", "control operation was not confirmed");
+      throw unanswered("control operation was not confirmed");
     }
     try {
       return decodeControlOutput(method, value);
     } catch (cause) {
-      throw new RealmError(
-        mutating ? "outcome_unknown" : "unavailable",
-        "control response does not match its declared message",
-        { cause },
-      );
+      throw unanswered("control response does not match its declared message", cause);
     }
   }
 
-  close(signal?: AbortSignal): Promise<CloseOutcome> {
-    return this.#lifetime.close(signal);
-  }
-
-  admitPlan(executionId: string, signal?: AbortSignal): Promise<void> {
-    return this.#request("admitPlan", executionId, signal);
-  }
-  ready(report: ReadyReport, signal?: AbortSignal): Promise<DecisionResult> {
-    return this.#request("ready", report, signal);
-  }
-  acquire(request: AcquireRequest, signal?: AbortSignal): Promise<UseGrant> {
-    return this.#request("acquire", request, signal);
-  }
-  validateUse(grant: UseGrant, signal?: AbortSignal): Promise<void> {
-    return this.#request("validateUse", grant, signal);
-  }
-  validateRoute(grant: RouteGrant, signal?: AbortSignal): Promise<ContractRef> {
-    return this.#request("validateRoute", grant, signal);
-  }
-  snapshot(points: readonly ContractRef[], signal?: AbortSignal): Promise<Snapshot> {
-    return this.#request("snapshot", points, signal);
-  }
-  publish(request: PublicationRequest, signal?: AbortSignal): Promise<PublicationResult> {
-    return this.#request("publish", request, signal);
-  }
-  publication(operationId: string, signal?: AbortSignal): Promise<PublicationResult> {
-    return this.#request("publication", operationId, signal);
-  }
-  withdraw(request: Withdrawal, signal?: AbortSignal): Promise<DecisionResult> {
-    return this.#request("withdraw", request, signal);
-  }
-  prove(exited: ExitScope, signal?: AbortSignal): Promise<void> {
-    return this.#request("prove", exited, signal);
-  }
-  poll(input: ControlInputs["poll"], signal?: AbortSignal): Promise<Poll> {
-    return this.#request("poll", input, signal);
+  close(): Promise<CloseOutcome> {
+    return this.#lifetime.close();
   }
 }

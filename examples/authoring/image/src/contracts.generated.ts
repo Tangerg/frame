@@ -31,11 +31,6 @@ const matchesWireActivationRequest: (value: unknown) => value is ActivationReque
   ["unit", (member) => matchesWireUnitID(member)],
 ]);
 
-const matchesWireAuthority: (value: unknown) => value is Authority = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["epoch", (member) => typeof member === "string"],
-]);
-
 const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject([
   ["origin", (member) => typeof member === "string"],
   ["credentials", (member) => matchesWireCredentials(member)],
@@ -43,7 +38,6 @@ const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject(
 
 const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["authority", (member) => matchesWireAuthority(member)],
   ["realm", (member) => matchesWireRealmID(member)],
   ["token", (member) => typeof member === "string"],
   ["resumeToken", (member) => typeof member === "string"],
@@ -54,9 +48,9 @@ const matchesWireDimensions: (value: unknown) => value is Dimensions = wireObjec
   ["height", (member) => typeof member === "number" && Number.isInteger(member) && member >= 0 && member <= 4294967295],
 ]);
 
-const matchesWireExecution: (value: unknown) => value is Execution = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["generation", (member) => typeof member === "string"],
+const matchesWireExitScope: (value: unknown) => value is ExitScope = wireObject([
+  ["executionId", (member) => typeof member === "string"],
+  ["useId", (member) => typeof member === "string", "optional"],
 ]);
 
 const matchesWireImageFormat: (value: unknown) => value is ImageFormat = wireObject([
@@ -81,7 +75,7 @@ const httpOperations = {
     path: "/activate",
     status: 200,
     accepts: matchesWireActivationRequest,
-    returns: matchesWireExecution,
+    returns: matchesWireExitScope,
   },
   ["sealRealm"]: {
     method: "POST",
@@ -132,11 +126,10 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
 
 const wireValues = {
   ["ActivationRequest"]: matchesWireActivationRequest,
-  ["Authority"]: matchesWireAuthority,
   ["Bootstrap"]: matchesWireBootstrap,
   ["Credentials"]: matchesWireCredentials,
   ["Dimensions"]: matchesWireDimensions,
-  ["Execution"]: matchesWireExecution,
+  ["ExitScope"]: matchesWireExitScope,
   ["ImageFormat"]: matchesWireImageFormat,
   ["RealmID"]: matchesWireRealmID,
   ["SourceConfiguration"]: matchesWireSourceConfiguration,
@@ -156,11 +149,6 @@ export interface ActivationRequest {
   readonly unit: UnitID;
 }
 
-export interface Authority {
-  readonly id: string;
-  readonly epoch: string;
-}
-
 export interface Bootstrap {
   readonly origin: string;
   readonly credentials: Credentials;
@@ -168,7 +156,6 @@ export interface Bootstrap {
 
 export interface Credentials {
   readonly maxMessageBytes: import("@frame/sdk/json").JSONNumber;
-  readonly authority: Authority;
   readonly realm: RealmID;
   readonly token: string;
   readonly resumeToken: string;
@@ -179,9 +166,9 @@ export interface Dimensions {
   readonly height: number;
 }
 
-export interface Execution {
-  readonly id: string;
-  readonly generation: string;
+export interface ExitScope {
+  readonly executionId: string;
+  readonly useId?: string;
 }
 
 export interface ImageFormat {

@@ -18,10 +18,9 @@ type Driver interface {
 }
 
 // ExportValidator admits a driver's host-side representation when its execution
-// realm cannot expose the contract's local Go implementation. The driver must
-// validate the value against the original instance and export identity.
+// realm cannot expose the contract's local Go implementation.
 type ExportValidator interface {
-	ValidateExport(instanceID string, export frame.ExportValue) error
+	ValidateExport(export frame.ExportValue) error
 }
 
 // RealmDriver creates separate actual instances for each explicitly addressed

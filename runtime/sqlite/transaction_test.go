@@ -148,6 +148,13 @@ func installTransactionFault(t *testing.T, store Store, fault transactionFault) 
 	return path
 }
 
+// InstallTransactionFault lets external tests compose the public Bridge with the
+// same real fault boundary, without adding an injection port to production.
+func InstallTransactionFault(t *testing.T, store Store, before, after func(string) error) {
+	t.Helper()
+	installTransactionFault(t, store, transactionFault{beforeExec: before, afterExec: after})
+}
+
 func insertFaultDocument(ctx context.Context, tx Executor, id string) ([]byte, error) {
 	_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES(?,'converter',?,1)`, id, framevalue.Hash([]byte("original-release")))
 	return []byte("document:" + id), err

@@ -51,7 +51,7 @@ type realmOperation struct {
 }
 
 var realmOperations = []realmOperation{
-	realmCommand("activate", "/activate", http.StatusOK, func(ctx context.Context, bridge *browser.Bridge, target RealmTarget, input ActivationRequest) (browser.Execution, error) {
+	realmCommand("activate", "/activate", http.StatusOK, func(ctx context.Context, bridge *browser.Bridge, target RealmTarget, input ActivationRequest) (browser.ExitScope, error) {
 		return bridge.ActivateUnit(ctx, target.Token, frame.UnitRef{ReleaseRef: target.Release, UnitID: input.Unit})
 	}),
 	realmCommand("sealRealm", "/realm/seal", http.StatusNoContent, func(ctx context.Context, bridge *browser.Bridge, target RealmTarget, _ struct{}) (struct{}, error) {

@@ -1,309 +1,131 @@
 import { RealmError } from "./error.js";
-import { captureProtocol } from "../protocol-capture.js";
-import { Lifetime, Point, sameContract, type CloseOutcome, type ContractRef, type Unit } from "@frame/sdk";
-import { canonicalJSON } from "@frame/sdk/json";
-import type {
-  Execution,
-  Import,
-  LocalExport,
-  LocalPlan,
-  ObjectRef,
-  PlannedUnit,
-  PreparedObject,
-  RemoteImport,
-} from "../protocol.generated.js";
-import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
-import { ReadySubmission } from "./preparation.js";
-import type { ProofOutbox } from "./outbox.js";
+import {
+  sameContract,
+  type Awaitable,
+  type ContractRef,
+  type Contribution,
+  type Lifetime,
+  type Unit,
+} from "@frame/sdk";
+import { canonicalJSON, parseJSON } from "@frame/sdk/json";
+import type { Import, LocalPlan, PreparedObject, ReadyReport, RemoteImport } from "../protocol.generated.js";
+import { askHost, type ControlChannel } from "./control.js";
+import type { RealmObject, RealmObjects } from "./objects.js";
+import type { RealmScope } from "./scope.js";
 
-interface OwnedObject {
-  readonly reference: ObjectRef;
-  readonly lifetime: Lifetime;
-  value: unknown;
+export interface UnitAdapters {
+  load(plan: LocalPlan, lifetime: Lifetime): Awaitable<Unit>;
+  remote(binding: RemoteImport, lifetime: Lifetime): Awaitable<NonNullable<unknown>>;
 }
 
-export type ObjectResource = Readonly<OwnedObject>;
+type Providers = ReadonlyMap<string, RealmObject>;
 
-export interface UnitResource {
-  readonly unit: AdmittedUnit;
-  readonly lifetime: Lifetime;
+const mismatch = (message: string) => new RealmError("contract_mismatch", message);
+
+function hasExactly(record: object, names: readonly string[]): boolean {
+  return Object.keys(record).length === names.length && names.every((name) => Object.hasOwn(record, name));
 }
 
-export interface ExecutionHandle {
-  readonly identity: Execution;
-  readonly objects: readonly ObjectRef[];
-  close(signal?: AbortSignal): Promise<CloseOutcome>;
-  wait(signal?: AbortSignal): Promise<CloseOutcome>;
+function approvedContract({ local, remote, absent }: Import, providers: Providers): ContractRef {
+  if (local !== undefined) return providers.get(local)!.reference.contract;
+  return absent ?? remote!.source.contract;
 }
 
-// Terminal handles must not retain Realm indexes or authenticated control callbacks.
-function executionView(
-  identity: Execution,
-  objects: ReadonlyMap<string, ObjectResource>,
-  lifetime: Lifetime,
-): ExecutionHandle {
-  return Object.freeze({
-    identity,
-    get objects() {
-      return Object.freeze([...objects.values()].map((entry) => entry.reference));
-    },
-    close: (signal?: AbortSignal) => lifetime.close(signal),
-    wait: (signal?: AbortSignal) => lifetime.wait(signal),
-  });
-}
-
-type AdmittedImport = Pick<Import, "slot"> &
-  ({ readonly local: LocalExport } | { readonly remote: RemoteImport } | { readonly absent: ContractRef });
-
-export interface AdmittedUnit extends Omit<PlannedUnit, "imports"> {
-  readonly imports: readonly AdmittedImport[];
-}
-
-function checkDeclaredImports(unit: AdmittedUnit, definition: Unit): void {
-  if (Object.keys(definition.imports).length !== unit.imports.length)
-    throw new RealmError("contract_mismatch", "module imports differ from the approved slots");
-  for (const binding of unit.imports) {
-    const declared = definition.imports[binding.slot];
-    if (!Object.hasOwn(definition.imports, binding.slot) || !declared)
-      throw new RealmError("contract_mismatch", "module is missing an approved import slot");
-    const { contract, optional } = declared;
-    const ref = contract?.ref;
-    const expected =
-      "local" in binding
-        ? binding.local.contract
-        : "remote" in binding
-          ? binding.remote.source.contract
-          : binding.absent;
-    if (!ref || typeof optional !== "boolean" || !sameContract(ref, expected))
-      throw new RealmError("contract_mismatch", "import slot contract differs from the approved binding");
-    if ("absent" in binding && !optional)
-      throw new RealmError("contract_mismatch", "required import was approved as absent");
-  }
-}
-
-function checkDeclaredExports(unit: PlannedUnit, definition: Unit): void {
-  if (Object.keys(definition.exports).length !== unit.exports.length)
-    throw new RealmError("contract_mismatch", "module exports differ from the approved declaration");
-  for (const declared of unit.exports) {
-    const exported = definition.exports[declared.name];
-    if (
-      !Object.hasOwn(definition.exports, declared.name) ||
-      !exported ||
-      !sameContract(exported.ref, declared.contract)
-    )
-      throw new RealmError("contract_mismatch", "module exports an unapproved contract");
-  }
-}
-
-function pointExport(exported: unknown): { metadata: unknown; value: unknown } {
+// The Host approved the bytes of a module, not what those bytes declare.
+function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, imports, exports }: Unit): void {
+  if (id !== unit.source.unitId) throw mismatch("module does not declare the approved unit");
+  const slots = unit.imports.map(({ slot }) => slot);
+  const bound = (approved: Import) => {
+    const { contract, optional } = imports[approved.slot]!;
+    return sameContract(contract.ref, approvedContract(approved, providers)) && (optional || !approved.absent);
+  };
+  if (!hasExactly(imports, slots) || !unit.imports.every(bound))
+    throw mismatch("module imports differ from the approved bindings");
+  const names = unit.exports.map(({ name }) => name);
   if (
-    typeof exported !== "object" ||
-    exported === null ||
-    !Object.hasOwn(exported, "metadata") ||
-    !Object.hasOwn(exported, "value")
+    !hasExactly(exports, names) ||
+    !unit.exports.every(({ name, contract }) => sameContract(exports[name]!.ref, contract))
   )
-    throw new RealmError("contract_mismatch", "point export requires metadata and a value");
-  return exported as { metadata: unknown; value: unknown };
+    throw mismatch("module exports differ from the approved declaration");
 }
 
-// Prepared values live under their original execution until their own lifetime releases.
-export class ExecutionResources {
+/** What setup returned for one export: the value to provide and, for a Point, its metadata. */
+function preparedExport({ kind }: ContractRef, exported: unknown): { value: unknown; metadataJson?: string } {
+  if (kind !== "point") {
+    if (kind === "service" && exported == null) throw mismatch("service implementation is missing");
+    return { value: exported };
+  }
+  const { metadata, value } = (exported ?? {}) as Partial<Contribution<unknown, unknown>>;
+  if (metadata === undefined || value == null) throw mismatch("point export requires metadata and a value");
+  return { value, metadataJson: canonicalJSON(metadata) };
+}
+
+/**
+ * One approved preparation of a Unit. Its Host or a failure ends it. Losing the
+ * channel does not: the one in charge afterwards reports the same result.
+ */
+export class BrowserExecution {
   readonly plan: LocalPlan;
-  readonly lifetime: Lifetime;
-  readonly view: ExecutionHandle;
-  readonly unit: AdmittedUnit;
-  readonly #providers = new Set<Lifetime>();
-  readonly #fingerprint: string;
-  #admitted = false;
-  #owned?: UnitResource;
-  readonly #objects = new Map<string, OwnedObject>();
-  readonly #preparation = new ControlOperation<ExecutionHandle>();
-  #ready?: ReadySubmission;
+  readonly scope: RealmScope;
+  readonly #adapters: UnitAdapters;
+  readonly #objects: RealmObjects;
+  #report?: Promise<ReadyReport>;
 
-  constructor(
-    plan: LocalPlan,
-    executions: ReadonlyMap<string, ExecutionResources>,
-    outbox: ProofOutbox,
-    settled: () => void,
-  ) {
+  constructor(plan: LocalPlan, scope: RealmScope, adapters: UnitAdapters, objects: RealmObjects) {
     this.plan = plan;
-    this.#fingerprint = canonicalJSON(plan);
-    this.#inspectImports(plan.unit, executions);
-    this.unit = plan.unit;
-    const reservation = outbox.reserve(settled);
-    this.lifetime = new Lifetime(`execution:${plan.execution.id}`);
-    this.view = executionView(plan.execution, this.#objects, this.lifetime);
-    // A lost admission reply leaves unknown whether the Host waits for this exit,
-    // so every execution states it.
-    this.lifetime.observeExit((outcome) => {
-      if (outcome.status !== "released") return;
-      reservation.record({ executionId: plan.execution.id });
-      for (const object of this.#objects.values()) this.forgetReleasedObject(object.reference);
-      this.#owned = undefined;
-      this.#providers.clear();
-      this.#ready = undefined;
-    });
+    this.scope = scope;
+    this.#adapters = adapters;
+    this.#objects = objects;
   }
 
-  #inspectImports(
-    unit: PlannedUnit,
-    executions: ReadonlyMap<string, ExecutionResources>,
-  ): asserts unit is AdmittedUnit {
-    const slots = new Set<string>();
-    for (const { slot, local, remote, absent } of unit.imports) {
-      if (slots.has(slot)) throw new RealmError("invalid_plan", "import slot was approved twice");
-      slots.add(slot);
-      if ([local, remote, absent].filter(Boolean).length !== 1)
-        throw new RealmError("invalid_plan", "import slot requires exactly one approved source");
-      if (remote && remote.source.contract.mode !== "portable")
-        throw new RealmError("contract_mismatch", "remote import requires a portable contract");
-      if (!local) continue;
-      if (local.instanceId === this.plan.execution.id)
-        throw new RealmError("invalid_plan", "approved unit has a dependency cycle");
-      const execution = executions.get(local.instanceId);
-      const provider = execution && execution.#owned;
-      if (
-        !provider?.unit.exports.some(
-          (entry) => entry.name === local.name && sameContract(entry.contract, local.contract),
-        )
-      )
-        throw new RealmError("invalid_plan", "local import does not identify an exact planned export");
-      this.#providers.add(provider.lifetime);
-    }
+  /** Repeating this prepares nothing twice. It asks again what the Host has yet to answer. */
+  async prepare(channel: () => ControlChannel): Promise<void> {
+    await this.scope.admit(channel());
+    this.#report ??= this.#prepareOnce();
+    const report = await this.#report;
+    await askHost(this.scope.lifetime, channel(), "ready", report);
   }
 
-  verify(plan: LocalPlan): void {
-    if (canonicalJSON(plan) !== this.#fingerprint)
-      throw new RealmError("stale_binding", "execution identity cannot be relabeled or restarted");
-  }
-
-  /** Whether the Host has yet to answer a plan this Runtime may still start. */
-  get unanswered(): boolean {
-    return !this.#admitted && !this.lifetime.closing;
-  }
-
-  /** Only an admitted execution may run anything. A refusal is final; an uncertain reply can be asked again. */
-  async admit(channel: ControlChannel): Promise<void> {
-    if (this.#admitted) return;
+  async #prepareOnce(): Promise<ReadyReport> {
     try {
-      await this.lifetime.withWork((owner) =>
-        channel.observe((control, signal) => control.admitPlan(this.plan.execution.id, signal), owner),
-      );
+      return { executionId: this.plan.executionId, objects: await this.#setup() };
     } catch (error) {
-      if (isControlRefusal(error)) await this.lifetime.close();
+      await this.scope.lifetime.close();
       throw error;
     }
-    this.#admitted = true;
   }
 
-  get prepared(): boolean {
-    return this.#ready !== undefined;
-  }
-
-  prepare(channel: ControlChannel, work: () => Promise<ExecutionHandle>): Promise<ExecutionHandle> {
-    return this.#preparation.run(channel, work);
-  }
-
-  get instance(): UnitResource {
-    if (!this.#owned) throw new RealmError("permission_denied", "execution has not acquired its instance");
-    return this.#owned;
-  }
-
-  verifyDefinition(definition: Unit): void {
-    if (definition.id !== this.unit.source.unitId)
-      throw new RealmError("contract_mismatch", "module does not declare the approved unit");
-    checkDeclaredExports(this.unit, definition);
-    checkDeclaredImports(this.unit, definition);
-  }
-
-  ownInstance(): UnitResource {
-    this.lifetime.assertOpen();
-    const unit = this.unit;
-    const lifetime = this.lifetime.branch(`instance:${this.plan.execution.id}`);
-    for (const provider of this.#providers) {
-      if (provider.closing) throw new RealmError("stale_binding", "approved provider has exited");
-      lifetime.dependsOn(provider);
-    }
-    this.#providers.clear();
-    const owned = Object.freeze({ unit, lifetime });
-    this.#owned = owned;
-    return owned;
-  }
-
-  stageExports(definition: Unit, exports: Record<string, unknown>): PreparedObject[] {
-    const { unit, lifetime: owner } = this.instance;
-    return unit.exports.map((declared) => {
-      if (!Object.hasOwn(exports, declared.name))
-        throw new RealmError("contract_mismatch", "declared export was not prepared");
-      const exported = exports[declared.name];
-      if (declared.contract.kind === "point") {
-        const { metadata, value } = pointExport(exported);
-        const object = this.stageContribution(
-          definition.exports[declared.name] as Point<unknown, unknown>,
-          declared.name,
-          value,
-          owner,
-        );
-        return { object, metadataJson: canonicalJSON(metadata) };
-      }
-      if (declared.contract.kind === "service" && exported == null)
-        throw new RealmError("contract_mismatch", "service implementation is missing");
-      return { object: this.#retain(declared.name, declared.contract, exported, owner) };
-    });
-  }
-
-  stageContribution<M, V>(point: Point<M, V>, key: string, value: V, owner: Lifetime): ObjectRef {
-    if (value == null) throw new RealmError("contract_mismatch", "point implementation is missing");
-    if (!this.unit.exports.some((item) => sameContract(item.contract, point.ref)))
-      throw new RealmError("permission_denied", "unit did not declare this public contribution contract");
-    return this.#retain(key, point.ref, value, owner);
-  }
-
-  #retain(name: string, contract: ContractRef, value: unknown, lifetime: Lifetime): ObjectRef {
-    lifetime.assertOpen();
-    if (!name || this.#objects.has(name))
-      throw new RealmError("invalid_plan", "export name is empty or already prepared");
-    const reference = captureProtocol("ObjectRef", {
-      export: { instanceId: this.plan.execution.id, name, contract },
-      objectId: crypto.randomUUID(),
-    });
-    this.#objects.set(name, { reference, value, lifetime });
-    return reference;
-  }
-
-  objectNamed(name: string): ObjectResource | undefined {
-    return this.#objects.get(name);
-  }
-
-  finishPreparation(objects: PreparedObject[]): void {
-    this.lifetime.assertOpen();
-    if (this.#ready) throw new RealmError("invalid_plan", "execution has already prepared its report");
-    this.#ready = new ReadySubmission(
-      captureProtocol("ReadyReport", {
-        operationId: crypto.randomUUID(),
-        authority: this.plan.authority,
-        realm: this.plan.realm,
-        execution: this.plan.execution,
-        objects,
-      }),
-      this.lifetime,
+  async #setup(): Promise<PreparedObject[]> {
+    const { plan } = this;
+    const { lifetime } = this.scope;
+    const { imports, configurationJson } = plan.unit;
+    // The providers stay as long as this execution, so they are borrowed before any of it runs.
+    const providers = new Map(
+      imports.flatMap(({ local }) => (local === undefined ? [] : [[local, this.#objects.borrow(local, lifetime)]])),
     );
+    const definition = await lifetime.run(() => this.#adapters.load(plan, lifetime));
+    checkDeclaration(plan, providers, definition);
+    const values: Record<string, unknown> = Object.create(null);
+    for (const { slot, local, remote } of imports) {
+      if (remote) values[slot] = await lifetime.run(() => this.#adapters.remote(remote, lifetime));
+      else values[slot] = local === undefined ? undefined : providers.get(local)!.value;
+    }
+    const context = Object.freeze({
+      imports: Object.freeze(values),
+      configuration: parseJSON(configurationJson),
+      lifetime,
+    });
+    return this.#provide(await lifetime.run(() => definition.setup(context as Parameters<Unit["setup"]>[0])));
   }
 
-  async submitReady(channel: ControlChannel): Promise<ExecutionHandle> {
-    this.lifetime.assertOpen();
-    if (!this.#ready) throw new RealmError("invalid_plan", "execution has no prepared report");
-    await this.#ready.submit(channel);
-    this.lifetime.assertOpen();
-    return this.view;
-  }
-
-  forgetReleasedObject(reference: ObjectRef): void {
-    const object = this.#objects.get(reference.export.name);
-    if (object?.reference !== reference) return;
-    if (object.lifetime.exit?.outcome.status !== "released")
-      throw new RealmError("close_unconfirmed", "object owner has not confirmed release");
-    object.value = undefined;
-    this.#objects.delete(reference.export.name);
+  #provide(exported: Readonly<Record<string, unknown>>): PreparedObject[] {
+    const { exports } = this.plan.unit;
+    const names = exports.map(({ name }) => name);
+    if (!hasExactly(exported, names)) throw mismatch("actual export set differs from its declaration");
+    return exports.map(({ name, contract }) => {
+      const { value, ...described } = preparedExport(contract, exported[name]);
+      const { objectId } = this.#objects.provide(name, contract, value, this.scope.lifetime);
+      return { export: name, objectId, ...described };
+    });
   }
 }

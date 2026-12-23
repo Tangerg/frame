@@ -1,7 +1,6 @@
 package browser
 
 import (
-	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -9,14 +8,9 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Identity, capacity and persisted evidence must use the same wire spelling.
-// Escaping also preserves the maximum name expansion reserved for exit proofs.
+// Request identity, capacity and persisted evidence must use the same wire spelling.
 func marshalControl(value any) ([]byte, error) {
 	return json.Marshal(value, json.Deterministic(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true))
-}
-
-func sameWire[T any](a, b T) bool {
-	return bytes.Equal(wireBytes(a), wireBytes(b))
 }
 
 func wireBytes(value any) []byte {

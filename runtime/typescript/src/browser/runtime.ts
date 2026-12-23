@@ -1,110 +1,57 @@
 import { RealmError } from "./error.js";
 import { captureProtocol } from "../protocol-capture.js";
-import {
-  Lifetime,
-  Point,
-  Event,
-  sameContract,
-  type Awaitable,
-  type CloseOutcome,
-  type Imports,
-  type Setup,
-  type Unit,
-} from "@frame/sdk";
-import { parseJSON } from "@frame/sdk/json";
+import { Lifetime, sameContract, type Awaitable, type Contribution, type Event, type Point } from "@frame/sdk";
 import type {
+  AcquiredUse,
   AcquireRequest,
-  Authority,
-  Execution,
   ExitScope,
-  LocalExport,
   LocalPlan,
-  PreparedObject,
   Poll,
-  PollRequest,
   RealmID,
-  RemoteImport,
   RouteGrant,
-  UseGrant,
 } from "../protocol.generated.js";
-import { decodeProtocolValue, PROTOCOL } from "../protocol.generated.js";
+import { retryable } from "../retryable.js";
 import { ControlChannel, type ConnectionState, type HostControl } from "./control.js";
-import { observePromise } from "../promise-observation.js";
-import { exportKey, sameAuthority, sameExecution, sameScope } from "./identity.js";
-import { Publication, type PublicationChannel, type PublicationHandle } from "./publication.js";
+import { BrowserExecution, type UnitAdapters } from "./execution.js";
+import { RealmObjects } from "./objects.js";
 import { ProofOutbox } from "./outbox.js";
-import { UseAdmission, type Use } from "./use.js";
-import {
-  ExecutionResources,
-  type AdmittedUnit,
-  type ExecutionHandle,
-  type ObjectResource,
-  type UnitResource,
-} from "./execution.js";
+import { openPublication, type Publication } from "./publication.js";
+import { eventRoute, type EventRoute } from "./route.js";
+import { RealmScope } from "./scope.js";
+import { BrowserUse, type Use } from "./use.js";
 
-export interface RuntimeOptions {
-  readonly authority: Authority;
-  readonly realm: RealmID;
+export interface RuntimeOptions extends UnitAdapters {
   readonly control: HostControl;
   readonly proofCapacity: number;
-  load(plan: LocalPlan, lifetime: Lifetime): Awaitable<Unit>;
-  remote(binding: RemoteImport, lifetime: Lifetime): Awaitable<NonNullable<unknown>>;
 }
 
-export interface EventRoute<T> {
-  dispatch(payload: T): Promise<void>;
-  close(signal?: AbortSignal): Promise<CloseOutcome>;
-}
-
-function eventRouteView<T>(
-  use: Use,
-  state: { listener?: (payload: T, signal: AbortSignal) => Awaitable<void>; admit?: () => void },
-): EventRoute<T> {
-  use.lifetime.cleanup(() => {
-    state.listener = undefined;
-    state.admit = undefined;
-  }, "event-handler");
-  return Object.freeze({
-    dispatch: async (payload: T) => {
-      if (!state.listener || !state.admit) throw new RealmError("closed", "event listener is closed");
-      state.admit();
-      const captured = state.listener;
-      await use.lifetime.run((signal) => captured(payload, signal));
-    },
-    close: (signal?: AbortSignal) => use.close(signal),
-  });
-}
-
+/**
+ * Runs what one Host approved for one Realm. An execution or Use stays here from
+ * its first admission request until the Host has acknowledged its exit.
+ */
 export class Runtime {
-  readonly #realm: RealmID;
-  readonly #authority: Authority;
-  readonly #load: RuntimeOptions["load"];
-  readonly #remote: RuntimeOptions["remote"];
+  /** Settles once everything is released and the Host has acknowledged every exit. */
+  readonly close = retryable(() => this.#close());
+  readonly #adapters: UnitAdapters;
   readonly #outbox: ProofOutbox;
+  readonly #objects = new RealmObjects();
+  readonly #executions = new Map<string, BrowserExecution>();
+  readonly #uses = new Map<string, BrowserUse>();
+  // The first projection names the Realm, which every later channel has to serve.
+  #realm?: RealmID;
   #channel: ControlChannel;
   // The latest channel to replace the current one, until it has read the Realm.
   #replacement?: ControlChannel;
   #connection: ConnectionState = "connected";
-  #executionProjectionRevision = 0;
-  #executions = new Map<string, ExecutionResources>();
-  #uses = new Map<string, UseAdmission>();
-  #admissions = new Map<string, UseAdmission>();
-  #closing?: Promise<readonly CloseOutcome[]>;
 
   constructor(options: RuntimeOptions) {
-    const { realm, authority, control, load, remote, proofCapacity } = options;
-    if (typeof load !== "function" || typeof remote !== "function")
-      throw new TypeError("runtime loaders must be functions");
-    this.#realm = decodeProtocolValue("RealmID", realm);
-    this.#authority = captureProtocol("Authority", authority);
-    this.#load = load.bind(options);
-    this.#remote = remote.bind(options);
-    this.#outbox = new ProofOutbox(proofCapacity);
-    this.#channel = new ControlChannel(control);
+    this.#adapters = options;
+    this.#outbox = new ProofOutbox(options.proofCapacity);
+    this.#channel = new ControlChannel(options.control);
   }
 
-  get control(): HostControl {
-    return this.#channel.control;
+  get channel(): ControlChannel {
+    return this.#channel;
   }
   get connection(): ConnectionState {
     return this.#connection;
@@ -117,318 +64,99 @@ export class Runtime {
     this.#outbox.recorded.addEventListener("recorded", recorded, { signal });
   }
 
-  #assertConnected(): void {
+  assertConnected(): void {
     if (this.#connection !== "connected")
       throw new RealmError("unavailable", "runtime accepts no new framework work on this control channel");
   }
 
-  #assertCurrent(channel: ControlChannel): void {
-    this.#assertConnected();
-    if (channel.retired) throw new RealmError("unavailable", "work belongs to a retired control channel");
-  }
-
-  async prepare(received: LocalPlan): Promise<ExecutionHandle> {
-    const plan = captureProtocol("LocalPlan", received);
-    const existing = this.#executions.get(plan.execution.id);
-    if (existing) {
-      existing.verify(plan);
-      return this.#resumePreparation(existing, this.#channel);
-    }
-    this.#assertConnected();
-    if (plan.protocol !== PROTOCOL)
-      throw new RealmError("contract_mismatch", "plan uses an unsupported browser control protocol");
-    if (!sameAuthority(plan.authority, this.#authority) || plan.realm !== this.#realm)
-      throw new RealmError("permission_denied", "execution belongs to another authority or realm");
-    const entry = new ExecutionResources(plan, this.#executions, this.#outbox, () =>
-      this.#forgetExecution(plan.execution.id),
-    );
-    this.#executions.set(plan.execution.id, entry);
-    return this.#resumePreparation(entry, this.#channel);
-  }
-
-  #resumePreparation(entry: ExecutionResources, channel: ControlChannel): Promise<ExecutionHandle> {
-    return entry.prepare(channel, async () => {
-      if (entry.lifetime.closing) throw new RealmError("stale_binding", "original execution is closing");
-      this.#assertCurrent(channel);
-      if (!entry.prepared) await this.#prepare(entry, channel);
-      this.#assertCurrent(channel);
-      const view = await entry.submitReady(channel);
-      this.#assertCurrent(channel);
-      return view;
-    });
-  }
-
-  async #prepare(entry: ExecutionResources, channel: ControlChannel): Promise<void> {
-    await entry.admit(channel);
-    // Nothing has run yet, so a replacement channel can still start this execution.
-    this.#assertCurrent(channel);
-    try {
-      const instance = entry.ownInstance();
-      const objects = await entry.lifetime.run(() => this.#prepareUnit(entry, instance, channel));
-      this.#assertCurrent(channel);
-      entry.finishPreparation(objects);
-    } catch (error) {
-      await entry.lifetime.close();
-      throw error;
-    }
-  }
-
-  async #prepareUnit(
-    entry: ExecutionResources,
-    { unit, lifetime: owner }: UnitResource,
-    channel: ControlChannel,
-  ): Promise<PreparedObject[]> {
-    const live = () => {
-      this.#assertCurrent(channel);
-      owner.assertOpen();
-    };
-    live();
-    const definition = await owner.run(() => this.#load(entry.plan, owner));
-    live();
-    entry.verifyDefinition(definition);
-    const imports = await this.#bindImports(unit, owner, live);
-    const context: Setup<Imports> = Object.freeze({
-      imports: Object.freeze(imports),
-      configuration: parseJSON(unit.configurationJson),
-      lifetime: owner,
-    });
-    this.#assertCurrent(channel);
-    const exports = await owner.run(() => definition.setup(context));
-    live();
-    if (!exports || Object.keys(exports).length !== unit.exports.length)
-      throw new RealmError("contract_mismatch", "actual export set differs from its declaration");
-    return entry.stageExports(definition, exports);
-  }
-
-  async #bindImports(unit: AdmittedUnit, owner: Lifetime, live: () => void): Promise<Record<string, unknown>> {
-    const imports: Record<string, unknown> = Object.create(null);
-    for (const binding of unit.imports) {
-      if ("absent" in binding) {
-        imports[binding.slot] = undefined;
-      } else if ("local" in binding) {
-        const object = this.#localObject(binding.local);
-        if (!object) throw new RealmError("unavailable", "approved local provider has not prepared its export");
-        imports[binding.slot] = object.value;
-      } else {
-        const implementation = await owner.run(() => this.#remote(binding.remote, owner));
-        live();
-        if (implementation === null || implementation === undefined)
-          throw new RealmError("contract_mismatch", "remote import is missing its approved implementation");
-        imports[binding.slot] = implementation;
-      }
-    }
-    return imports;
-  }
-
-  #localObject(local: LocalExport): ObjectResource | undefined {
-    const object = this.#executions.get(local.instanceId)?.objectNamed(local.name);
-    return object && sameContract(object.reference.export.contract, local.contract) ? object : undefined;
-  }
-
-  hasPendingAcquisition(operationId: string): boolean {
-    const admission = this.#admissions.get(operationId);
-    return !!admission && !admission.use && !admission.lifetime.closing;
-  }
-
-  async acquire(received: AcquireRequest): Promise<Use> {
-    this.#assertConnected();
-    const request = captureProtocol("AcquireRequest", received);
-    const entry = this.#useExecution(request.execution);
-    const previous = this.#admissions.get(request.operationId);
-    const admission = this.#admission(request, entry);
-    const channel = this.#channel;
-    if (previous && !previous.hasRequest) {
-      const grant = await admission.lifetime.run((owner) =>
-        channel.acquire((control, signal) => control.acquire(request, signal), owner),
+  /** Prepares a plan that the Host listed. Repeating it asks again what the Host has yet to answer. */
+  async prepare(plan: LocalPlan): Promise<void> {
+    const { executionId } = plan;
+    let execution = this.#executions.get(executionId);
+    if (!execution) {
+      const scope = this.#hold(
+        { executionId },
+        () => new Lifetime(`execution:${executionId}`),
+        () => this.#executions.delete(executionId),
       );
-      this.#verifyGrantScope(grant, entry);
-      admission.rememberGrant(grant);
-      admission.bindRequest(request);
-      return admission.resolve(channel, () => this.#materializeGrant(grant, entry, admission, channel));
+      execution = new BrowserExecution(plan, scope, this.#adapters, this.#objects);
+      this.#executions.set(executionId, execution);
     }
-    admission.bindRequest(request);
-    return admission.resolve(channel, async () => {
-      let grant = admission.grant;
-      if (!grant) {
-        grant = await admission.requestGrant(channel);
-        this.#verifyGrantScope(grant, entry);
-        admission.rememberGrant(grant);
-      }
-      return this.#materializeGrant(grant, entry, admission, channel);
-    });
+    await execution.prepare(() => this.#channel);
   }
 
-  /** Request a product-selected grant through this Realm's admission queue. */
-  async acquireFrom(select: (signal: AbortSignal) => Promise<UseGrant>, owner?: AbortSignal): Promise<Use> {
-    this.#assertConnected();
-    const channel = this.#channel;
-    const grant = await channel.acquire((_control, signal) => select(signal), owner);
-    this.#assertCurrent(channel);
-    return this.accept(grant);
+  #hold(name: ExitScope, open: () => Lifetime, settled: () => void): RealmScope {
+    Object.freeze(name);
+    return new RealmScope(name, this.#outbox.owe(name, open, settled));
   }
 
-  async accept(received: UseGrant): Promise<Use> {
-    this.#assertConnected();
-    const grant = captureProtocol("UseGrant", received);
-    const original = this.#admissions.get(grant.operationId);
-    original?.verifyGrant(grant);
-    if (original?.use) return original.use;
-    const entry = this.#useExecution(grant.execution);
-    this.#verifyGrantScope(grant, entry);
-    const admission = this.#admission(grant, entry);
-    const channel = this.#channel;
-    const use = await admission.resolve(channel, () => this.#materializeGrant(grant, entry, admission, channel));
-    admission.verifyGrant(grant);
-    return use;
+  #scope({ executionId, useId }: ExitScope): RealmScope | undefined {
+    return (useId === undefined ? this.#executions.get(executionId) : this.#uses.get(useId))?.scope;
   }
 
-  #useExecution(execution: Execution): ExecutionResources {
-    const entry = this.#executions.get(execution.id);
-    if (!entry || !sameExecution(entry.plan.execution, execution))
-      throw new RealmError("stale_binding", "use requires an owned execution");
-    return entry;
+  #openScope(name: ExitScope): RealmScope {
+    const scope = this.#scope(name);
+    if (!scope || scope.lifetime.closing)
+      throw new RealmError("stale_binding", "this Runtime no longer runs the named scope");
+    return scope;
   }
 
-  #admission(
-    identity: Pick<AcquireRequest, "operationId" | "parentUseId" | "execution">,
-    entry: ExecutionResources,
-  ): UseAdmission {
-    if (!identity.operationId) throw new RealmError("invalid_plan", "use operation identity is required");
-    const original = this.#admissions.get(identity.operationId);
-    if (original) {
-      original.verifyIdentity(identity);
-      return original;
+  /** Asks the Host for a Use of what the application selected. */
+  async acquire(request: AcquireRequest): Promise<Use> {
+    const { lifetime } = this.#openScope(request.owner);
+    const { control } = this.#channel;
+    return this.acquireFrom((signal) => control.request("acquire", request, signal), lifetime.signal);
+  }
+
+  /** Takes its turn in this Realm's acquisitions for a Use that the application's own endpoint selects. */
+  async acquireFrom(select: (signal: AbortSignal) => Promise<AcquiredUse>, owner?: AbortSignal): Promise<Use> {
+    this.assertConnected();
+    return this.accept(await this.#channel.acquire(select, owner));
+  }
+
+  /** Opens a Use that the Host acquired for this Runtime. Accepting it again returns the same Use. */
+  async accept(received: AcquiredUse): Promise<Use> {
+    this.assertConnected();
+    const acquired = captureProtocol("AcquiredUse", received);
+    const { id, owner } = acquired;
+    let use = this.#uses.get(id);
+    if (!use) {
+      const { lifetime } = this.#openScope(owner);
+      const scope = this.#hold(
+        { executionId: owner.executionId, useId: id },
+        () => lifetime.branch(`use:${id}`),
+        () => this.#uses.delete(id),
+      );
+      use = new BrowserUse(acquired, scope);
+      this.#uses.set(id, use);
     }
-    let parent = entry.lifetime;
-    if (identity.parentUseId) {
-      const delegated = this.#uses.get(identity.parentUseId);
-      if (!delegated || !sameExecution(delegated.execution, identity.execution))
-        throw new RealmError("stale_binding", "delegated use requires its original local parent");
-      parent = delegated.lifetime;
-    }
-    const reservation = this.#outbox.reserve(() => this.#forgetAdmission(identity.operationId));
-    let lifetime: Lifetime;
-    try {
-      lifetime = parent.branch(`admission:${identity.operationId}`);
-    } catch (error) {
-      reservation.cancel();
-      throw error;
-    }
-    const admission = new UseAdmission(identity, lifetime, reservation);
-    this.#admissions.set(identity.operationId, admission);
-    lifetime.observeExit((outcome) => {
-      if (outcome.status !== "released" || admission.use) return;
-      // No callable object was materialized. Its original parent or execution
-      // proof covers any Host acceptance that did not become a local Use.
-      reservation.cancel();
-    });
-    return admission;
+    return use.open(this.#channel, this.#objects, () => this.assertConnected());
   }
 
-  #verifyGrantScope(grant: UseGrant, entry: ExecutionResources): void {
-    if (
-      !sameAuthority(entry.plan.authority, grant.authority) ||
-      grant.realm !== this.#realm ||
-      !sameScope(grant, entry.plan)
-    )
-      throw new RealmError("permission_denied", "use grant does not match this approved execution");
-  }
-
-  async #materializeGrant(
-    grant: UseGrant,
-    entry: ExecutionResources,
-    admission: UseAdmission,
-    channel: ControlChannel,
-  ): Promise<Use> {
-    // A durable acceptance receipt survives release. Only current authority may
-    // admit a new local materialization after its terminal record was discarded.
-    const owner = admission.lifetime;
-    try {
-      await channel.observe((control, signal) => control.validateUse(grant, signal), owner.signal);
-    } catch (error) {
-      if (error instanceof RealmError && (error.code === "closed" || error.code === "stale_binding"))
-        owner.beginClose();
-      throw error;
-    }
-    const existing = this.#uses.get(grant.id);
-    if (existing && existing !== admission)
-      throw new RealmError("invalid_plan", "a different admission already owns this use");
-    const closing = channel.retired || owner.closing;
-    const objects = new Map<string, ObjectResource>();
-    const use = admission.materialize(grant, objects, () => this.#assertConnected());
-    this.#uses.set(grant.id, admission);
-    owner.observeExit((outcome) => {
-      if (outcome.status !== "released") return;
-      admission.reservation.record({ executionId: entry.plan.execution.id, useId: grant.id });
-      objects.clear();
-    });
-    try {
-      if (closing) throw new RealmError("unavailable", "use admission arrived after its owner stopped accepting work");
-      for (const reference of grant.objects) {
-        const value = this.#localObject(reference.export);
-        if (!value || value.reference.objectId !== reference.objectId)
-          throw new RealmError("stale_binding", "use grant does not name an exact prepared object");
-        value.lifetime.assertOpen();
-        owner.dependsOn(value.lifetime);
-        objects.set(exportKey(reference.export), value);
-      }
-    } catch (error) {
-      owner.beginClose();
-      throw error;
-    }
-    return use;
-  }
-
-  async publish<M, V>(
-    execution: Execution,
-    point: Point<M, V>,
-    key: string,
-    metadata: M,
-    value: V,
-  ): Promise<PublicationHandle> {
-    this.#assertConnected();
-    const entry = this.#executions.get(execution.id);
-    if (!entry || !sameExecution(entry.plan.execution, execution))
-      throw new RealmError("stale_binding", "publication execution is unavailable");
-    return Publication.start(entry, { point, key, metadata, value }, () => this.#publicationChannel());
-  }
-
-  #publicationChannel(): PublicationChannel {
-    if (this.#connection !== "cleanupOnly") this.#assertConnected();
-    return { channel: this.#channel, mode: this.#connection === "cleanupOnly" ? "cleanupOnly" : "connected" };
-  }
-
+  /** Opens the Use that carries a native event and delivers to the listener within it. */
   async route<T>(
     received: RouteGrant,
     event: Event<T>,
     listener: (payload: T, signal: AbortSignal) => Awaitable<void>,
   ): Promise<EventRoute<T>> {
-    this.#assertConnected();
-    const grant = captureProtocol("RouteGrant", received);
-    const channel = this.#channel;
-    const contract = await channel.observe((control, signal) => control.validateRoute(grant, signal));
-    this.#assertCurrent(channel);
-    if (event.ref.mode !== "native" || !sameContract(event.ref, contract))
-      throw new RealmError("contract_mismatch", "local event route requires its approved native event contract");
-    const use = await this.accept(grant.use);
-    return eventRouteView(use, { listener, admit: () => this.#assertConnected() });
+    const { contract, use } = captureProtocol("RouteGrant", received);
+    if (!sameContract(event.ref, contract))
+      throw new RealmError("contract_mismatch", "the approved route carries another event");
+    return eventRoute(await this.accept(use), listener, () => this.assertConnected());
   }
 
-  #forgetAdmission(operationId: string): void {
-    const use = this.#admissions.get(operationId)?.use;
-    if (use) this.#uses.delete(use.id);
-    this.#admissions.delete(operationId);
-  }
-
-  #forgetExecution(id: string): void {
-    this.#executions.delete(id);
-    // Poll creates no execution obligation. Invalidating its older projection
-    // avoids retaining an unbounded history of acknowledged execution IDs.
-    this.#executionProjectionRevision++;
+  /** Provides one more member of a Point that the execution's Unit declares. The caller publishes it. */
+  publication<M, V>(
+    executionId: string,
+    point: Point<M, V>,
+    name: string,
+    contribution: Contribution<M, V>,
+  ): Publication {
+    return openPublication(this.#openScope({ executionId }), point, name, contribution, this.#objects, this);
   }
 
   disconnect(): void {
-    this.#replaceChannel(new ControlChannel(this.control));
+    this.#replaceChannel(new ControlChannel(this.#channel.control));
   }
 
   /** Aborted observations can reenter, so the next channel takes charge before they end. */
@@ -440,119 +168,91 @@ export class Runtime {
   }
 
   /**
-   * The control takes charge once it has read this Realm. Until then, and after
-   * a failure, the current one keeps serving. A later call supersedes this one.
+   * Resolves with the control it replaced, once the new one has read this Realm
+   * and takes charge. Until then, and after a failure, the current one keeps
+   * serving. A later call supersedes this one.
    */
-  async reconnect(control: HostControl): Promise<void> {
+  async reconnect(control: HostControl): Promise<HostControl> {
     const channel = new ControlChannel(control);
     const superseded = this.#replacement;
     this.#replacement = channel;
     superseded?.retire();
+    let projection: Poll;
     try {
-      await this.#synchronize(channel);
+      projection = await this.#read(channel);
     } catch (cause) {
       if (!channel.retired) throw cause;
       throw new RealmError("unavailable", "control replacement was superseded", { cause });
     } finally {
       if (this.#replacement === channel) this.#replacement = undefined;
     }
+    const replaced = this.#channel.control;
+    this.#replaceChannel(channel);
+    this.#apply(channel, projection);
+    return replaced;
   }
 
-  /** Puts this channel in charge of a Runtime that reflects the projection it read. */
-  async #synchronize(channel: ControlChannel, after?: string, owner?: AbortSignal): Promise<Poll> {
-    const request: PollRequest = after === undefined ? {} : { after };
-    const pending = await channel.observe((control, signal) => control.poll(request, signal), owner);
+  async #read(channel: ControlChannel, after?: string, owner?: AbortSignal): Promise<Poll> {
+    const projection = await channel.request("poll", after === undefined ? {} : { after }, owner);
     channel.assertLive();
-    if (pending.realm !== this.#realm)
+    this.#realm ??= projection.realm;
+    if (projection.realm !== this.#realm)
       throw new RealmError("permission_denied", "control channel belongs to another realm");
-    if (this.#channel !== channel) this.#replaceChannel(channel);
-    if (pending.sealed && this.#connection !== "closed") this.#connection = "cleanupOnly";
-    for (const fence of pending.fences) this.fence(fence.scopeId, fence.scopeGeneration);
-    if (pending.sealed) for (const entry of this.#executions.values()) entry.lifetime.beginClose();
-    // Closing work can reenter and retire this channel again.
-    channel.assertLive();
-    if (this.#connection === "paused") this.#connection = "connected";
-    return pending;
+    return projection;
+  }
+
+  /** Leaves this Runtime connected only once it reflects what its Host has ended. */
+  #apply(channel: ControlChannel, { sealed, fences }: Poll): void {
+    if (sealed && this.#connection !== "closed") this.#connection = "cleanupOnly";
+    for (const fence of fences) this.#scope(fence)?.lifetime.beginClose();
+    if (sealed) for (const { scope } of this.#executions.values()) scope.lifetime.beginClose();
+    // Closing work can reenter and replace this channel again.
+    if (this.#connection === "paused" && this.#channel === channel) this.#connection = "connected";
   }
 
   /**
-   * Scheduling stays in this observation's turn so an ACK cannot race its reservation.
-   * A waiting poll is held by the Host until its projection gains work this channel has not scheduled from.
+   * Returns the plans that are left to prepare. A waiting poll is held by the
+   * Host until its projection gains work that this channel has not returned.
    */
-  async poll(schedule: (plans: readonly LocalPlan[]) => void, wait = false, owner?: AbortSignal): Promise<void> {
-    if (this.#connection === "closed") return;
+  async poll(wait = false, owner?: AbortSignal): Promise<readonly LocalPlan[]> {
+    if (this.#connection === "closed") return [];
     const channel = this.#channel;
-    const executionProjectionRevision = this.#executionProjectionRevision;
-    let plans: LocalPlan[];
     try {
-      const pending = await this.#synchronize(channel, wait ? channel.projection : undefined, owner);
-      channel.assertLive();
-      plans = this.#adoptProjection(channel, pending, executionProjectionRevision);
+      const projection = await this.#read(channel, wait ? channel.projection : undefined, owner);
+      channel.projection = projection.revision;
+      this.#apply(channel, projection);
+      return this.#unprepared(projection.plans);
     } catch (error) {
       // Its replacement owns admission now, so this channel can neither schedule nor pause it.
-      if (owner?.aborted || channel.retired) return;
+      if (owner?.aborted || channel.retired) return [];
       this.disconnect();
       throw error;
     }
-    schedule(plans);
   }
 
-  // Stale observations cannot create executions, but an unanswered plan stays with its Runtime until the Host
-  // answers it. A stale projection was not scheduled from, so the next poll must read it again.
-  #adoptProjection(channel: ControlChannel, pending: Poll, projectionRevision: number): LocalPlan[] {
-    const current = projectionRevision === this.#executionProjectionRevision;
-    channel.projection = current ? pending.revision : undefined;
-    const plans =
-      this.#connection === "connected" && current
-        ? pending.plans.filter(
-            (plan) => this.#admissible(plan) && !pending.fences.some((fence) => sameScope(fence, plan)),
-          )
-        : [];
-    const observed = new Set(plans.map((plan) => plan.execution.id));
-    for (const entry of this.#executions.values())
-      if (entry.unanswered && !observed.has(entry.plan.execution.id)) plans.push(entry.plan);
-    return plans;
-  }
-
-  #admissible(plan: LocalPlan): boolean {
-    return !this.#executions.get(plan.execution.id)?.lifetime.closing;
-  }
-
-  fence(scopeId: string, scopeGeneration: string): void {
-    const fenced = { scopeId, scopeGeneration };
-    for (const entry of this.#executions.values()) if (sameScope(entry.plan, fenced)) entry.lifetime.beginClose();
+  // The Host lists an execution that ended here until it learns the exit. It no
+  // longer lists one that it withdrew, whose admission still has to be answered.
+  #unprepared(listed: readonly LocalPlan[]): readonly LocalPlan[] {
+    const plans = new Map(listed.map((plan) => [plan.executionId, plan]));
+    for (const [executionId, { plan, scope }] of this.#executions) {
+      if (scope.lifetime.closing) plans.delete(executionId);
+      else if (scope.unanswered) plans.set(executionId, plan);
+    }
+    return [...plans.values()];
   }
 
   flushProofs(): Promise<void> {
-    return this.#outbox.flush(this.#channel);
+    return this.#outbox.flush(() => this.#channel);
   }
 
-  close(signal?: AbortSignal): Promise<readonly CloseOutcome[]> {
-    if (!this.#closing) {
-      const completion = Promise.withResolvers<readonly CloseOutcome[]>();
-      const work = completion.promise.finally(() => {
-        if (this.#closing === work) this.#closing = undefined;
-      });
-      this.#closing = work;
-      this.#close().then(completion.resolve, completion.reject);
-    }
-    return observePromise(this.#closing, signal);
-  }
-
-  async #close(): Promise<readonly CloseOutcome[]> {
+  async #close(): Promise<void> {
     this.#connection = "closed";
     this.#replacement?.retire();
     this.disconnect();
-    const exits = [...this.#executions.values()].map((entry) => entry.lifetime.beginClose());
+    const exits = [...this.#executions.values()].map(({ scope }) => scope.lifetime.beginClose());
     const outcomes = await Promise.all(exits.map((exit) => exit.settled()));
     await this.flushProofs();
-    return Object.freeze(outcomes);
-  }
-
-  async reload(reload: () => void, signal?: AbortSignal): Promise<void> {
-    const outcomes = await this.close(signal);
-    if (outcomes.some((outcome) => outcome.status !== "released") || !this.#outbox.empty)
-      throw new RealmError("close_unconfirmed", "reload requires complete release and durable proof acknowledgement");
-    reload();
+    if (!this.#outbox.empty)
+      throw new RealmError("close_unconfirmed", "original resources have not released", { cause: outcomes });
   }
 }

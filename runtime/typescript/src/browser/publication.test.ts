@@ -1,0 +1,107 @@
+import { setImmediate } from "node:timers/promises";
+import { expect, it } from "vitest";
+import { contribution, defineUnit } from "@frame/sdk";
+import { RealmError } from "./error.js";
+import { additions, fixture, plan } from "./runtime.test.fixture.js";
+
+const read = (value: { value: string }) => value.value;
+
+/** A running execution to which a second member is being added. */
+async function publicationFixture() {
+  const f = fixture({
+    author: defineUnit({
+      id: "author",
+      imports: {},
+      exports: { additions },
+      setup: () => ({ additions: contribution({ title: "base" }, { value: "base" }) }),
+    }),
+  });
+  await f.runtime.prepare(plan("author", "author", { exports: [{ name: "additions", contract: additions.ref }] }));
+  const add = () =>
+    f.runtime.publication("author", additions, "added", contribution({ title: "added" }, { value: "added" }));
+  const publication = add();
+  const { objectId } = publication.object;
+  return {
+    ...f,
+    add,
+    publication,
+    request: {
+      executionId: "author",
+      export: { name: "added", contract: additions.ref },
+      objectId,
+      metadataJson: '{"title":"added"}',
+    },
+    /** A Use of the added member, which the Host can select as soon as it has it. */
+    use: () => f.runtime.accept(f.acquired("author", { objects: [objectId] })),
+  };
+}
+
+it("publishes the same member again until the Host has answered", async () => {
+  const f = await publicationFixture();
+  f.host.publish.mockRejectedValueOnce(new RealmError("outcome_unknown", "publication acknowledgement lost"));
+  await expect(f.publication.publish()).rejects.toMatchObject({ code: "outcome_unknown" });
+  const use = await f.use();
+  await f.publication.publish();
+  expect(f.host.publish.mock.calls.map(([request]) => request)).toEqual([f.request, f.request]);
+  expect(await use.with(f.publication.object, additions, read)).toBe("added");
+  await f.runtime.close();
+  await expect(f.publication.publish()).rejects.toMatchObject({ code: "closed" });
+});
+
+it("ends only the member that the Host refuses", async () => {
+  const f = await publicationFixture();
+  f.host.publish.mockRejectedValueOnce(new RealmError("invalid_plan", "export is already published"));
+  await expect(f.publication.publish()).rejects.toMatchObject({ code: "invalid_plan" });
+  await expect(f.publication.publish()).rejects.toMatchObject({ code: "closed" });
+  await expect(f.use()).rejects.toMatchObject({ code: "stale_binding" });
+  await f.add().publish();
+  const base = await f.runtime.accept(f.acquired("author"));
+  expect(await base.with(base.objects[0]!, additions, read)).toBe("base");
+  await f.runtime.close();
+});
+
+it("keeps a withdrawn member for the Use that still borrows it", async () => {
+  const f = await publicationFixture();
+  await f.publication.publish();
+  const use = await f.use();
+  f.host.withdraw.mockRejectedValueOnce(new RealmError("outcome_unknown", "withdrawal acknowledgement lost"));
+  await expect(f.publication.withdraw()).rejects.toMatchObject({ code: "outcome_unknown" });
+  // Until the Host has answered, it may still select the member.
+  await (await f.use()).close();
+  await f.publication.withdraw();
+  await f.publication.withdraw();
+  const { executionId, objectId } = f.request;
+  expect(f.host.withdraw.mock.calls.map(([request]) => request)).toEqual([
+    { executionId, objectId },
+    { executionId, objectId },
+  ]);
+  expect(await use.with(f.publication.object, additions, read)).toBe("added");
+  await expect(f.use()).rejects.toMatchObject({ code: "stale_binding" });
+  await f.runtime.close();
+});
+
+it("publishes only over a channel that has read the Realm", async () => {
+  const f = await publicationFixture();
+  f.runtime.disconnect();
+  await expect(f.publication.publish()).rejects.toMatchObject({ code: "unavailable" });
+  expect(f.host.publish).not.toHaveBeenCalled();
+  await f.runtime.reconnect(f.control);
+  await f.publication.publish();
+  await f.runtime.close();
+});
+
+it("covers a member by the exit of its execution, whatever the Host still has to answer", async () => {
+  const f = await publicationFixture();
+  const reply = Promise.withResolvers<void>();
+  f.host.publish.mockReturnValueOnce(reply.promise);
+  const dropped = expect(f.publication.publish()).rejects.toMatchObject({ code: "closed" });
+  await f.fence({ executionId: "author" });
+  await dropped;
+  expect(f.runtime.pendingProofs).toEqual([{ executionId: "author" }]);
+  reply.resolve();
+  await setImmediate();
+  await f.publication.withdraw();
+  expect(f.host.withdraw).not.toHaveBeenCalled();
+  expect(() => f.add()).toThrow(expect.objectContaining({ code: "stale_binding" }));
+  await f.runtime.close();
+});

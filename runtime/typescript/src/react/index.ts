@@ -1,10 +1,8 @@
-import { captureProtocol } from "../protocol-capture.js";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { LifetimeProvider } from "@frame/sdk/react";
 import { createRoot } from "react-dom/client";
 import { FrameError, type Awaitable, type CloseOutcome, type Lifetime, type Contract } from "@frame/sdk";
-import type { Use } from "../browser/index.js";
-import type { ObjectRef } from "../protocol.generated.js";
+import type { ObjectRef, Use } from "../browser/index.js";
 
 export interface ComponentBinding<P> {
   readonly owner: Lifetime;
@@ -18,11 +16,9 @@ export function bindComponent<P>(
 ): ComponentBinding<P> {
   if (contract.ref.mode !== "native")
     throw new FrameError("contract_mismatch", "React components require a same-realm native contract");
-  const capturedReference = captureProtocol("ObjectRef", reference);
-  const borrow = use.with.bind(use);
   return Object.freeze({
     owner: use.lifetime,
-    with: <R>(work: (component: ComponentType<P>) => Awaitable<R>) => borrow(capturedReference, contract, work),
+    with: <R>(work: (component: ComponentType<P>) => Awaitable<R>) => use.with(reference, contract, work),
   });
 }
 

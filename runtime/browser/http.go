@@ -48,8 +48,8 @@ func (b *Bridge) Handler() http.Handler {
 		}
 		result, err := b.dispatch(request.Context(), token, envelope)
 		if err != nil {
-			p := classifyProblem(err)
-			writeProblem(writer, p.status, p.code, p.message)
+			problem := problemOf(err)
+			writeProblem(writer, problem.status, problem.code, problem.message)
 			return
 		}
 		encoded, err := marshalControl(result)

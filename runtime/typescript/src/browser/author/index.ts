@@ -3,7 +3,8 @@ import { Lifetime, type Unit } from "@frame/sdk";
 import { parseJSON, projectNumber, type JSONNumber } from "@frame/sdk/json";
 import { connectRealm } from "../index.js";
 import { readResponseBytes } from "@frame/sdk/browser";
-import type { Authority, Execution, RealmID } from "../../protocol.generated.js";
+import type { ExitScope } from "../../protocol.generated.js";
+import { retryable } from "../../retryable.js";
 import { QueryTask, type Query } from "./query-task.js";
 import { ConnectionFailures } from "./failures.js";
 
@@ -11,12 +12,7 @@ export type { Query, QueryTask } from "./query-task.js";
 
 interface Bootstrap {
   readonly origin: string;
-  readonly credentials: {
-    readonly authority: Authority;
-    readonly realm: RealmID;
-    readonly token: string;
-    readonly maxMessageBytes: JSONNumber;
-  };
+  readonly credentials: { readonly token: string; readonly maxMessageBytes: JSONNumber };
 }
 
 interface ApplicationRequest<T> {
@@ -31,11 +27,10 @@ interface ApplicationRequest<T> {
 interface AuthorProtocol {
   readonly controlPath: string;
   readonly maximumModuleBytes: number;
-  httpRequest(operation: "activate", input: { unit: string }): ApplicationRequest<Execution>;
+  httpRequest(operation: "activate", input: { unit: string }): ApplicationRequest<ExitScope>;
   httpRequest(operation: "sealRealm", input: Record<string, never>): ApplicationRequest<void>;
 }
 
-const maximumQueries = 128;
 const noContentStatus = 204;
 
 export function connectAuthor(
@@ -43,8 +38,6 @@ export function connectAuthor(
   protocol: AuthorProtocol,
   observeError?: (error: unknown) => unknown,
 ) {
-  if (observeError !== undefined && typeof observeError !== "function")
-    throw new TypeError("connection error observer must be a function");
   const origin = new URL(bootstrap.origin);
   function applicationURL(path: string): URL {
     const url = new URL(path, origin);
@@ -53,22 +46,53 @@ export function connectAuthor(
   }
   const credential = bootstrap.credentials.token;
   const maximumMessageBytes = projectNumber(bootstrap.credentials.maxMessageBytes);
-  const application = new Lifetime("author application requests");
-  const transport = new Lifetime("author control transport");
-  const queries = new Set<QueryTask<unknown>>();
-  let closeWork: Promise<void> | undefined;
+  const requests = new Lifetime("author application requests");
   const failures = new ConnectionFailures();
-  const report = (error: unknown) => {
-    failures.report(error, observeError);
-  };
+
+  async function send<T>(request: ApplicationRequest<T>, signal?: AbortSignal): Promise<T> {
+    const { method, status, body: requestBody, decode } = request;
+    const unanswered = (message: string, cause: unknown) =>
+      new RealmError(method === "GET" ? "unavailable" : "outcome_unknown", message, { cause });
+    const url = applicationURL(request.path);
+    let response: Response;
+    let body: string;
+    try {
+      response = await fetch(url, {
+        method,
+        signal,
+        redirect: "error",
+        credentials: "omit",
+        headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
+        body: requestBody,
+      });
+      body =
+        response.body === null
+          ? ""
+          : new TextDecoder("utf-8", { fatal: true }).decode(await readResponseBytes(response, maximumMessageBytes));
+    } catch (cause) {
+      throw unanswered("author application response was not observed", cause);
+    }
+    if (!response.ok) throw new Error(body);
+    try {
+      if (response.status !== status || (status === noContentStatus && body !== ""))
+        throw new TypeError("application response status is invalid");
+      return decode(body === "" ? null : parseJSON(body));
+    } catch (cause) {
+      throw unanswered("author application response is invalid", cause);
+    }
+  }
+
+  async function request<T>(request: ApplicationRequest<T>): Promise<T> {
+    return requests.run((signal) => send(request, signal));
+  }
+
   const session = connectRealm({
-    authority: bootstrap.credentials.authority,
-    realm: bootstrap.credentials.realm,
     transport: { endpoint: applicationURL(protocol.controlPath).href, credential, maximumMessageBytes },
     modules: { maximumBytes: protocol.maximumModuleBytes },
     preparationCapacity: 4,
-    onError: report,
     proofCapacity: 128,
+    onError: (error) => failures.report(error, observeError),
+    seal: () => send(protocol.httpRequest("sealRealm", {})),
     async load(plan, owner, modules) {
       const exported = await modules.evaluate(plan, owner);
       const definitions = exported.units as readonly Unit[] | undefined;
@@ -80,56 +104,6 @@ export function connectAuthor(
       throw new Error("the author project declares only same-Realm native imports");
     },
   });
-  const send = async <T>(owner: Lifetime, request: ApplicationRequest<T>): Promise<T> => {
-    const { method, status, body: requestBody, decode } = request;
-    const url = applicationURL(request.path);
-    return owner.run(async (signal) => {
-      let response: Response;
-      let body: string;
-      try {
-        response = await fetch(url, {
-          method,
-          signal,
-          redirect: "error",
-          credentials: "omit",
-          headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
-          body: requestBody,
-        });
-        body =
-          response.body === null
-            ? ""
-            : new TextDecoder("utf-8", { fatal: true }).decode(await readResponseBytes(response, maximumMessageBytes));
-      } catch (cause) {
-        throw new RealmError(
-          method === "GET" ? "unavailable" : "outcome_unknown",
-          "author application response was not observed",
-          { cause },
-        );
-      }
-      if (!response.ok) throw new Error(body);
-      try {
-        if (response.status !== status || (status === noContentStatus && body !== ""))
-          throw new TypeError("application response status is invalid");
-        return decode(body === "" ? null : parseJSON(body));
-      } catch (cause) {
-        throw new RealmError(
-          method === "GET" ? "unavailable" : "outcome_unknown",
-          "author application response is invalid",
-          { cause },
-        );
-      }
-    });
-  };
-
-  const release = async (): Promise<void> => {
-    await Promise.all([...queries].map((task) => task.close()));
-    // An activation can outlive its waiter. Join the Host seal before retiring
-    // the author pump so even a plan it has not observed is accounted for.
-    await send(transport, protocol.httpRequest("sealRealm", {}));
-    await session.close();
-    await application.wait();
-    await transport.close();
-  };
 
   return {
     session,
@@ -139,31 +113,19 @@ export function connectAuthor(
     get omittedFailures() {
       return failures.omitted;
     },
-    async activate(unit: string): Promise<Execution> {
-      return Object.freeze(await send(application, protocol.httpRequest("activate", { unit })));
+    /** Prepares a Unit and names the execution that did, which can own queries. */
+    activate(unit: string): Promise<ExitScope> {
+      return request(protocol.httpRequest("activate", { unit }));
     },
-    request<T>(request: ApplicationRequest<T>): Promise<T> {
-      return send(application, request);
+    request,
+    query<T>(owner: ExitScope, query: Query<T>): QueryTask<T> {
+      return new QueryTask(session, owner, query);
     },
-    query<T>(execution: Execution, query: Query<T>): QueryTask<T> {
-      application.assertOpen();
-      if (queries.size >= maximumQueries) throw new RealmError("capacity", "author query capacity reached");
-      const task = new QueryTask(session, execution, query, () => {
-        queries.delete(task);
-      });
-      queries.add(task);
-      return task;
-    },
-    close(): Promise<void> {
-      if (closeWork) return closeWork;
-      const completion = Promise.withResolvers<void>();
-      closeWork = completion.promise.catch((error) => {
-        closeWork = undefined;
-        throw error;
-      });
-      application.beginClose();
-      release().then(completion.resolve, completion.reject);
-      return closeWork;
-    },
+    /** Refuses further requests at once and settles with the Realm, whose exit releases every query. */
+    close: retryable(async () => {
+      const cancelled = requests.close();
+      await session.close();
+      await cancelled;
+    }),
   };
 }

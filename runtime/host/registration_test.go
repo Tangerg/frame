@@ -528,7 +528,7 @@ func (d *exportBatchDriver) Prepare(_ context.Context, setup framehost.Setup) ([
 	_, err := setup.Cleanup("original driver resource", func() error { d.cleanups.Add(1); return nil })
 	return d.output, err
 }
-func (d *exportBatchDriver) ValidateExport(_ string, value frame.ExportValue) error {
+func (d *exportBatchDriver) ValidateExport(value frame.ExportValue) error {
 	return d.validate(value)
 }
 

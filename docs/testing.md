@@ -11,7 +11,7 @@ or a reproduced defect should explain what the test protects.
 | An admitted contract accepts and rejects the same values across SDKs | Run the shared corpus through each public SDK. For generated code, compile a consumer and use its exported types or round-trip a value. |
 | A caller can install and run Frame | Use the installed CLI, or packed npm entry points from an independent consumer. |
 | Only the original operation can release a resource or settle a retry | Drive the Host and original execution owner. Observe the exit, receipt or reopened SQLite record. A cancelled wait alone proves only that the observer left. |
-| Only the current grant authorizes a call | Fence one scope through the public Runtime. Check that an unrelated execution can still use its own grant. |
+| Only an admitted scope authorizes a call | Fence one scope through the public Runtime. Check that an unrelated execution keeps serving. |
 | A file, process, network or browser boundary enforces a rule | Exercise the real filesystem, child, loopback connection or browser Realm. |
 
 For an in-process library contract, the exported Go or SDK API is the product

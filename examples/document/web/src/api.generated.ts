@@ -47,11 +47,6 @@ function matchesWireAttemptState(value: unknown): value is AttemptState {
   return typeof value === "string" && AttemptStateValues.includes(value as AttemptState);
 }
 
-const matchesWireAuthority: (value: unknown) => value is Authority = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["epoch", (member) => typeof member === "string"],
-]);
-
 const matchesWireBindingSnapshot: (value: unknown) => value is BindingSnapshot = wireObject([
   ["roots", (member) => wireArray(member, (item: unknown) => matchesWireExportRef(item))],
   ["unitRoots", (member) => wireArray(member, (item: unknown) => matchesWireUnitRef(item))],
@@ -144,7 +139,6 @@ const matchesWireConverterUpdateView: (value: unknown) => value is ConverterUpda
 
 const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["authority", (member) => matchesWireAuthority(member)],
   ["realm", (member) => matchesWireRealmID(member)],
   ["token", (member) => typeof member === "string"],
   ["resumeToken", (member) => typeof member === "string"],
@@ -173,6 +167,11 @@ const matchesWireExecution: (value: unknown) => value is Execution = wireObject(
 const matchesWireExit: (value: unknown) => value is Exit = wireObject([
   ["id", (member) => typeof member === "string"],
   ["kind", (member) => typeof member === "string"],
+]);
+
+const matchesWireExitScope: (value: unknown) => value is ExitScope = wireObject([
+  ["executionId", (member) => typeof member === "string"],
+  ["useId", (member) => typeof member === "string", "optional"],
 ]);
 
 const matchesWireExportRef: (value: unknown) => value is ExportRef = wireObject([
@@ -261,6 +260,10 @@ function matchesWireRealmID(value: unknown): value is RealmID {
   return typeof value === "string";
 }
 
+const matchesWireRealmRequest: (value: unknown) => value is RealmRequest = wireObject([
+  ["token", (member) => typeof member === "string"],
+]);
+
 const matchesWireReleaseProof: (value: unknown) => value is ReleaseProof = wireObject([
   ["closeId", (member) => wireInteger(member, 0n, 18446744073709551615n)],
 ]);
@@ -278,10 +281,6 @@ const matchesWireResumeRealmRequest: (value: unknown) => value is ResumeRealmReq
 const matchesWireRetainedDependency: (value: unknown) => value is RetainedDependency = wireObject([
   ["ownerId", (member) => typeof member === "string"],
   ["dependency", (member) => matchesWireReleaseRef(member)],
-]);
-
-const matchesWireSealRealmRequest: (value: unknown) => value is SealRealmRequest = wireObject([
-  ["token", (member) => typeof member === "string"],
 ]);
 
 function matchesWireSource(value: unknown): value is Source {
@@ -464,15 +463,15 @@ const httpOperations = {
     method: "POST",
     path: "/api/realm/seal",
     status: 200,
-    accepts: matchesWireSealRealmRequest,
+    accepts: matchesWireRealmRequest,
     returns: undefined,
   },
   ["activatePreview"]: {
     method: "POST",
     path: "/api/preview/activate",
     status: 200,
-    accepts: matchesWireCredentials,
-    returns: undefined,
+    accepts: matchesWireRealmRequest,
+    returns: matchesWireExitScope,
   },
   ["recover"]: {
     method: "POST",
@@ -524,7 +523,6 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
 const wireValues = {
   ["APIFailure"]: matchesWireAPIFailure,
   ["AttemptState"]: matchesWireAttemptState,
-  ["Authority"]: matchesWireAuthority,
   ["BindingSnapshot"]: matchesWireBindingSnapshot,
   ["CloseFailure"]: matchesWireCloseFailure,
   ["CloseOutcome"]: matchesWireCloseOutcome,
@@ -546,6 +544,7 @@ const wireValues = {
   ["DocumentRef"]: matchesWireDocumentRef,
   ["Execution"]: matchesWireExecution,
   ["Exit"]: matchesWireExit,
+  ["ExitScope"]: matchesWireExitScope,
   ["ExportRef"]: matchesWireExportRef,
   ["FailureCode"]: matchesWireFailureCode,
   ["ImportBinding"]: matchesWireImportBinding,
@@ -561,11 +560,11 @@ const wireValues = {
   ["PublicationView"]: matchesWirePublicationView,
   ["QueueRequest"]: matchesWireQueueRequest,
   ["RealmID"]: matchesWireRealmID,
+  ["RealmRequest"]: matchesWireRealmRequest,
   ["ReleaseProof"]: matchesWireReleaseProof,
   ["ReleaseRef"]: matchesWireReleaseRef,
   ["ResumeRealmRequest"]: matchesWireResumeRealmRequest,
   ["RetainedDependency"]: matchesWireRetainedDependency,
-  ["SealRealmRequest"]: matchesWireSealRealmRequest,
   ["Source"]: matchesWireSource,
   ["SubmissionView"]: matchesWireSubmissionView,
   ["TaskRequest"]: matchesWireTaskRequest,
@@ -603,11 +602,6 @@ export interface APIFailure {
 
 export const AttemptStateValues = Object.freeze(["approved", "handoff", "released"] as const);
 export type AttemptState = (typeof AttemptStateValues)[number];
-
-export interface Authority {
-  readonly id: string;
-  readonly epoch: string;
-}
 
 export interface BindingSnapshot {
   readonly roots: readonly ExportRef[];
@@ -689,7 +683,6 @@ export interface ConverterUpdateView {
 
 export interface Credentials {
   readonly maxMessageBytes: import("@frame/sdk/json").JSONNumber;
-  readonly authority: Authority;
   readonly realm: RealmID;
   readonly token: string;
   readonly resumeToken: string;
@@ -718,6 +711,11 @@ export interface Execution {
 export interface Exit {
   readonly id: string;
   readonly kind: string;
+}
+
+export interface ExitScope {
+  readonly executionId: string;
+  readonly useId?: string;
 }
 
 export interface ExportRef {
@@ -814,6 +812,10 @@ export interface QueueRequest {
 
 export type RealmID = string;
 
+export interface RealmRequest {
+  readonly token: string;
+}
+
 export interface ReleaseProof {
   readonly closeId: import("@frame/sdk/json").JSONNumber;
 }
@@ -831,10 +833,6 @@ export interface ResumeRealmRequest {
 export interface RetainedDependency {
   readonly ownerId: string;
   readonly dependency: ReleaseRef;
-}
-
-export interface SealRealmRequest {
-  readonly token: string;
 }
 
 export const SourceValues = Object.freeze(["retention", "protection"] as const);

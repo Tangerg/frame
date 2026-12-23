@@ -1,14 +1,14 @@
 import { RealmError } from "./error.js";
 import { sameContract, type Awaitable, type CloseOutcome, type Contract, type Lifetime } from "@frame/sdk";
-import { canonicalJSON } from "@frame/sdk/json";
-import type { AcquireRequest, Execution, ObjectRef, UseGrant } from "../protocol.generated.js";
-import type { ObjectResource } from "./execution.js";
-import type { ProofReservation } from "./outbox.js";
-import { exportKey, sameExecution, sameObject } from "./identity.js";
-import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
+import type { AcquiredUse, ExitScope } from "../protocol.generated.js";
+import type { ControlChannel } from "./control.js";
+import type { ObjectRef, RealmObject, RealmObjects } from "./objects.js";
+import { whileOpen, type RealmScope } from "./scope.js";
 
 export interface Use {
-  readonly id: string;
+  /** Names this Use as the owner of a delegated one. */
+  readonly scope: ExitScope;
+  /** What this Use borrows, in the order in which it was selected. */
   readonly objects: readonly ObjectRef[];
   readonly lifetime: Lifetime;
   with<T, R>(
@@ -21,128 +21,58 @@ export interface Use {
 }
 
 function useView(
-  grant: UseGrant,
-  owner: Lifetime,
-  objects: ReadonlyMap<string, ObjectResource>,
-  admission: () => void,
+  { name, lifetime }: RealmScope,
+  borrowed: ReadonlyMap<string, RealmObject>,
+  assertConnected: () => void,
 ): Use {
-  let admit: (() => void) | undefined = admission;
-  owner.observeExit((outcome) => {
-    if (outcome.status === "released") admit = undefined;
-  });
+  const open = whileOpen(lifetime, { borrowed, assertConnected });
   return Object.freeze({
-    id: grant.id,
-    objects: grant.objects,
-    lifetime: owner,
-    with: <T, R>(
-      reference: ObjectRef,
-      contract: Contract<T>,
+    scope: name,
+    objects: Object.freeze([...borrowed.values()].map(({ reference }) => reference)),
+    lifetime,
+    with: async <T, R>(
+      { objectId }: ObjectRef,
+      { ref }: Contract<T>,
       work: (value: T, signal: AbortSignal) => Awaitable<R>,
     ) => {
-      owner.assertOpen();
-      admit!();
-      const object = objects.get(exportKey(reference.export));
-      if (
-        !object ||
-        !sameObject(reference, object.reference) ||
-        !sameContract(contract.ref, object.reference.export.contract)
-      )
-        throw new RealmError("permission_denied", "value is outside this use grant");
-      return owner.run((signal) => work(object.value as T, signal));
+      const { borrowed, assertConnected } = open();
+      assertConnected();
+      const object = borrowed.get(objectId);
+      if (!object || !sameContract(ref, object.reference.contract))
+        throw new RealmError("permission_denied", "this Use borrows no such value");
+      return lifetime.run((signal) => work(object.value as T, signal));
     },
-    close: (signal?: AbortSignal) => owner.close(signal),
-    wait: (signal?: AbortSignal) => owner.wait(signal),
+    close: (signal?: AbortSignal) => lifetime.close(signal),
+    wait: (signal?: AbortSignal) => lifetime.wait(signal),
   });
 }
 
-// Both acquisition entrances observe one original operation. A terminal owner
-// remains here until its proof is acknowledged; historical receipts alone never
-// authorize another materialization after that bounded record is discarded.
-export class UseAdmission {
-  readonly operationId: string;
-  readonly parentUseId: string | undefined;
-  readonly execution: Execution;
-  readonly lifetime: Lifetime;
-  readonly reservation: ProofReservation;
-  #request?: AcquireRequest;
-  #requestDispatched = false;
-  #grant?: UseGrant;
-  #use?: Use;
-  readonly #operation = new ControlOperation<Use>();
+/** One Use that the Host acquired for this Runtime. */
+export class BrowserUse {
+  readonly scope: RealmScope;
+  readonly #acquired: AcquiredUse;
+  #view?: Use;
 
-  constructor(
-    identity: Pick<AcquireRequest, "operationId" | "parentUseId" | "execution">,
-    lifetime: Lifetime,
-    reservation: ProofReservation,
-  ) {
-    this.operationId = identity.operationId;
-    this.parentUseId = identity.parentUseId;
-    this.execution = identity.execution;
-    this.lifetime = lifetime;
-    this.reservation = reservation;
+  constructor(acquired: AcquiredUse, scope: RealmScope) {
+    this.#acquired = acquired;
+    this.scope = scope;
   }
 
-  get use(): Use | undefined {
-    return this.#use;
+  /** Borrows the objects once the Host has admitted this Runtime. Repeating it returns the same Use. */
+  async open(channel: ControlChannel, objects: RealmObjects, assertConnected: () => void): Promise<Use> {
+    await this.scope.admit(channel);
+    this.#view ??= this.#borrow(objects, assertConnected);
+    return this.#view;
   }
 
-  get grant(): UseGrant | undefined {
-    return this.#grant;
-  }
-
-  get hasRequest(): boolean {
-    return this.#request !== undefined;
-  }
-
-  verifyIdentity(identity: Pick<AcquireRequest, "operationId" | "parentUseId" | "execution">): void {
-    if (
-      identity.operationId !== this.operationId ||
-      identity.parentUseId !== this.parentUseId ||
-      !sameExecution(identity.execution, this.execution)
-    )
-      throw new RealmError("permission_denied", "use operation cannot change its original owner");
-  }
-
-  bindRequest(request: AcquireRequest): void {
-    this.verifyIdentity(request);
-    if (this.#request && canonicalJSON(this.#request) !== canonicalJSON(request))
-      throw new RealmError("invalid_plan", "admission operation cannot be relabeled");
-    this.#request = request;
-  }
-
-  async requestGrant(channel: ControlChannel): Promise<UseGrant> {
-    if (!this.#request) throw new RealmError("invalid_plan", "acquisition request is required");
-    const previouslyDispatched = this.#requestDispatched;
-    this.#requestDispatched = true;
+  #borrow(objects: RealmObjects, assertConnected: () => void): Use {
+    const { lifetime } = this.scope;
     try {
-      const request = this.#request;
-      return await channel.acquire((control, signal) => control.acquire(request, signal), this.lifetime.signal);
+      const borrowed = new Map(this.#acquired.objects.map((id) => [id, objects.borrow(id, lifetime)]));
+      return useView(this.scope, borrowed, assertConnected);
     } catch (error) {
-      // A later refusal cannot disprove an earlier acceptance whose ACK was lost.
-      if (!previouslyDispatched && isControlRefusal(error)) this.lifetime.beginClose();
+      lifetime.beginClose();
       throw error;
     }
-  }
-
-  verifyGrant(grant: UseGrant): void {
-    this.verifyIdentity(grant);
-    if (this.#grant && this.#grant !== grant && canonicalJSON(this.#grant) !== canonicalJSON(grant))
-      throw new RealmError("permission_denied", "use identity cannot be relabeled");
-  }
-
-  rememberGrant(grant: UseGrant): void {
-    this.verifyGrant(grant);
-    this.#grant ??= grant;
-  }
-
-  materialize(grant: UseGrant, objects: ReadonlyMap<string, ObjectResource>, admit: () => void): Use {
-    if (this.#use) throw new RealmError("invalid_plan", "use is already materialized");
-    this.rememberGrant(grant);
-    this.#use = useView(grant, this.lifetime, objects, admit);
-    return this.#use;
-  }
-
-  resolve(channel: ControlChannel, work: () => Promise<Use>): Promise<Use> {
-    return this.#operation.run(channel, () => (this.#use ? Promise.resolve(this.#use) : this.lifetime.run(work)));
   }
 }

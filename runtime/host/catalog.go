@@ -214,7 +214,7 @@ func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, e
 		if err := instance.validateCurrent(ctx); err != nil {
 			return nil, err
 		}
-		if err := validator.ValidateExport(instance.id, export); err != nil {
+		if err := validator.ValidateExport(export); err != nil {
 			return nil, err
 		}
 	} else if export.Contract.Kind != frame.EventKind {

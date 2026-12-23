@@ -1,23 +1,22 @@
-import { RealmError } from "./error.js";
+import { setImmediate } from "node:timers/promises";
 import { vi } from "vitest";
-import { Point, Service, type ContractRef, type Unit } from "@frame/sdk";
-import {
-  PROTOCOL,
-  type ExitScope,
-  type LocalPlan,
-  type PlannedUnit,
-  type Poll,
-  type PublicationResult,
-  type ReadyReport,
-  type UseGrant,
+import { defineUnit, Point, Service, type ContractRef, type Unit } from "@frame/sdk";
+import type {
+  AcquiredUse,
+  ControlInputs,
+  ControlOutputs,
+  ExitScope,
+  LocalPlan,
+  PlannedUnit,
+  Poll,
+  ReadyReport,
 } from "../protocol.generated.js";
-import { Runtime } from "./runtime.js";
 import type { HostControl } from "./control.js";
+import { Runtime, type RuntimeOptions } from "./runtime.js";
 
 export const digest = "a".repeat(64);
-export const authority = { id: "host", epoch: "host-1" };
-export const realm = "window";
-export const idle: Poll = { realm, revision: "0", sealed: false, plans: [], fences: [] };
+export const idle: Poll = { realm: "window", revision: "0", sealed: false, plans: [], fences: [] };
+
 export const ref = (name: string, kind: ContractRef["kind"] = "service"): ContractRef => ({
   name,
   version: "1",
@@ -26,112 +25,135 @@ export const ref = (name: string, kind: ContractRef["kind"] = "service"): Contra
   mode: "native",
 });
 export const files = new Service<{ read(): string }>(ref("documents.files"));
-export const preview = new Service<{ text(): string }>(ref("documents.preview"));
 export const additions = new Point<{ title: string }, { value: string }>(ref("documents.additions", "point"));
 
-export function unit(
-  id: string,
-  name: string,
-  exports: PlannedUnit["exports"],
-  imports: PlannedUnit["imports"] = [],
-  value = id,
-): PlannedUnit {
+/** Provides its configuration as the content that `files` reads. */
+export const reader = defineUnit({
+  id: "reader",
+  imports: {},
+  exports: { files },
+  setup: ({ configuration }) => ({ files: { read: () => configuration as string } }),
+});
+
+interface UnitPlan {
+  readonly exports?: PlannedUnit["exports"];
+  readonly imports?: PlannedUnit["imports"];
+  readonly configuration?: unknown;
+}
+
+/** One execution of the unit that a fixture loads under this name. */
+export function plan(
+  executionId: string,
+  unitId: string,
+  { exports = [], imports = [], configuration = executionId }: UnitPlan = {},
+): LocalPlan {
   return {
-    source: { installationId: id, release: digest, unitId: name },
-    configurationJson: JSON.stringify(value),
-    module: { path: name, digest },
-    imports,
-    exports,
+    executionId,
+    unit: {
+      source: { installationId: "installation", release: digest, unitId },
+      configurationJson: JSON.stringify(configuration),
+      module: { path: unitId, digest },
+      imports,
+      exports,
+    },
   };
 }
 
-export function plan(id: string, unit: PlannedUnit): LocalPlan {
+export function readerPlan(executionId: string): LocalPlan {
+  return plan(executionId, "reader", { exports: [{ name: "files", contract: files.ref }] });
+}
+
+export type HostMethods = {
+  [K in keyof ControlInputs]: (input: ControlInputs[K], signal?: AbortSignal) => Promise<ControlOutputs[K]>;
+};
+
+/** The control of a Host that answers every method with a function of its own. */
+export function hostControl(methods: HostMethods): HostControl {
   return {
-    protocol: PROTOCOL,
-    approvalToken: `plan:${id}`,
-    authority,
-    realm,
-    execution: { id, generation: "1" },
-    scopeId: id,
-    scopeGeneration: "1",
-    unit,
+    request: <K extends keyof ControlInputs>(method: K, input: ControlInputs[K], signal?: AbortSignal) =>
+      methods[method](input, signal),
+    close: async () => {},
   };
 }
 
-export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) {
-  const ready = new Map<string, ReadyReport>();
-  const grants = new Map<string, UseGrant>();
-  const publications = new Map<string, PublicationResult>();
-  const proofs = new Map<string, ExitScope>();
-  let nextGrant = 0;
-  const control: HostControl = {
-    admitPlan: vi.fn<HostControl["admitPlan"]>(async () => {}),
-    ready: vi.fn<HostControl["ready"]>(async (report) => {
-      ready.set(report.execution.id, report);
-      return { decision: "accepted" };
-    }),
-    acquire: vi.fn<HostControl["acquire"]>(async () => {
-      throw new Error("fixture requires an explicit grant");
-    }),
-    validateUse: vi.fn<HostControl["validateUse"]>(async (grant) => {
-      if (JSON.stringify(grants.get(grant.id)) !== JSON.stringify(grant))
-        throw new RealmError("stale_binding", "invalid use approval");
-    }),
-    validateRoute: vi.fn<HostControl["validateRoute"]>(async () => {
-      throw new Error("fixture requires an explicit event route");
-    }),
-    snapshot: vi.fn<HostControl["snapshot"]>(async () => ({ reads: [], candidates: [] })),
-    publish: vi.fn<HostControl["publish"]>(async (request) => {
-      const result: PublicationResult = {
-        decision: "accepted",
-        publication: {
-          id: `publication:${request.operationId}`,
-          operationId: request.operationId,
-          revision: "1",
-          object: request.object,
-        },
-      };
-      publications.set(request.operationId, result);
-      return result;
-    }),
-    publication: vi.fn<HostControl["publication"]>(async (id) => publications.get(id) ?? { decision: "unknown" }),
-    withdraw: vi.fn<HostControl["withdraw"]>(async () => ({ decision: "accepted" })),
-    prove: vi.fn<HostControl["prove"]>(async (exited) => {
-      proofs.set(exited.useId ?? exited.executionId, exited);
-      if (exited.useId) grants.delete(exited.useId);
-    }),
-    poll: vi.fn<HostControl["poll"]>(async () => idle),
+/** Rejects once the signal is aborted, as a request that observes it does. */
+export function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+/** A Runtime and the Host whose answers a test programs. */
+export function fixture(
+  units: Readonly<Record<string, Unit>>,
+  { proofCapacity = 128, ...adapters }: Partial<Omit<RuntimeOptions, "control">> = {},
+) {
+  const listed: { plans: LocalPlan[]; fences: ExitScope[] } = { plans: [], fences: [] };
+  const reports: ReadyReport[] = [];
+  const exits: ExitScope[] = [];
+  const settle = (executionId: string) => {
+    listed.plans = listed.plans.filter((plan) => plan.executionId !== executionId);
   };
+  const host = {
+    // A waiting read is held for as long as the projection that it has seen stays the same.
+    poll: vi.fn<HostMethods["poll"]>(async ({ after }, signal) =>
+      after === undefined ? { ...idle, ...listed } : aborted(signal!),
+    ),
+    admit: vi.fn<HostMethods["admit"]>(async () => {}),
+    ready: vi.fn<HostMethods["ready"]>(async (report) => {
+      reports.push(report);
+      settle(report.executionId);
+    }),
+    snapshot: vi.fn<HostMethods["snapshot"]>(async () => ({ reads: [], candidates: [] })),
+    acquire: vi.fn<HostMethods["acquire"]>(async () => {
+      throw new Error("the test has to select a Use");
+    }),
+    publish: vi.fn<HostMethods["publish"]>(async () => {}),
+    withdraw: vi.fn<HostMethods["withdraw"]>(async () => {}),
+    prove: vi.fn<HostMethods["prove"]>(async (exit) => {
+      exits.push(exit);
+      if (exit.useId === undefined) settle(exit.executionId);
+    }),
+  };
+  const control = hostControl(host);
   const runtime = new Runtime({
-    authority,
-    realm,
     control,
     proofCapacity,
-    load: (plan) => definitions[plan.unit.module.path]!,
-    remote: () => {
-      throw new Error("unexpected remote import");
+    load: ({ unit }) => units[unit.module.path]!,
+    remote() {
+      throw new Error("the test has to provide remote values");
     },
+    ...adapters,
   });
-  function grant(
-    id: string,
-    objects: UseGrant["objects"] = ready.get(id)!.objects.map((prepared) => prepared.object),
-    operationId = `operation:${nextGrant + 1}`,
-    parentUseId?: string,
-  ): UseGrant {
-    const value: UseGrant = {
-      id: `use:${++nextGrant}`,
-      operationId,
-      ...(parentUseId ? { parentUseId } : {}),
-      approvalToken: `grant:${nextGrant}`,
-      authority,
-      realm,
-      execution: { id, generation: "1" },
-      scopeId: id,
-      scopeGeneration: "1",
-      objects,
-    };
-    grants.set(value.id, value);
-    return value;
-  }
-  return { runtime, control, ready, grants, grant, publications, proofs };
+  const objects = (executionId: string) =>
+    reports.find((report) => report.executionId === executionId)!.objects.map(({ objectId }) => objectId);
+  let uses = 0;
+  return {
+    runtime,
+    host,
+    control,
+    listed,
+    reports,
+    exits,
+    objects,
+    /** A Use that the Host acquired, by default of all that the execution has reported. */
+    acquired(
+      executionId: string,
+      {
+        id = `use:${++uses}`,
+        owner = { executionId },
+        objects: borrowed = objects(executionId),
+      }: Partial<AcquiredUse> = {},
+    ): AcquiredUse {
+      return { id, owner, objects: borrowed };
+    },
+    /** Ends what the Host no longer approves. What nothing holds any more has exited afterwards. */
+    async fence(...fences: ExitScope[]): Promise<void> {
+      listed.fences = fences;
+      await runtime.poll();
+      await setImmediate();
+    },
+  };
 }

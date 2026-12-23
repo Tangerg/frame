@@ -1,7 +1,8 @@
 import type { ContractRef } from "@frame/sdk";
+import type { AcquireRequest, ExitScope, Snapshot } from "../../protocol.generated.js";
+import { retryable } from "../../retryable.js";
 import { RealmError } from "../error.js";
-import type { RealmSession, Use } from "../index.js";
-import type { AcquireRequest, Execution, Snapshot } from "../../protocol.generated.js";
+import { isControlRefusal, type RealmSession, type Use } from "../index.js";
 
 export interface Query<T> {
   readonly points: readonly ContractRef[];
@@ -9,116 +10,80 @@ export interface Query<T> {
   call(use: Use): Promise<T>;
 }
 
-/** A task stays bound to the Host only by an acquisition of unknown outcome or by its open Use. */
+/** Calls one query within one Use. */
 export class QueryTask<T> {
-  readonly #operationId = crypto.randomUUID();
-  readonly #execution: Execution;
+  /** Releases the Use, including one that a lost reply left at the Host. */
+  readonly close = retryable(() => this.#close());
+  readonly #session: RealmSession;
+  readonly #owner: ExitScope;
   readonly #query: Query<T>;
-  #session?: RealmSession;
+  // Kept until the Host has answered it, so that asking again never acquires a second Use.
   #request?: AcquireRequest;
-  #acquiring?: Promise<Use>;
   #use?: Use;
-  #result?: Promise<T>;
+  #call?: Promise<T>;
   #closing = false;
-  #closeWork?: Promise<void>;
-  #onSettled?: () => void;
 
-  constructor(session: RealmSession, execution: Execution, query: Query<T>, onSettled: () => void) {
+  constructor(session: RealmSession, owner: ExitScope, query: Query<T>) {
     this.#session = session;
-    this.#execution = Object.freeze({ ...execution });
+    this.#owner = owner;
     this.#query = query;
-    this.#onSettled = onSettled;
   }
 
-  get operationId(): string {
-    return this.#operationId;
-  }
-
+  /** Joins the original call. Only a failure to acquire its Use can be run again. */
   run(): Promise<T> {
     if (this.#closing) return Promise.reject(new RealmError("closed", "query task is closing"));
-    if (this.#result) return this.#result;
-    return this.#acquire().then((use) => {
-      if (this.#closing) throw new RealmError("closed", "query task is closing");
-      this.#result ??= this.#query.call(use);
-      return this.#result;
-    });
+    this.#call ??= this.#start();
+    return this.#call;
   }
 
-  close(): Promise<void> {
-    this.#closing = true;
-    this.#closeWork ??= this.#release().catch((error) => {
-      this.#closeWork = undefined;
-      throw error;
-    });
-    return this.#closeWork;
-  }
-
-  #acquire(): Promise<Use> {
-    if (this.#use) return Promise.resolve(this.#use);
-    this.#acquiring ??= this.#dispatch(this.#session!).finally(() => {
-      this.#acquiring = undefined;
-    });
-    return this.#acquiring;
-  }
-
-  async #dispatch(session: RealmSession): Promise<Use> {
+  async #start(): Promise<T> {
+    let use: Use;
     try {
-      this.#request ??= await this.#choose(session);
-      const use = await session.acquire(this.#request);
-      this.#use = use;
-      use.lifetime.observeExit((outcome) => {
-        if (outcome.status === "released" && !this.#closing) this.#forget();
-      });
-      return use;
+      use = await this.#acquire();
+      this.#assertOpen();
     } catch (error) {
-      if (!session.hasPendingAcquisition(this.#operationId)) this.#forget();
+      this.#call = undefined;
+      throw error;
+    }
+    return this.#query.call(use);
+  }
+
+  async #acquire(): Promise<Use> {
+    this.#request ??= await this.#choose();
+    try {
+      this.#use = await this.#session.acquire(this.#request);
+      this.#request = undefined;
+      return this.#use;
+    } catch (error) {
+      if (isControlRefusal(error)) this.#request = undefined;
       throw error;
     }
   }
 
-  async #choose(session: RealmSession): Promise<AcquireRequest> {
-    const snapshot = await session.snapshot(this.#query.points);
+  async #choose(): Promise<AcquireRequest> {
+    const snapshot = await this.#session.snapshot(this.#query.points);
+    this.#assertOpen();
+    const selections = this.#query.select(snapshot);
+    return { operationId: crypto.randomUUID(), owner: this.#owner, reads: snapshot.reads, selections };
+  }
+
+  #assertOpen(): void {
     if (this.#closing) throw new RealmError("closed", "query task is closing");
-    return Object.freeze({
-      operationId: this.#operationId,
-      execution: this.#execution,
-      reads: snapshot.reads,
-      selections: this.#query.select(snapshot),
-    });
   }
 
-  async #release(): Promise<void> {
-    const session = this.#session;
-    if (!session) return;
-    try {
-      await this.#acquiring;
-    } catch {
-      // Closing resolves the same admission below; run already reports its error.
-    }
-    if (!this.#use && session.hasPendingAcquisition(this.#operationId)) {
-      try {
-        await this.#acquire();
-      } catch (error) {
-        if (session.hasPendingAcquisition(this.#operationId)) throw error;
-      }
-    }
-    if (this.#use) {
-      const outcome = await this.#use.close();
-      if (outcome.status !== "released")
-        throw new RealmError("close_unconfirmed", "query use has not released", { cause: outcome });
-      await session.flushProofs();
-    }
-    this.#forget();
-  }
-
-  #forget(): void {
+  async #close(): Promise<void> {
     this.#closing = true;
-    this.#request = undefined;
-    this.#use = undefined;
-    this.#result = undefined;
-    this.#session = undefined;
-    const onSettled = this.#onSettled;
-    this.#onSettled = undefined;
-    onSettled?.();
+    // A run that has yet to acquire its Use ends before the call and reports why.
+    if (!this.#use) await this.#call?.catch(() => {});
+    try {
+      if (this.#request) await this.#acquire();
+    } catch (error) {
+      if (this.#request) throw error;
+    }
+    if (!this.#use) return;
+    const outcome = await this.#use.close();
+    if (outcome.status !== "released")
+      throw new RealmError("close_unconfirmed", "query use has not released", { cause: outcome });
+    await this.#session.flushProofs();
   }
 }

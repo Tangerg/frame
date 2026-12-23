@@ -1,6 +1,6 @@
 import * as protocol from "./contracts.generated";
 import { readResponseBytes } from "@frame/sdk/browser";
-import type { Bootstrap, DocumentRef, Execution, SourceConfiguration } from "./contracts.generated";
+import type { Bootstrap, DocumentRef, ExitScope, SourceConfiguration } from "./contracts.generated";
 import { converterUnit, maximumDocumentBytes, sha256, validatorUnit } from "./contracts";
 import { connectAuthor } from "@frame/runtime/browser/author";
 import { documentConversion } from "./conversion";
@@ -12,7 +12,7 @@ const samplePath = "hello.md";
 
 export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, report: (error: unknown) => void) {
   const client = connect(bootstrap, report);
-  let converter: Execution | undefined;
+  let converter: ExitScope | undefined;
   const query = async () => {
     if (!converter) throw new Error("prepare the converter before querying");
     const response = await fetch(new URL(samplePath, bootstrap.assetBase), { redirect: "error" });
@@ -44,7 +44,7 @@ export function connect(bootstrap: Bootstrap, report?: (error: unknown) => unkno
   const client = connectAuthor(bootstrap, protocol, report);
   return Object.assign(client, {
     activity: () => client.request(protocol.httpRequest("activity", undefined)),
-    createConversion(converter: Execution, reference: DocumentRef) {
+    createConversion(converter: ExitScope, reference: DocumentRef) {
       return client.query(converter, documentConversion(reference));
     },
   });

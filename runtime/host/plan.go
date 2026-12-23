@@ -19,6 +19,14 @@ type BindingPlan struct{ plan admissionPlan }
 // Valid reports whether the handle names a planned graph; the zero BindingPlan does not.
 func (p BindingPlan) Valid() bool { return p.plan != nil }
 
+// Realm names the execution realm the plan was resolved for, or none.
+func (p BindingPlan) Realm() RealmID {
+	if p.plan == nil {
+		return ""
+	}
+	return p.plan.header().realm
+}
+
 // admissionPlan is closed over *declaredPlan and *capturedPlan. Each variant
 // owns the checks and the acquisition path its own evidence requires.
 type admissionPlan interface {

@@ -36,7 +36,9 @@ test("public TS author tasks use the real Host and original resource owners", { 
       () => diagnostics,
     );
     const bootstrap = JSON.parse(output.slice(0, output.indexOf("\n")));
-    const { connect, sha256, validators } = await import(pathToFileURL(join(directory, "dist/client.mjs")).href);
+    const { connect, converters, sha256, validators } = await import(
+      pathToFileURL(join(directory, "dist/client.mjs")).href
+    );
     let releasedURL;
     const lostAcquisitionReply = (error) =>
       error.code === "outcome_unknown" && error.cause?.message === "lost acquisition reply";
@@ -60,13 +62,15 @@ test("public TS author tasks use the real Host and original resource owners", { 
       revision: await sha256(await readFile(join(directory, "src/assets/hello.md"))),
     };
 
-    await t.test("a task that dispatched no acquisition settles with its failure", async () => {
+    await t.test("a task that selected nothing can be run again", async () => {
       const task = client.createConversion(converter, reference);
       await assert.rejects(task.run(), /requires both Points/);
-      await assert.rejects(task.run(), { code: "closed" });
+      await client.activate("validator");
+      const rendered = await task.run();
+      await rendered.with((resource) => assert.equal(resource.document.title, "Public author"));
       await task.close();
+      await assert.rejects(task.run(), { code: "closed" });
     });
-    await client.activate("validator");
 
     await t.test("one task recovers a lost acquisition acknowledgement", async () => {
       const requests = [];
@@ -80,16 +84,11 @@ test("public TS author tasks use the real Host and original resource owners", { 
       try {
         assert.equal(requests.length, 0);
         await assert.rejects(task.run(), lostAcquisitionReply);
-        assert.equal(client.session.hasPendingAcquisition(task.operationId), true);
         const [rendered, concurrent] = await Promise.all([task.run(), task.run()]);
         assert.equal(rendered, concurrent);
         await rendered.with((resource) => assert.equal(resource.document.title, "Public author"));
         assert.equal(requests.length, 2);
         assert.deepEqual(requests[0], requests[1]);
-        assert.equal(requests[0].operationId, task.operationId);
-        await task.close();
-        assert.equal(client.session.hasPendingAcquisition(task.operationId), false);
-        await assert.rejects(task.run(), { code: "closed" });
       } finally {
         observeAcquire = undefined;
         await task.close();
@@ -109,12 +108,10 @@ test("public TS author tasks use the real Host and original resource owners", { 
       try {
         await assert.rejects(task.run(), lostAcquisitionReply);
         await assert.rejects(task.close(), lostAcquisitionReply);
-        assert.equal(client.session.hasPendingAcquisition(task.operationId), true);
         await task.close();
         assert.equal(requests.length, 3);
         assert.deepEqual(requests[0], requests[1]);
         assert.deepEqual(requests[1], requests[2]);
-        assert.equal(client.session.hasPendingAcquisition(task.operationId), false);
         assert.deepEqual(await client.activity(), before);
       } finally {
         observeAcquire = undefined;
@@ -191,17 +188,14 @@ test("public TS author tasks use the real Host and original resource owners", { 
       );
     });
 
-    await t.test("partial setup releases the actual staged resource without publication", async () => {
+    await t.test("a failed setup releases its resource and leaves the other Units serving", async () => {
       await assert.rejects(client.activate("partial"));
       const failure = client.failures.find((error) => error?.name === "PartialSetupFailure");
       assert.ok(failure, client.failures.map(String).join("\n"));
       assert.equal(typeof releasedURL, "string");
       await assert.rejects(fetch(releasedURL));
-      const snapshot = await client.session.snapshot([validators.ref]);
-      assert.equal(
-        snapshot.candidates.some((candidate) => candidate.source.unitId === "partial"),
-        false,
-      );
+      const snapshot = await client.session.snapshot([converters.ref, validators.ref]);
+      assert.deepEqual(snapshot.candidates.map(({ source }) => source.unitId).sort(), ["converter", "validator"]);
       await until(
         () => client.session.pendingProofs.length === 0,
         () => diagnostics,
@@ -212,8 +206,15 @@ test("public TS author tasks use the real Host and original resource owners", { 
         client.failures.map((error) => `${error.code ?? error.name}: ${error.message}`).join("\n"),
       );
     });
-    await client.close();
-    assert.equal(client.session.pendingProofs.length, 0);
+
+    await t.test("closing the client releases a task that is still open", async () => {
+      const rendered = await client.createConversion(converter, reference).run();
+      const url = await rendered.with((resource) => resource.url);
+      await client.close();
+      assert.deepEqual(client.session.pendingProofs, []);
+      await assert.rejects(async () => rendered.with(() => {}), { code: "closed" });
+      await assert.rejects(fetch(url));
+    });
     client = undefined;
     completed = true;
   } finally {

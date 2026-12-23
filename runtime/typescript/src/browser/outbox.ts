@@ -1,43 +1,15 @@
-import { RealmError } from "./error.js";
-import { captureProtocol } from "../protocol-capture.js";
+import { FrameError, type Lifetime } from "@frame/sdk";
 import type { ExitScope } from "../protocol.generated.js";
 import type { ControlChannel } from "./control.js";
 
-const SUPERSEDED_DELIVERY = Object.freeze(new RealmError("outcome_unknown", "proof delivery attempt was superseded"));
-
-class ProofDelivery {
-  readonly completion = Promise.withResolvers<void>();
-  readonly replacement = Promise.withResolvers<{ work: Promise<void> }>();
-  readonly stopping = new AbortController();
-
-  constructor(readonly channel: ControlChannel) {}
-
-  supersede(next: ProofDelivery): void {
-    this.replacement.resolve({ work: next.completion.promise });
-    this.stopping.abort(SUPERSEDED_DELIVERY);
-  }
-}
-
-/** The right to prove one scope's exit. Recording and cancelling both use it up. */
-export interface ProofReservation {
-  record(exited: ExitScope): void;
-  /** Only for a scope the Host never named; the exit of its owner covers it. */
-  cancel(): void;
-}
-
-interface PendingProof {
-  readonly acknowledged: PromiseWithResolvers<void>;
-  readonly settled: () => void;
-}
-
-/** Realm bootstrap owns delivery; proof delivery is outside plugin Lifetimes. */
+/** The exits that a Runtime owes its Host, each from the start of its scope to the acknowledged proof. */
 export class ProofOutbox {
   readonly recorded = new EventTarget();
   readonly #capacity: number;
-  readonly #reserved = new Set<ProofReservation>();
-  // Delivery follows evidence creation, not the earlier capacity reservation.
-  readonly #pending = new Map<ExitScope, PendingProof>();
-  #delivery?: ProofDelivery;
+  readonly #running = new Set<ExitScope>();
+  // Proofs leave in the order of the exits: a Use exits before the scope that owns it.
+  readonly #pending = new Map<ExitScope, () => void>();
+  #delivery?: Promise<void>;
 
   constructor(capacity: number) {
     if (!Number.isSafeInteger(capacity) || capacity < 1)
@@ -45,81 +17,60 @@ export class ProofOutbox {
     this.#capacity = capacity;
   }
 
-  /** The scope's owner learns through settled that it owes the Host nothing more. */
-  reserve(settled: () => void = () => {}): ProofReservation {
-    if (this.#reserved.size + this.#pending.size >= this.#capacity)
-      throw new RealmError("capacity", "unacknowledged proof capacity reached");
-    const reservation: ProofReservation = Object.freeze({
-      record: (exited: ExitScope) => {
-        this.#reserved.delete(reservation);
-        this.#pending.set(captureProtocol("ExitScope", exited), {
-          acknowledged: Promise.withResolvers<void>(),
-          settled,
-        });
-        this.recorded.dispatchEvent(new Event("recorded"));
-      },
-      cancel: () => {
-        this.#reserved.delete(reservation);
-        settled();
-      },
+  /** Opens a lifetime whose release is the proof. Settled runs once the Host has acknowledged it. */
+  owe(scope: ExitScope, open: () => Lifetime, settled: () => void): Lifetime {
+    // Not a refusal by the Host, which may already hold the scope.
+    if (this.#running.size + this.#pending.size >= this.#capacity)
+      throw new FrameError("capacity", "unacknowledged proof capacity reached");
+    const lifetime = open();
+    this.#running.add(scope);
+    lifetime.observeExit((outcome) => {
+      if (outcome.status !== "released") return;
+      this.#running.delete(scope);
+      this.#pending.set(scope, settled);
+      this.recorded.dispatchEvent(new Event("recorded"));
     });
-    this.#reserved.add(reservation);
-    return reservation;
+    return lifetime;
   }
 
   get pending(): readonly ExitScope[] {
     return Object.freeze([...this.#pending.keys()]);
   }
   get empty(): boolean {
-    return this.#reserved.size + this.#pending.size === 0;
+    return this.#running.size + this.#pending.size === 0;
   }
 
-  flush(channel: ControlChannel): Promise<void> {
-    if (this.#delivery?.channel === channel) return this.#delivery.completion.promise;
-    const previous = this.#delivery;
-    const delivery = new ProofDelivery(channel);
-    this.#delivery = delivery;
-    previous?.supersede(delivery);
-    void this.#deliver(delivery);
-    return delivery.completion.promise;
+  /** Joins the delivery in progress, which also takes the proofs recorded while it lasts. */
+  flush(channel: () => ControlChannel): Promise<void> {
+    if (this.#delivery) return this.#delivery;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.#delivery = promise;
+    resolve(this.#deliver(channel));
+    return promise;
   }
 
-  async #deliver(delivery: ProofDelivery): Promise<void> {
+  async #deliver(channel: () => ControlChannel): Promise<void> {
     try {
-      // An acknowledged proof leaves the map and one recorded during a send joins
-      // its end, so this iteration finishes only when nothing is pending.
-      for (const [proof, { acknowledged }] of this.#pending) {
-        const sent = this.#send(delivery, proof);
-        const result = await Promise.race([sent, acknowledged.promise, delivery.replacement.promise]);
-        if (result || this.#delivery !== delivery) {
-          const replacement = result ?? (await delivery.replacement.promise);
-          await replacement.work;
-          break;
-        }
+      for (const [scope, settled] of this.#pending) {
+        await this.#prove(scope, channel);
+        this.#pending.delete(scope);
+        settled();
       }
-      // Complete a current delivery in the same turn as its last ready check;
-      // a new proof must never join a drain that already decided it had no work.
-      if (this.#delivery === delivery) this.#delivery = undefined;
-      delivery.completion.resolve();
-    } catch (error) {
-      if (this.#delivery === delivery) this.#delivery = undefined;
-      delivery.completion.reject(error);
+    } finally {
+      // Cleared in the turn of the last check, so that a later proof never joins a delivery that has ended.
+      this.#delivery = undefined;
     }
   }
 
-  async #send(delivery: ProofDelivery, proof: ExitScope): Promise<void> {
-    try {
-      await delivery.channel.control.prove(proof, delivery.stopping.signal);
-    } catch (error) {
-      if (!this.#pending.has(proof)) return;
-      throw error;
+  async #prove(scope: ExitScope, channel: () => ControlChannel): Promise<void> {
+    for (;;) {
+      const current = channel();
+      try {
+        return await current.request("prove", scope);
+      } catch (error) {
+        // The channel that replaced this one states the exit again.
+        if (!current.retired) throw error;
+      }
     }
-    const entry = this.#pending.get(proof);
-    if (!entry) return;
-    // A retired transport can still confirm this exact evidence. It cannot
-    // remove another attempt or repeat the acknowledgement transition.
-    this.#pending.delete(proof);
-    entry.acknowledged.resolve();
-    entry.settled();
   }
 }

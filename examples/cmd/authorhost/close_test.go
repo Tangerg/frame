@@ -85,7 +85,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 	testcheck.Await(t, ctx, activated, "activated")
 	testcheck.Equal(t, activation.Code, http.StatusConflict, "cancelled activation waiter returned")
 	pending, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
-	if err != nil || len(pending.Plans) != 1 || pending.Plans[0].Execution != plan.Execution {
+	if err != nil || len(pending.Plans) != 1 || pending.Plans[0].ExecutionID != plan.ExecutionID {
 		t.Fatalf("wait cancellation was mistaken for execution exit: %+v %v", pending, err)
 	}
 	invalidSeal := httptest.NewRequestWithContext(ctx, http.MethodPost, "/realm/seal", strings.NewReader(`{"token":"`+other.Token+`"}`))
@@ -104,8 +104,8 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 			t.Fatalf("seal did not acknowledge original Realm: %d %s", reply.Code, reply.Body)
 		}
 	}
-	testcheck.NoError(t, host.WaitInstanceRetired(ctx, plan.Execution.ID))
-	record, err := store.Attempt(ctx, plan.Execution.ID)
+	testcheck.NoError(t, host.WaitInstanceRetired(ctx, plan.ExecutionID))
+	record, err := store.Attempt(ctx, plan.ExecutionID)
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "not-admitted" {
 		t.Fatalf("unobserved plan was not retired by its Host owner: %+v %v", record, err)
 	}

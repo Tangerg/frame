@@ -1,10 +1,11 @@
 # Browser Host adapter
 
-The Go Host owns installation, contribution membership, binding selection and
-event routes. The Bridge authenticates a Realm and registers each execution and
-its release evidence with the Host's SQLite Store. The browser owns JavaScript
-objects, their work and exit proofs; see the
-[Browser Realm runtime](../typescript/src/browser/README.md) for the client side.
+The Go Host owns installation, contribution membership and binding selection. The
+Bridge authenticates a Realm, hands it approved executions and Uses, and settles
+each one in the Host's SQLite Store once its exit is stated. The browser owns
+JavaScript objects and their work, and it alone can state that they are gone; see
+the [Browser Realm runtime](../typescript/src/browser/README.md) for the client
+side.
 
 ## Connect a Host
 
@@ -13,29 +14,31 @@ immutable artifact per approved unit) to `NewBridge`, and register the Bridge as
 the `browser-js` driver. `Points` lists the Point contracts a Realm may read; the
 Host supplies their membership. `PublicConfiguration` chooses which installation
 data reaches JavaScript. `RemoteSource` binds a Portable transport to an approved
-import. The Bridge admits Setup only from its own Host and validates each browser
-`Object` against its instance, export and contract.
+import and returns its token. The Bridge admits Setup only from its own Host. Go
+sees a browser export as an `Object`: the ID under which its Runtime keeps the
+value.
 
 Create an operation ID and random resume token before `OpenRealm`; SQLite keeps
 the Realm mapping and a credential verifier, so replay resolves a lost
-acknowledgement. A sealed Realm admits cleanup only, and Host reconstruction
-seals every Realm of the earlier Host. Trusted in-process composition can read
-`Credentials`; the HTTP `Handler` exposes only the control API. Host
-reconstruction rotates the authority epoch and signing key; `ResumeRealm`
-delivers old proofs on the cleanup channel.
+acknowledgement. A sealed Realm admits cleanup only. Host reconstruction seals
+every Realm of the earlier Host and rotates the signing key; `ResumeRealm` then
+issues the credential with which such a Realm states the exits it still owes.
+Trusted in-process composition can read `Credentials`; the HTTP `Handler` exposes
+only the control API.
 
 ## Wire contracts
 
-`Handler` accepts authenticated POST `{method,input}` envelopes. The application
-owns TLS, origin policy and bootstrap authentication; keep the bearer credential
-out of configuration, URLs and logs, and pass `Credentials.maxMessageBytes` to
-the Realm transport.
+`Handler` accepts authenticated POST `{protocol,method,input}` envelopes. Both
+peers are built from one protocol, and a request of any other is refused before
+its input is read. The application owns TLS, origin policy and bootstrap
+authentication; keep the bearer credential out of configuration, URLs and logs,
+and pass `Credentials.maxMessageBytes` to the Realm transport.
 
 `value.DecodeValue` admits the whole wire shape (presence, nullability, unknown
 members, lengths, integer bounds, enums) before custom decoders run and leaves
 the destination untouched on refusal. Encoding, identity, evidence and capacity
 share deterministic JSON. `WriteControlProtocol` derives both peers' protocol
-identity from method schemas, mutation semantics, errors and envelope limits.
+identity from method schemas, mutation semantics, problem codes and envelopes.
 
 `WriteTypeScriptTypes` derives fields and omission from Go declarations: custom
 codecs expose `JSONSchemaModel`, string enums a value-receiver `JSONSchemaEnum`,
@@ -46,32 +49,38 @@ Cycles in codec models, unsupported types and colliding names fail before output
 query or POST body, while the operation fixes path, method, status and decoder.
 A JSON null result stays distinct from a void acknowledgement.
 
-## Plans and publication
+## Control methods
 
-The Host prepares providers before consumers. `LocalPlan.execution` names the
-instance and generation, `unit.source` the installed Unit and
-`configurationJson` the public projection. Each slot holds a local export, a
-remote source and token, or explicit absence.
+A message names what the other side already holds and copies none of its facts.
+`LocalPlan.executionId` names one preparation of a Unit, `unit.source` the
+installed Unit and `configurationJson` its public projection. Each import slot
+holds the ID of an object that this Runtime prepared, a remote source with its
+token, or the contract of an accepted absence. The Host prepares providers before
+consumers.
 
-- **Approval and `Poll`.** The Bridge retains the execution before persistence;
-  Poll exposes pending plans and fences once approval commits, and `sealed` once
-  the Realm admits only cleanup. A reconnecting Runtime needs nothing else. A
-  definite refusal frees the reservation; an uncertain one settles through
-  `SettleAttempt`.
-- **`AdmitPlan`.** Makes the Runtime the owner of the execution's exit before it
-  runs anything. Only an acknowledgement permits loading. A lost reply can be
-  asked again; a refused Runtime states the exit of what it prepared.
-- **`Ready`.** The Host verifies identities and declarations before decoding
-  metadata (`metadataJson` on Points, including `"null"`), revalidates the
-  execution and publishes. An accepted report replays after retirement.
-- **Dynamic publication.** Ready and publication decode wire metadata through
-  `Host.PrepareMetadata`; interrupted decoding never publishes or replays an
-  empty success. They return `DecisionResult` or `PublicationResult`.
+A command succeeds or fails with a problem code. A refusal is final. After any
+other failure the Runtime repeats the command under the same name, and a command
+that succeeded answers again for as long as what it created exists.
 
-`ActivateUnit(ctx, token, root)` and `AcquirePlan` check the root's driver before
-dispatching setup; the Host rechecks the selection at handoff.
+- **`Poll`** returns everything that is left to do, not a log: approved plans
+  that nobody has reported ready, fences whose exit is owed, and `sealed` once
+  the Realm admits only cleanup. A reconnecting Runtime needs nothing else.
+- **`Admit`** hands one execution or Use to its Runtime. The Runtime runs nothing
+  there before the acknowledgement and owes the exit after it. The Host alone
+  settles a scope that no Runtime was admitted to.
+- **`Ready`** names the object behind every declared export, with `metadataJson`
+  for each Point, including `"null"`. The Host checks the set, decodes the
+  metadata, revalidates the execution and publishes.
+- **`Publish`** adds a member to a Point that the Unit declares and **`Withdraw`**
+  takes it off again. The object names the publication.
+- **`Snapshot`** and **`Acquire`** choose what to use; **`Prove`** states an exit.
 
-## Snapshots, Uses and receipts
+`ActivateUnit(ctx, token, root)` prepares a Unit for the application and names the
+execution, which can own Uses. `AcquirePlan` borrows what the application planned
+for the Realm. Both check the root's driver before dispatching setup; the Host
+rechecks the selection at handoff.
+
+## Snapshots and Uses
 
 `Snapshot` reads the requested Points in one consistent view: `Reads` names the
 membership revision of each Point and `Candidates` its publications. It reserves
@@ -79,43 +88,38 @@ nothing and leaves nothing to close. An `Acquire` repeats the `Reads` its choice
 was made from and names the selected publications. Once any of those Points has
 moved, including one that contributed no selection, the Host refuses the whole
 choice with `ErrStaleBinding`; read again and choose under a new operation ID.
-Replaying an admitted `Acquire` returns its original grant or refusal.
 
-Root Uses belong to the Realm application's Lifetime. A child inherits its
-parent's execution, so providers retire without borrowing their own objects. The
-Bridge persists approval before returning a grant; materializing it again needs
-current Host validation. Durable business records restore through
-`Host.AcquireRecord`.
+An `AcquiredUse` names the Use and its objects in selection order. The name alone
+permits nothing: a Runtime touches the objects once it is admitted to the Use. The
+owner is an execution or the Use it is delegated through, and the owner's exit
+ends it. A provider withdrawn from its Points stays for the Uses that hold it.
+`Route` names the Use that carries a native event between two of its members.
+Durable business records restore through `Host.AcquireRecord`.
 
-SQLite owns receipt delivery: replay keeps the accepted result, and receipts
-refuse contradictory results, foreign identities and stored tokens.
+## Exit and limits
 
-## Retirement and limits
-
-`SealRealm` fences one Realm. Caller cancellation leaves the session retryable.
-An admitted execution needs its owner's proof or witnessed destruction of its
-document; the Host settles unadmitted plans itself. `Prove` names the execution
-or Use that has exited. A scope exits once, so its name identifies the proof and
-stating it again changes nothing. A Use's exit covers the Uses delegated through
-it, and an execution's exit covers all its Uses and published objects. The Bridge
-acknowledges after durable release.
+`SealRealm` fences one Realm. Caller cancellation leaves the session retryable. A
+fence asks for the exit of exactly the execution or Use it names, and only that
+Runtime's statement or the witnessed destruction of its document settles it.
+`Prove` names the `ExitScope` that has exited. A scope exits once, so its name
+identifies the proof and stating it again changes nothing. A Use's exit covers the
+Uses delegated through it, and an execution's exit covers all its Uses and
+published objects. The Bridge acknowledges after durable release.
 
 A host owning the environment can use `OpenDocument` and call
 `Document.Destroyed` after witnessing its destruction. The handle settles its
 own Realm, and Bridge startup finishes witnessed exits left by an earlier Host.
 Navigation, socket loss and missed heartbeats leave the execution outstanding.
-`Bridge.Retained` reports each outstanding execution or Use with its protected
-releases and its original `ScopeRef`. Compare it with `Poll.Fences` for the
-same Realm. The reference survives the last Use and Host reconstruction.
-It grants no authority. A fence requests cleanup, and only exit evidence
-can discharge the obligation.
+`Bridge.Retained` reports each outstanding execution or Use as its `ExitScope`
+with the releases it protects. Compare it with `Poll.Fences` for the same Realm.
+The scope keeps its name across Host reconstruction. It grants no authority.
 
 | Limit | Bounds |
 | --- | --- |
-| `MaxRealms`, `MaxPending` | Resident Realms, and pending executions or active operation identities; an empty sealed Realm frees its slot but can still clean up |
-| Host `Limits.MaxEventRoutes` | Native and browser routes together |
-| SQLite `MaxRealmHistoryBytes` | Credential and receipt history; operations reserve their maximum receipt first, and exhaustion still allows observation, cleanup, withdrawal and exit |
-| `MaxMessageBytes`, SQLite `MaxRequestBytes` | Control and storage envelopes; plan, Ready and proof sizes are checked before accepting responsibility |
+| `MaxRealms` | Resident Realms; an empty sealed Realm frees its slot but can still clean up |
+| `MaxPending` | Executions of all Realms whose exit is not settled |
+| `MaxMessageBytes` | Control envelopes; a plan or Use is accepted only while the whole projection of its Realm still fits one |
+| SQLite `MaxRequestBytes` | The approval stored for each execution and Use |
 
-An oversized Ready fails before publication and the Runtime closes that execution
-with its proof.
+An oversized Ready is refused before publication, and the Runtime closes that
+execution and states its exit.

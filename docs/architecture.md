@@ -192,12 +192,12 @@ credentials, execution and exit proofs belong to the
 [TypeScript runtime](../runtime/typescript/README.md). It consumes the SDK as
 a peer and generates its control decoders from the Go bridge.
 
-For a host upgrade, move browser connections, selection and `RealmError` to
-`@frame/runtime/browser`, author connections to `@frame/runtime/browser/author`,
-wire messages to `@frame/runtime/protocol` and mounting to `@frame/runtime/react`.
-Plugin code continues to import `ContractRef` from `@frame/sdk`,
-`readResponseBytes` from `@frame/sdk/browser` and `useLifetime` from `@frame/sdk/react`.
-The package split preserves browser and process wire identities.
+Hosts import browser connections, selection and `RealmError` from
+`@frame/runtime/browser`, author connections from `@frame/runtime/browser/author`,
+wire messages from `@frame/runtime/protocol` and mounting from
+`@frame/runtime/react`. Plugin code imports `ContractRef` from `@frame/sdk`,
+`readResponseBytes` from `@frame/sdk/browser` and `useLifetime` from
+`@frame/sdk/react`.
 
 ## Upgrades
 

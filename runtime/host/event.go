@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"reflect"
@@ -12,53 +11,39 @@ import (
 
 // EventRoute is an opaque authorization to communicate between two exact
 // objects in already admitted Uses. It contains no handler or native payload.
-type EventRoute struct{ identity *eventRouteIdentity }
-
-type eventRouteIdentity struct {
-	id        string
-	authority *frame.LifetimeDomain
-	source    frame.ExportRef
-	receiver  frame.ExportRef
-}
+type EventRoute struct{ route *eventRoute }
 
 // Valid reports whether the handle names an admitted route; the zero EventRoute does not.
-func (r EventRoute) Valid() bool { return r.identity != nil }
+func (r EventRoute) Valid() bool { return r.route != nil }
 
-func (r EventRoute) ID() string {
-	if r.identity == nil {
-		return ""
-	}
-	return r.identity.id
-}
 func (r EventRoute) Source() frame.ExportRef {
-	if r.identity == nil {
+	if r.route == nil {
 		return frame.ExportRef{}
 	}
-	return r.identity.source
+	return r.route.source
 }
 func (r EventRoute) Receiver() frame.ExportRef {
-	if r.identity == nil {
+	if r.route == nil {
 		return frame.ExportRef{}
 	}
-	return r.identity.receiver
+	return r.route.receiver
 }
 
-// eventRoute is live while the Host indexes it. It is a resource of both Uses,
+// eventRoute is live while the Host holds it. It is a resource of both Uses,
 // so closing either one ends the route.
 type eventRoute struct {
-	identity  *eventRouteIdentity
-	source    *useBorrow
-	receiver  *useBorrow
-	resources []frame.ResourceHandle
+	source, receiver       frame.ExportRef
+	sourceUse, receiverUse *useBorrow
+	resources              []frame.ResourceHandle
 }
 
-const eventRoutePrefix = "event route:"
+const eventRouteResource = "event route"
 
 func (r *eventRoute) participants() []*useBorrow {
-	if r.source == r.receiver {
-		return []*useBorrow{r.source}
+	if r.sourceUse == r.receiverUse {
+		return []*useBorrow{r.sourceUse}
 	}
-	return []*useBorrow{r.source, r.receiver}
+	return []*useBorrow{r.sourceUse, r.receiverUse}
 }
 
 func (r *eventRoute) releaseResourcesLocked() {
@@ -75,7 +60,7 @@ func (h *hostState) NewEventRoute(ctx context.Context, sourceUse, receiverUse Us
 	if source.Contract.Kind != frame.EventKind || source.Contract != receiver.Contract {
 		return EventRoute{}, frame.ErrContractMismatch
 	}
-	route := &eventRoute{identity: &eventRouteIdentity{id: rand.Text(), authority: h.domain, source: source, receiver: receiver}, source: sourceUse.borrow, receiver: receiverUse.borrow}
+	route := &eventRoute{source: source, receiver: receiver, sourceUse: sourceUse.borrow, receiverUse: receiverUse.borrow}
 	err := h.admission.Admit(ctx, func(context.Context) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -87,17 +72,17 @@ func (h *hostState) NewEventRoute(ctx context.Context, sourceUse, receiverUse Us
 	if err != nil {
 		return EventRoute{}, err
 	}
-	return EventRoute{identity: route.identity}, nil
+	return EventRoute{route: route}, nil
 }
 
 func (h *hostState) admitRouteLocked(route *eventRoute) error {
 	if err := h.validateRouteUsesLocked(route); err != nil {
 		return err
 	}
-	if route.source.publication(route.identity.source) == nil || route.receiver.publication(route.identity.receiver) == nil {
+	if route.sourceUse.publication(route.source) == nil || route.receiverUse.publication(route.receiver) == nil {
 		return frame.ErrContractMismatch
 	}
-	if route.source.realm != route.receiver.realm && route.identity.source.Contract.Mode == frame.NativeMode {
+	if route.sourceUse.realm != route.receiverUse.realm && route.source.Contract.Mode == frame.NativeMode {
 		return frame.ErrContractMismatch
 	}
 	if len(h.routes) >= h.limits.MaxEventRoutes {
@@ -107,7 +92,7 @@ func (h *hostState) admitRouteLocked(route *eventRoute) error {
 }
 
 func (h *hostState) ownRouteLocked(route *eventRoute) error {
-	resource := frame.Resource{Name: eventRoutePrefix + route.identity.id, Close: func(context.Context) (frame.ReleaseState, error) {
+	resource := frame.Resource{Name: eventRouteResource, Close: func(context.Context) (frame.ReleaseState, error) {
 		h.releaseEventRoute(route)
 		return frame.ResourceReleased, nil
 	}}
@@ -119,16 +104,14 @@ func (h *hostState) ownRouteLocked(route *eventRoute) error {
 		}
 		route.resources = append(route.resources, owned)
 	}
-	h.routes[route.identity.id] = route
+	h.routes[route] = struct{}{}
 	return nil
 }
 
 func (h *hostState) releaseEventRoute(route *eventRoute) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.routes[route.identity.id] == route {
-		delete(h.routes, route.identity.id)
-	}
+	delete(h.routes, route)
 	route.releaseResourcesLocked()
 }
 
@@ -142,31 +125,13 @@ func (h *hostState) validateRouteUsesLocked(route *eventRoute) error {
 }
 
 func (h *hostState) liveRouteLocked(token EventRoute) (*eventRoute, error) {
-	if token.identity == nil || token.identity.authority != h.domain {
+	if token.route == nil {
 		return nil, frame.ErrInvalid
 	}
-	route := h.routes[token.identity.id]
-	if route == nil || route.identity != token.identity {
+	if _, live := h.routes[token.route]; !live {
 		return nil, frame.ErrClosed
 	}
-	return route, h.validateRouteUsesLocked(route)
-}
-
-// EventRoute resolves a transport identifier only for the two original Uses.
-func (h *hostState) EventRoute(ctx context.Context, id string, sourceUse, receiverUse Use) (EventRoute, error) {
-	if err := frame.ContextError(ctx); err != nil {
-		return EventRoute{}, err
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	route := h.routes[id]
-	if route == nil || route.source != sourceUse.borrow || route.receiver != receiverUse.borrow {
-		return EventRoute{}, ErrStaleBinding
-	}
-	if err := h.validateRouteUsesLocked(route); err != nil {
-		return EventRoute{}, err
-	}
-	return EventRoute{identity: route.identity}, nil
+	return token.route, h.validateRouteUsesLocked(token.route)
 }
 
 func (h *hostState) ValidateEventRoute(ctx context.Context, route EventRoute) error {

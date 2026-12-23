@@ -45,7 +45,8 @@ type ResumeRealmRequest struct {
 	ResumeToken string            `json:"resumeToken"`
 }
 
-type SealRealmRequest struct {
+// RealmRequest carries the credential of the Realm it is about.
+type RealmRequest struct {
 	Token string `json:"token"`
 }
 
@@ -100,10 +101,12 @@ func applicationOperations() []applicationOperation {
 		applicationCommand("resumeRealm", "/api/realm/resume", func(a App, ctx context.Context, input ResumeRealmRequest) (browser.Credentials, error) {
 			return a.bridge.ResumeRealm(ctx, input.Realm, input.ResumeToken)
 		}),
-		applicationAcknowledgement("sealRealm", "/api/realm/seal", func(a App, ctx context.Context, input SealRealmRequest) error {
+		applicationAcknowledgement("sealRealm", "/api/realm/seal", func(a App, ctx context.Context, input RealmRequest) error {
 			return a.bridge.SealRealm(ctx, input.Token)
 		}),
-		applicationAcknowledgement("activatePreview", "/api/preview/activate", (App).ActivatePreview),
+		applicationCommand("activatePreview", "/api/preview/activate", func(a App, ctx context.Context, input RealmRequest) (browser.ExitScope, error) {
+			return a.ActivatePreview(ctx, input.Token)
+		}),
 		applicationAcknowledgement("recover", "/api/recover", func(a App, ctx context.Context, _ struct{}) error {
 			return a.Recover(ctx)
 		}),

@@ -1,297 +1,147 @@
+import { once } from "node:events";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { defineUnit, Event, Lifetime, Service } from "@frame/sdk";
-import {
-  PROTOCOL,
-  type AcquireRequest,
-  type ControlInputs,
-  type ExitScope,
-  type LocalPlan,
-  type Poll,
-  type ReadyReport,
-  type RouteGrant,
-  type UseGrant,
-} from "../protocol.generated.js";
+import { defineUnit, Lifetime } from "@frame/sdk";
+import type { AcquireRequest, ControlInputs, ExitScope, ReadyReport } from "../protocol.generated.js";
+import type { RealmError } from "./error.js";
 import { HTTPControl } from "./http.js";
 import { ControlPump } from "./pump.js";
 import { Runtime } from "./runtime.js";
+import { files, idle, plan } from "./runtime.test.fixture.js";
 
-const authority = { id: "host", epoch: "1" };
-const realm = "realm";
-const execution = { id: "execution", generation: "1" };
-const digest = "a".repeat(64);
-const idle: Poll = { realm, revision: "0", sealed: false, plans: [], fences: [] };
-const files = new Service<{ read(): string }>({ name: "files", version: "1", digest, kind: "service", mode: "native" });
-const updates = new Event<string>({ name: "updates", version: "1", digest, kind: "event", mode: "native" });
-const plan: LocalPlan = {
-  protocol: PROTOCOL,
-  authority,
-  realm,
-  execution,
-  approvalToken: "original-plan",
-  scopeId: "scope",
-  scopeGeneration: "1",
-  unit: {
-    source: { installationId: "installation", release: digest, unitId: "unit" },
-    configurationJson: "{}",
-    module: { path: "unit", digest },
-    imports: [],
-    exports: [
-      { name: "files", contract: files.ref },
-      { name: "updates", contract: updates.ref },
-    ],
-  },
-};
-const acquisition: AcquireRequest = { operationId: "original-acquisition", execution, reads: [], selections: [] };
-type SuspendedMethod = "poll" | "admitPlan" | "ready" | "acquire" | "validateUse" | "validateRoute" | "prove";
-interface Dispatch {
+interface Request {
   readonly method: keyof ControlInputs;
   readonly input: unknown;
-  readonly signal: AbortSignal;
-  readonly path: string;
 }
 
-async function fixture(suspended: SuspendedMethod) {
-  const entered = Promise.withResolvers<void>();
+const execution: ExitScope = { executionId: "execution" };
+const use: ExitScope = { ...execution, useId: "use" };
+const approved = plan("execution", "unit", { exports: [{ name: "files", contract: files.ref }] });
+const acquisition: AcquireRequest = { operationId: "acquisition", owner: execution, reads: [], selections: [] };
+
+const admits = (useId?: string) => (request: Request) =>
+  request.method === "admit" && (request.input as ExitScope).useId === useId;
+
+/** Every request that work of the Runtime waits for, and the exits it owes if it closes meanwhile. */
+const requests = [
+  { name: "a read", is: ({ method }: Request) => method === "poll", exits: [] },
+  { name: "the admission of an execution", is: admits(), exits: [execution] },
+  { name: "a ready report", is: ({ method }: Request) => method === "ready", exits: [execution] },
+  { name: "an acquisition", is: ({ method }: Request) => method === "acquire", exits: [execution] },
+  { name: "the admission of a Use", is: admits(use.useId), exits: [use, execution] },
+  { name: "an exit", is: ({ method }: Request) => method === "prove", exits: [use, use, execution] },
+] as const;
+type Suspended = (typeof requests)[number];
+
+/** One Host behind two endpoints. The original one never answers the first of the suspended requests. */
+async function recoveryFixture({ name, is }: Suspended) {
+  const received: Request[] = [];
+  const suspended = Promise.withResolvers<void>();
   const disconnected = Promise.withResolvers<void>();
-  const dispatches: Dispatch[] = [];
-  const reports: ReadyReport[] = [];
-  const proofs: ExitScope[] = [];
   let held = false;
-  const grant = (request = acquisition): UseGrant => ({
-    id: "use:" + request.operationId,
-    operationId: request.operationId,
-    approvalToken: "original-use",
-    authority,
-    realm,
-    execution,
-    scopeId: plan.scopeId,
-    scopeGeneration: plan.scopeGeneration,
-    objects: reports[0]!.objects.map((prepared) => prepared.object),
-  });
+  const reported = () => (received.find(({ method }) => method === "ready")!.input as ReadyReport).objects;
+  const answers: Partial<Record<Request["method"], () => unknown>> = {
+    poll: () => idle,
+    acquire: () => ({ id: use.useId, owner: execution, objects: reported().map(({ objectId }) => objectId) }),
+  };
   const server = createServer(async (request, response) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const { method, input } = JSON.parse(Buffer.concat(chunks).toString()) as {
-      method: keyof ControlInputs;
-      input: unknown;
-    };
-    if (method === "ready") reports.push(input as ReadyReport);
-    if (method === "prove") proofs.push(input as ExitScope);
-    if (request.url === "/retired" && method === suspended && !held) {
+    const { method, input } = JSON.parse((await request.setEncoding("utf8").toArray()).join("")) as Request;
+    received.push({ method, input });
+    if (request.url === "/original" && !held && is({ method, input })) {
       held = true;
       response.on("close", disconnected.resolve);
-      entered.resolve();
+      suspended.resolve();
       return;
     }
-    let result: unknown;
-    switch (method) {
-      case "ready":
-        result = { decision: "accepted" };
-        break;
-      case "acquire":
-        result = grant(input as AcquireRequest);
-        break;
-      case "admitPlan":
-      case "validateUse":
-      case "prove":
-        result = null;
-        break;
-      case "validateRoute":
-        result = updates.ref;
-        break;
-      case "poll":
-        result = idle;
-        break;
-      default:
-        response.statusCode = 500;
-        result = { code: "unavailable", message: "unexpected control operation" };
-    }
     response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify(result));
+    response.end(JSON.stringify(answers[method]?.() ?? null));
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("missing test listener");
-  const transports = [new Lifetime("retired transport"), new Lifetime("replacement transport")];
-  const controls = transports.map(
-    (lifetime, index) =>
-      new HTTPControl({
-        endpoint: "http://127.0.0.1:" + address.port + (index === 0 ? "/retired" : "/replacement"),
-        credential: "test credential",
-        maximumMessageBytes: 65536,
-        lifetime,
-        fetch(input, init) {
-          const envelope = JSON.parse(init!.body as string) as { method: keyof ControlInputs; input: unknown };
-          dispatches.push({ ...envelope, path: new URL(String(input)).pathname, signal: init!.signal! });
-          return fetch(input, init);
-        },
-      }),
-  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const connect = (path: string) =>
+    new HTTPControl({
+      endpoint: `http://127.0.0.1:${port}/${path}`,
+      credential: "realm-secret",
+      maximumMessageBytes: 65536,
+      lifetime: new Lifetime(path),
+    });
+  const controls = [connect("original"), connect("replacement")] as const;
   const released = vi.fn();
   const setup = vi.fn(({ lifetime }: { lifetime: Lifetime }) => {
     lifetime.cleanup(released);
-    return { files: { read: () => "original object" }, updates: "updates" };
+    return { files: { read: () => "original" } };
   });
-  const definition = defineUnit({ id: "unit", imports: {}, exports: { files, updates }, setup });
   const runtime = new Runtime({
-    authority,
-    realm,
-    control: controls[0]!,
+    control: controls[0],
     proofCapacity: 8,
-    load: () => definition,
-    remote: () => {
-      throw new Error("unexpected remote binding");
+    load: () => defineUnit({ id: "unit", imports: {}, exports: { files }, setup }),
+    remote() {
+      throw new Error("unexpected remote import");
     },
   });
   const pump = new ControlPump(runtime, { preparationCapacity: 1, onError: () => {} });
   onTestFinished(async () => {
-    await Promise.all(transports.map((lifetime) => lifetime.close()));
+    await Promise.all(controls.map((control) => control.close()));
     server.closeAllConnections();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    server.close();
+    await once(server, "close");
   });
 
-  async function begin() {
-    let start: () => Promise<unknown>;
-    if (suspended === "poll") start = () => pump.synchronize();
-    else if (suspended === "admitPlan" || suspended === "ready") start = () => runtime.prepare(plan);
-    else {
-      const prepared = await runtime.prepare(plan);
-      if (suspended === "prove") {
-        await prepared.close();
-        start = () => runtime.flushProofs();
-      } else if (suspended === "validateRoute") {
-        const route: RouteGrant = { id: "original-route", use: grant() };
-        start = () => runtime.route(route, updates, () => {});
-      } else start = () => runtime.acquire(acquisition);
-    }
-    const original = start().then(
-      (value) => ({ status: "fulfilled" as const, value }),
-      (error: unknown) => ({ status: "rejected" as const, error }),
-    );
-    await entered.promise;
-    return { original, resume: start };
+  async function reach(): Promise<() => Promise<unknown>> {
+    if (name === "a read") return () => pump.synchronize();
+    const prepare = () => runtime.prepare(approved);
+    if (name === "the admission of an execution" || name === "a ready report") return prepare;
+    await prepare();
+    const acquire = () => runtime.acquire(acquisition);
+    if (name !== "an exit") return acquire;
+    await (await acquire()).close();
+    return () => runtime.flushProofs();
   }
-
-  return { controls, runtime, pump, begin, disconnected, dispatches, setup, released, reports, proofs };
+  const start = await reach();
+  const outcome = start().then(
+    () => "completed",
+    (error: RealmError) => error.code,
+  );
+  await suspended.promise;
+  return {
+    runtime,
+    pump,
+    replacement: controls[1],
+    /** How the work ended that waited for the suspended request. */
+    outcome,
+    again: start,
+    disconnected: disconnected.promise,
+    received: (is: Suspended["is"]) => received.filter(is).map(({ input }) => input),
+    setup,
+    released,
+  };
 }
 
-describe("authenticated channel attempt lifecycle", () => {
-  it.each<SuspendedMethod>(["poll", "admitPlan", "ready", "acquire", "validateUse", "validateRoute", "prove"])(
-    "replaces a real HTTP %s request before the retired server replies",
-    async (method) => {
-      const f = await fixture(method);
-      const { original, resume } = await f.begin();
-      await f.runtime.reconnect(f.controls[1]!);
-      if (method === "prove") await f.runtime.flushProofs();
-      expect(f.runtime.control).toBe(f.controls[1]);
-      expect(f.runtime.connection).toBe("connected");
-      await f.disconnected.promise;
-      expect(f.dispatches.find((entry) => entry.path === "/retired" && entry.method === method)!.signal.aborted).toBe(
-        true,
-      );
-
-      const first = await original;
-      if (["poll", "prove"].includes(method)) expect(first.status).toBe("fulfilled");
-      else expect(first).toMatchObject({ status: "rejected", error: { code: "outcome_unknown" } });
-      await resume();
-      expect(f.runtime.control).toBe(f.controls[1]);
-      if (["admitPlan", "ready", "acquire", "validateUse", "validateRoute"].includes(method))
-        expect(f.setup).toHaveBeenCalledOnce();
-      if (method === "admitPlan")
-        expect(f.dispatches.filter((entry) => entry.method === "admitPlan").map((entry) => entry.input)).toEqual([
-          execution.id,
-          execution.id,
-        ]);
-      if (method === "ready") expect(f.reports).toEqual([f.reports[0], f.reports[0]]);
-      if (method === "acquire" || method === "validateUse")
-        expect(f.dispatches.filter((entry) => entry.method === "acquire").map((entry) => entry.input)).toEqual(
-          method === "acquire" ? [acquisition, acquisition] : [acquisition],
-        );
-      if (method === "validateUse") {
-        const validations = f.dispatches.filter((entry) => entry.method === "validateUse").map((entry) => entry.input);
-        expect(validations).toEqual([validations[0], validations[0]]);
-      }
-      if (method === "prove") expect(f.proofs).toEqual([f.proofs[0], f.proofs[0]]);
-      expect((await f.controls[0]!.close()).status).toBe("released");
-      await f.pump.close();
-      expect((await f.controls[1]!.close()).status).toBe("released");
-    },
-  );
-
-  it.each<SuspendedMethod>(["poll", "admitPlan", "ready", "acquire", "validateUse", "validateRoute", "prove"])(
-    "closes through a real suspended HTTP %s request without losing its original obligation",
-    async (method) => {
-      const f = await fixture(method);
-      const { original } = await f.begin();
-      await f.pump.close();
-      await original;
-      await f.disconnected.promise;
-      expect(f.runtime.connection).toBe("closed");
-      expect(f.runtime.pendingProofs).toEqual([]);
-      expect((await f.controls[0]!.close()).status).toBe("released");
-      if (["poll", "admitPlan"].includes(method)) expect(f.setup).not.toHaveBeenCalled();
-      else {
-        expect(f.setup).toHaveBeenCalledOnce();
-        expect(f.released).toHaveBeenCalledOnce();
-      }
-      const exit = { executionId: execution.id };
-      if (method === "poll") expect(f.proofs).toEqual([]);
-      else expect(f.proofs).toEqual(method === "prove" ? [exit, exit] : [exit]);
-    },
-  );
-});
-
-it("retains a retired request until its adapter actually exits, even after Runtime closure", async () => {
-  const parent = new Lifetime("channel owner", { tasks: 2, resources: 1, children: 1 });
-  const reply = Promise.withResolvers<Response>();
-  const started = Promise.withResolvers<void>();
-  let attempt: AbortSignal | undefined;
-  const control = new HTTPControl({
-    endpoint: "http://localhost/control",
-    credential: "test credential",
-    maximumMessageBytes: 4096,
-    lifetime: parent,
-    fetch(_input, init) {
-      attempt = init!.signal!;
-      started.resolve();
-      return reply.promise;
-    },
+describe("an unanswered control request", () => {
+  it.each(requests)("moves $name to the channel that replaces its own", async (suspended) => {
+    const f = await recoveryFixture(suspended);
+    await f.runtime.reconnect(f.replacement);
+    await f.disconnected;
+    const own = suspended.name === "a read" || suspended.name === "an exit";
+    // Only the Runtime's own requests move by themselves. Other work reports that it can be asked for again.
+    expect(await f.outcome).toBe(own ? "completed" : "outcome_unknown");
+    await f.again();
+    const [original, repeated] = f.received(suspended.is);
+    expect(repeated).toEqual(original);
+    expect(f.setup).toHaveBeenCalledTimes(suspended.name === "a read" ? 0 : 1);
+    await f.pump.close();
+    expect(f.runtime.pendingProofs).toEqual([]);
   });
-  const runtime = new Runtime({
-    authority,
-    realm,
-    control,
-    proofCapacity: 1,
-    load: () => {
-      throw new Error("unexpected preparation");
-    },
-    remote: () => {
-      throw new Error("unexpected remote binding");
-    },
+
+  it.each(requests)("does not keep the Runtime from closing while it waits for $name", async (suspended) => {
+    const f = await recoveryFixture(suspended);
+    await f.pump.close();
+    await f.outcome;
+    await f.disconnected;
+    expect(f.received(({ method }) => method === "prove")).toEqual(suspended.exits);
+    expect(f.released).toHaveBeenCalledTimes(f.setup.mock.calls.length);
+    expect(f.runtime.pendingProofs).toEqual([]);
   });
-  const schedule = vi.fn();
-  const polling = runtime.poll(schedule);
-  await started.promise;
-  await runtime.close();
-  await polling;
-  expect(schedule).not.toHaveBeenCalled();
-  expect(attempt!.aborted).toBe(true);
-  const closing = control.close();
-  const replacement = () =>
-    new HTTPControl({
-      endpoint: "http://localhost/control",
-      credential: "replacement credential",
-      maximumMessageBytes: 4096,
-      lifetime: parent,
-    });
-  try {
-    expect(replacement).toThrow(expect.objectContaining({ code: "capacity" }));
-  } finally {
-    reply.resolve(Response.json(idle));
-    expect((await closing).status).toBe("released");
-    const next = replacement();
-    expect((await next.close()).status).toBe("released");
-    expect((await parent.close()).status).toBe("released");
-  }
 });

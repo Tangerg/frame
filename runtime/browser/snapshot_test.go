@@ -55,14 +55,9 @@ func TestAcquisitionRefusesAChoiceAfterAnyOfItsReadsMoved(t *testing.T) {
 	request := e.selectionRequest(plan, "moved")
 	request.Selections = request.Selections[:1]
 	unselected := request.Reads[1].Point
-	published, err := e.bridge.Publish(e.ctx, e.credentials.Token, browser.PublicationRequest{
-		OperationID: "dynamic", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
-		Object:       browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Execution.ID, Name: "dynamic", Contract: unselected}},
-		MetadataJSON: `{"label":"dynamic"}`,
-	})
-	if err != nil || published.Decision != browser.Accepted {
-		t.Fatalf("publish: %+v %v", published, err)
-	}
+	added := e.dynamicMember(plan)
+	added.Export.Contract = unselected
+	testcheck.NoError(t, e.bridge.Publish(e.ctx, e.credentials.Token, added))
 	for range 2 {
 		_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request)
 		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "choice outlived the members it was made from")
@@ -81,7 +76,7 @@ func TestAcquisitionSelectsPublishedMembersWithoutConsumingTheSnapshot(t *testin
 	forged.Selections[0].PublicationIDs = []string{"never-published"}
 	for range 2 {
 		_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, forged)
-		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "original refusal was not preserved")
+		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a member that was never published was acquired")
 	}
 	forged.Selections[0].PublicationIDs = original
 	for _, operation := range []string{"first", "second"} {
@@ -94,13 +89,13 @@ func TestAcquisitionSelectsPublishedMembersWithoutConsumingTheSnapshot(t *testin
 func TestBridgeRealmSealingRetainsAcquiredUseUntilOriginalProof(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("sealed")
-	_, grant := e.acquire(plan, "original-acquire")
+	_, acquired := e.acquire(plan, "original-acquire")
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	uses, err := e.store.Uses(e.ctx)
 	if err != nil || len(uses) != 1 || uses[0].Released() {
 		t.Fatalf("Realm sealing replaced the original release proof: %+v %v", uses, err)
 	}
-	proof := useExit(grant)
+	proof := acquired.Scope()
 	for range 2 {
 		if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
 			t.Fatalf("sealed Realm lost original Use proof: %v", err)

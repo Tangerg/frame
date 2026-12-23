@@ -32,9 +32,8 @@ async function withApplication(t, intercept, inspect) {
     HTMLElement: window.HTMLElement,
     MutationObserver: window.MutationObserver,
   });
-  const authority = { id: "host", epoch: "epoch" };
   const realm = "realm";
-  const credentials = { authority, realm, token: "test-token", resumeToken: "test-resume", maxMessageBytes: 1_048_576 };
+  const credentials = { realm, token: "test-token", resumeToken: "test-resume", maxMessageBytes: 1_048_576 };
   const requests = [];
   const element = (id) => window.document.getElementById(id);
   function selectTask(id) {
@@ -100,7 +99,7 @@ async function withApplication(t, intercept, inspect) {
       "data:text/javascript;base64," + Buffer.from(entry.code).toString("base64") + "#" + encodeURIComponent(t.name)
     );
     loaded = true;
-    await inspect({ click, element, requests, realm, selectTask });
+    await inspect({ click, element, requests, credentials, selectTask });
   } finally {
     try {
       if (loaded) await click("close");
@@ -127,7 +126,7 @@ test("connection recovery retries activation in the original Realm and exposes a
   await withApplication(
     t,
     (_request, next) => next(),
-    async ({ click, element, requests, realm }) => {
+    async ({ click, element, requests, credentials }) => {
       await click("connect");
       assert.match(element("error").textContent, /application response was not observed/);
       await click("connect");
@@ -137,7 +136,7 @@ test("connection recovery retries activation in the original Realm and exposes a
       assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
       const activations = requests.filter(({ path }) => path === "/api/preview/activate");
       assert.equal(activations.length, 3);
-      for (const { body } of activations) assert.deepEqual(body.realm, realm);
+      for (const { body } of activations) assert.deepEqual(body, { token: credentials.token });
       element("task").value = "original-task";
       await click("convert");
       assert.match(element("status").textContent, /original-task: completed/);

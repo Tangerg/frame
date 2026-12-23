@@ -41,12 +41,10 @@ func (d *Document) Destroyed(ctx context.Context) error {
 	}
 	var failures []error
 	for _, entry := range entries {
-		failures = append(failures, b.releaseDestroyedAttempt(ctx, entry.attempt))
+		failures = append(failures, b.exitExecution(ctx, entry, destroyedProof(entry.attempt)))
 	}
 	return errors.Join(failures...)
 }
-
-const documentDestroyed = "browser-document-destroyed"
 
 func (b *Bridge) recoverDocuments(ctx context.Context) error {
 	attempts, err := b.store.DestroyedRealmAttempts(ctx)
@@ -56,28 +54,25 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 	var failures []error
 	for _, record := range attempts {
 		if record.Attempt.Profile == b.Profile() {
-			failures = append(failures, b.releaseDestroyedAttempt(ctx, record.Attempt))
+			failures = append(failures, b.store.SettleRealmExit(ctx, "", destroyedProof(record.Attempt)))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func (b *Bridge) releaseDestroyedAttempt(ctx context.Context, attempt framehost.Attempt) error {
-	return b.releaseExecution(ctx, attempt, framehost.ExitProof{
-		AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: attempt.Realm, Kind: documentDestroyed, Evidence: wireBytes(attempt.Realm),
-	})
+const documentDestroyed = "browser-document-destroyed"
+
+func destroyedProof(attempt framehost.Attempt) framehost.ExitProof {
+	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: attempt.Realm, Kind: documentDestroyed, Evidence: wireBytes(attempt.Realm)}
 }
 
-// Retention identifies an independent execution or Use still protecting
-// released content. An empty UseID denotes the execution's own obligation.
-// Match ScopeRef against Poll.Fences in the same Realm, even after all Uses
-// have exited. A fence requests cleanup and does not prove release.
+// Retention is an execution or Use whose exit is still owed and which therefore
+// protects the content it was approved with. Its scope is the one a fence in
+// Poll.Fences names when the same Realm has been asked for that exit.
 type Retention struct {
 	Realm framehost.RealmID
-	ScopeRef
-	ExecutionID string
-	UseID       string
-	Releases    []frame.ReleaseRef
+	ExitScope
+	Releases []frame.ReleaseRef
 }
 
 // Retained projects only unsettled browser obligations from one durable read.
@@ -91,20 +86,17 @@ func (b *Bridge) Retained(ctx context.Context) ([]Retention, error) {
 	for _, attempt := range observed.Attempts {
 		if attempt.Profile == b.Profile() {
 			retained = append(retained, Retention{
-				Realm:       framehost.RealmID(attempt.Realm),
-				ScopeRef:    scopeRef(attempt.Scope, attempt.ScopeGeneration),
-				ExecutionID: attempt.ID,
-				Releases:    attempt.Binding().Dependencies(),
+				Realm:     framehost.RealmID(attempt.Realm),
+				ExitScope: ExitScope{ExecutionID: attempt.ID},
+				Releases:  attempt.Binding().Dependencies(),
 			})
 		}
 	}
 	for _, use := range observed.Uses {
 		retained = append(retained, Retention{
-			Realm:       use.Realm,
-			ScopeRef:    scopeRef(use.Scope, use.ScopeGeneration),
-			ExecutionID: use.ExecutionID,
-			UseID:       use.ID,
-			Releases:    use.Binding.Dependencies(),
+			Realm:     use.Realm,
+			ExitScope: ExitScope{ExecutionID: use.ExecutionID, UseID: use.ID},
+			Releases:  use.Binding.Dependencies(),
 		})
 	}
 	return retained, nil

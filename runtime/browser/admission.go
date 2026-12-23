@@ -2,40 +2,79 @@ package browser
 
 import (
 	"context"
-	"strconv"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 )
 
-// An unadmitted execution exits without having run, so its proof is a fixed
-// document the Host can produce alone.
-const (
-	unadmittedExitKind     = "not-admitted"
-	unadmittedExitEvidence = `{"admitted":false}`
-)
+// exitState is what the Host knows about one exit scope. Before its Runtime is
+// admitted the Host alone settles the scope; afterwards that Runtime owes the
+// exit. A fence is final, whether the Host withdrew the scope or its Runtime
+// stated the exit, so no scope is admitted once it may be settled.
+type exitState struct{ admitted, fenced bool }
 
-func unadmittedExitProof(attempt framehost.Attempt) framehost.ExitProof {
-	return attempt.LocalExit(unadmittedExitKind, unadmittedExitEvidence)
-}
+// serves reports whether the scope may still take on work.
+func (s *exitState) serves() bool { return s.admitted && !s.fenced }
 
-// AdmitPlan makes a Runtime the owner of an execution's exit, before that
-// Runtime may run anything. Repeating it asks again whether the plan is still
-// current; a Runtime that is refused states the exit of what it prepared.
-func (b *Bridge) AdmitPlan(ctx context.Context, token, executionID string) error {
+// draining reports whether only the settlement of its Runtime's exit is left.
+func (s *exitState) draining() bool { return s.admitted && s.fenced }
+
+// Admit hands a scope to its Runtime, which may touch nothing there before this
+// acknowledgement and owes the scope's exit after it. Repeating it asks again.
+func (b *Bridge) Admit(ctx context.Context, token string, scope ExitScope) error {
 	session, err := b.anySession(token)
 	if err != nil {
 		return err
 	}
-	b.mu.Lock()
-	entry := session.executions[executionID]
-	admitted := entry.admitRuntime()
-	b.mu.Unlock()
-	if !admitted {
+	entry, use, live := b.liveScope(session, scope)
+	if !live {
 		return framehost.ErrStaleBinding
 	}
-	return entry.setup.ValidateCurrent(ctx)
+	state := &entry.exitState
+	if use == nil {
+		err = entry.setup.ValidateCurrent(ctx)
+	} else {
+		state = &use.exitState
+		err = b.config.Host.ValidateUse(ctx, use.held)
+	}
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if state.fenced {
+		return framehost.ErrStaleBinding
+	}
+	state.admitted = true
+	return nil
 }
 
-func scopeRef(id framehost.ScopeID, generation uint64) ScopeRef {
-	return ScopeRef{ScopeID: string(id), ScopeGeneration: strconv.FormatUint(generation, 10)}
+// liveScope finds what a Runtime named. The Use is nil for a whole execution.
+func (b *Bridge) liveScope(session *realmSession, scope ExitScope) (entry *browserExecution, use *browserUse, live bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return session.liveScopeLocked(scope)
+}
+
+func (s *realmSession) liveScopeLocked(scope ExitScope) (entry *browserExecution, use *browserUse, live bool) {
+	entry = s.executions[scope.ExecutionID]
+	if entry == nil || scope.UseID == "" {
+		return entry, nil, entry != nil
+	}
+	use = entry.useNamed(scope.UseID)
+	return entry, use, use != nil
+}
+
+func (b *Bridge) fence(session *realmSession, state *exitState) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	session.fenceLocked(state)
+}
+
+// Only a serving scope has a Runtime to ask for its exit.
+func (s *realmSession) fenceLocked(state *exitState) {
+	serving := state.serves()
+	state.fenced = true
+	if serving {
+		s.advanceProjection()
+	}
 }

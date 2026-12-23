@@ -172,20 +172,6 @@ func occupyUseWork(t *testing.T, use framehost.Use) []frame.Work {
 	return held
 }
 
-func TestEventRouteResolvesOnlyForItsOriginalParticipants(t *testing.T) {
-	ctx := testContext(t)
-	f := newEventDeliveryFixture[string](t, framehost.Limits{})
-	sender, receiver := f.acquire(t), f.acquire(t)
-	original := f.route(t, sender, receiver)
-	if found, err := f.host.EventRoute(ctx, original.ID(), sender, receiver); err != nil || found != original {
-		t.Fatalf("original route: %+v, %v", found, err)
-	}
-	for _, pair := range [][2]framehost.Use{{receiver, sender}, {sender, sender}, {receiver, receiver}, {{}, receiver}} {
-		_, err := f.host.EventRoute(ctx, original.ID(), pair[0], pair[1])
-		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "substituted participants acquired route")
-	}
-}
-
 func TestEventDeliveryReservesOneIntervalPerDistinctUse(t *testing.T) {
 	ctx := testContext(t)
 	fixture := newEventDeliveryFixture[string](t, framehost.Limits{})
@@ -391,7 +377,7 @@ func TestEventRouteEndsWithItsUse(t *testing.T) {
 	use := f.acquire(t)
 	route := f.route(t, use, use)
 	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, framehost.EventRoute{}), frame.ErrInvalid, "zero handle retained authority")
-	if route.ID() == "" || route.Source() != f.source || route.Receiver() != f.receiver {
+	if route.Source() != f.source || route.Receiver() != f.receiver {
 		t.Fatal("route lost its original identity")
 	}
 	testcheck.ErrorIs(t, f.host.ValidateEventRoute(ctx, route), nil, "route lost its original authority")

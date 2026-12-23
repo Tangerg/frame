@@ -60,16 +60,12 @@ export class PreviewConnection {
     if (this.#state.status === "resident" && !this.closing) await this.#state.session.releasePreview();
   }
 
+  /** Joins an attempt in progress. One that failed can be repeated. */
   close(): Promise<void> {
-    if (this.#state.status === "released") return Promise.resolve();
-    if (!this.#closing) {
-      const completion = Promise.withResolvers<void>();
-      const work = completion.promise.finally(() => {
-        if (this.#closing === work) this.#closing = undefined;
-      });
-      this.#closing = work;
-      this.#close().then(completion.resolve, completion.reject);
-    }
+    this.#closing ??= this.#close().catch((error) => {
+      this.#closing = undefined;
+      throw error;
+    });
     return this.#closing;
   }
 

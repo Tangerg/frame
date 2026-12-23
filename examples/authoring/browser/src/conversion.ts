@@ -49,13 +49,13 @@ function convert(use: Use, received: DocumentRef): Promise<Acquired<RenderedDocu
   // Closing the approved Use joins every conversion and late resource acquisition.
   return use.lifetime.run(async () => {
     const reference = decodeWireValue("DocumentRef", received);
-    const converter = use.objects.find((object) => sameContract(object.export.contract, converters.ref));
+    const converter = use.objects.find((object) => sameContract(object.contract, converters.ref));
     if (!converter) throw new Error("the approved Use has no Converter");
     const converted = await use.with(converter, converters, (convert, signal) => convert(reference, signal));
     const document = Object.freeze(decodeWireValue("Converted", { ...converted }));
     const diagnostics: Diagnostic[] = [];
     for (const object of use.objects) {
-      if (!sameContract(object.export.contract, validators.ref)) continue;
+      if (!sameContract(object.contract, validators.ref)) continue;
       const findings = await use.with(object, validators, (validate, signal) => validate(document, signal));
       for (const finding of findings) diagnostics.push(Object.freeze(decodeWireValue("Diagnostic", { ...finding })));
     }

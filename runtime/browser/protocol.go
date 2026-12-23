@@ -1,28 +1,20 @@
 // Package browser defines the Go-owned browser execution protocol. A Runtime
 // materializes approved plans; these messages never delegate provider selection.
+// They name what the other side already holds and copy none of its facts.
 package browser
 
 import (
-	"slices"
-
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-type Authority struct {
-	ID    string `json:"id"`
-	Epoch string `json:"epoch"`
-}
-
-type Execution struct {
-	ID         string `json:"id"`
-	Generation string `json:"generation"`
-}
-
-type LocalExport struct {
-	InstanceID string `json:"instanceId"`
-	frame.ExportDeclaration
+// ExitScope names what exits as one: an execution with all its Uses, or one Use
+// with the Uses delegated through it. A Runtime is admitted to a scope before it
+// runs anything there, and states the scope's exit once.
+type ExitScope struct {
+	ExecutionID string `json:"executionId"`
+	UseID       string `json:"useId,omitempty"`
 }
 
 type RemoteImport struct {
@@ -30,11 +22,12 @@ type RemoteImport struct {
 	Token  string          `json:"token"`
 }
 
-// An approved slot carries exactly one source. An absent optional slot retains
-// the contract the Host approved without a provider.
+// An approved slot carries exactly one source. Local names an object that this
+// Runtime has already prepared. An absent optional slot retains the contract the
+// Host approved without a provider.
 type Import struct {
 	Slot   string             `json:"slot"`
-	Local  *LocalExport       `json:"local,omitempty"`
+	Local  string             `json:"local,omitempty"`
 	Remote *RemoteImport      `json:"remote,omitempty"`
 	Absent *frame.ContractRef `json:"absent,omitempty"`
 }
@@ -53,37 +46,8 @@ type PlannedUnit struct {
 }
 
 type LocalPlan struct {
-	Protocol      string            `json:"protocol"`
-	ApprovalToken string            `json:"approvalToken"`
-	Authority     Authority         `json:"authority"`
-	Realm         framehost.RealmID `json:"realm"`
-	Execution     Execution         `json:"execution"`
-	ScopeRef
-	Unit PlannedUnit `json:"unit"`
-}
-
-func (p LocalPlan) clone() LocalPlan {
-	p.Unit.Exports = append([]frame.ExportDeclaration{}, p.Unit.Exports...)
-	p.Unit.Imports = slices.Clone(p.Unit.Imports)
-	for index := range p.Unit.Imports {
-		payload := &p.Unit.Imports[index]
-		switch {
-		case payload.Local != nil:
-			payload.Local = new(*payload.Local)
-		case payload.Remote != nil:
-			payload.Remote = new(*payload.Remote)
-		case payload.Absent != nil:
-			payload.Absent = new(*payload.Absent)
-		}
-	}
-	return p
-}
-
-// ScopeRef names one scope generation. Plans and grants carry the generation
-// that admitted them; a poll lists the generations now fenced.
-type ScopeRef struct {
-	ScopeID         string `json:"scopeId"`
-	ScopeGeneration string `json:"scopeGeneration"`
+	ExecutionID string      `json:"executionId"`
+	Unit        PlannedUnit `json:"unit"`
 }
 
 // PollRequest reads the current projection. After names the Revision a caller
@@ -97,44 +61,26 @@ type PollRequest struct {
 // cannot lose a plan or fence; their original owners remove settled entries.
 // Revision advances whenever the projection gains a plan or fence or its Realm
 // seals, so a caller holding a projection waits only for work it has not seen.
-// A Realm is Sealed for good, including once an earlier Host opened it, and then
-// admits only cleanup.
+// A fence asks for the exit of exactly the scope it names. A Realm is Sealed for
+// good, including once an earlier Host opened it, and then admits only cleanup.
 type Poll struct {
 	Realm    framehost.RealmID `json:"realm"`
 	Revision string            `json:"revision"`
 	Sealed   bool              `json:"sealed"`
 	Plans    []LocalPlan       `json:"plans"`
-	Fences   []ScopeRef        `json:"fences"`
+	Fences   []ExitScope       `json:"fences"`
 }
 
-type ObjectRef struct {
-	Export   LocalExport `json:"export"`
-	ObjectID string      `json:"objectId"`
-}
-
+// ReadyReport names the object behind every declared export of an execution.
 type ReadyReport struct {
-	OperationID string            `json:"operationId"`
-	Authority   Authority         `json:"authority"`
-	Realm       framehost.RealmID `json:"realm"`
-	Execution   Execution         `json:"execution"`
-	Objects     []PreparedObject  `json:"objects"`
+	ExecutionID string           `json:"executionId"`
+	Objects     []PreparedObject `json:"objects"`
 }
 
 type PreparedObject struct {
-	Object       ObjectRef `json:"object"`
-	MetadataJSON string    `json:"metadataJson,omitzero"`
-}
-
-type UseGrant struct {
-	OperationID   string            `json:"operationId"`
-	ParentUseID   string            `json:"parentUseId,omitempty"`
-	ID            string            `json:"id"`
-	ApprovalToken string            `json:"approvalToken"`
-	Authority     Authority         `json:"authority"`
-	Realm         framehost.RealmID `json:"realm"`
-	Execution     Execution         `json:"execution"`
-	ScopeRef
-	Objects []ObjectRef `json:"objects"`
+	Export       string `json:"export"`
+	ObjectID     string `json:"objectId"`
+	MetadataJSON string `json:"metadataJson,omitzero"`
 }
 
 type Candidate struct {
@@ -164,67 +110,44 @@ type Selection struct {
 
 // AcquireRequest asks for one Use of the selected publications. Reads covers
 // every Point the choice looked at, including those it selected nothing from.
+// The exit of Owner also ends the Use.
 type AcquireRequest struct {
 	OperationID string      `json:"operationId"`
-	Execution   Execution   `json:"execution"`
+	Owner       ExitScope   `json:"owner"`
 	Reads       []PointRead `json:"reads"`
 	Selections  []Selection `json:"selections"`
-	ParentUseID string      `json:"parentUseId,omitempty"`
 }
 
+// AcquiredUse names one Use and its objects in selection order. It carries no
+// authority: a Runtime may touch the objects only once it is admitted to the Use.
+type AcquiredUse struct {
+	ID      string    `json:"id"`
+	Owner   ExitScope `json:"owner"`
+	Objects []string  `json:"objects"`
+}
+
+// Scope names this Use for admission, delegation and exit.
+func (u AcquiredUse) Scope() ExitScope {
+	return ExitScope{ExecutionID: u.Owner.ExecutionID, UseID: u.ID}
+}
+
+// PublicationRequest offers one more member of a Point the Unit declares. Its
+// object names the publication, so repeating the request observes the same one.
 type PublicationRequest struct {
-	OperationID  string            `json:"operationId"`
-	Authority    Authority         `json:"authority"`
-	Realm        framehost.RealmID `json:"realm"`
-	Execution    Execution         `json:"execution"`
-	Object       ObjectRef         `json:"object"`
-	MetadataJSON string            `json:"metadataJson"`
-}
-
-type Publication struct {
-	ID          string    `json:"id"`
-	OperationID string    `json:"operationId"`
-	Revision    string    `json:"revision"`
-	Object      ObjectRef `json:"object"`
-}
-
-type Decision string
-
-const (
-	Accepted Decision = "accepted"
-	Rejected Decision = "rejected"
-	Unknown  Decision = "unknown"
-)
-
-type DecisionResult struct {
-	Decision Decision `json:"decision"`
-	Problem  string   `json:"problem,omitempty"`
-}
-
-type PublicationResult struct {
-	Decision    Decision     `json:"decision"`
-	Publication *Publication `json:"publication,omitempty"`
-	Problem     string       `json:"problem,omitempty"`
+	ExecutionID  string                  `json:"executionId"`
+	Export       frame.ExportDeclaration `json:"export"`
+	ObjectID     string                  `json:"objectId"`
+	MetadataJSON string                  `json:"metadataJson"`
 }
 
 type Withdrawal struct {
-	Authority   Authority `json:"authority"`
-	OperationID string    `json:"operationId"`
-}
-
-type RouteGrant struct {
-	ID  string   `json:"id"`
-	Use UseGrant `json:"use"`
-}
-
-// ExitScope names one execution, or one Use of it. A scope exits once, so its
-// name is all a Runtime states to prove that. The exit of an execution covers
-// its Uses, and the exit of a Use covers the Uses delegated through it.
-type ExitScope struct {
 	ExecutionID string `json:"executionId"`
-	UseID       string `json:"useId,omitempty"`
+	ObjectID    string `json:"objectId"`
 }
 
-func (Decision) JSONSchemaEnum() []string {
-	return []string{string(Accepted), string(Rejected), string(Unknown)}
+// RouteGrant names the Use that carries a native event between two of its
+// members. The application delivers it; no control method returns one.
+type RouteGrant struct {
+	Contract frame.ContractRef `json:"contract"`
+	Use      AcquiredUse       `json:"use"`
 }

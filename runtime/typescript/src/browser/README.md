@@ -1,10 +1,9 @@
 # Browser Realm runtime
 
-`@frame/runtime/browser` executes immutable Host-approved LocalPlans. The Go Host owns
-installation state, contribution membership, binding selection, event routing and
-admission. The Runtime owns the resulting JavaScript objects, admitted work,
-resource dependencies and release evidence; it has no catalog, resolver or
-package manager of its own.
+`@frame/runtime/browser` runs what a Go Host approved for one Realm. The Host owns
+installation state, contribution membership, binding selection and admission. The
+Runtime owns the resulting JavaScript objects, their work and dependencies, and
+states each exit; it has no catalog, resolver or package manager of its own.
 
 Native JavaScript is trusted application code, not an isolation boundary. An
 iframe, worker or other isolated runtime needs its own execution driver and
@@ -16,8 +15,9 @@ Author projects import `connectAuthor` from `@frame/runtime/browser/author` and 
 the bootstrap and the generated author Host protocol. The connection owns
 requests, queries, the control pump and Realm cleanup:
 
-- `const execution = await client.activate(unit)` and
-  `client.query(execution, query)` address an execution across preparations.
+- `const owner = await client.activate(unit)` prepares a unit and names the
+  execution that did. `client.query(owner, query)` returns a task that calls the
+  query within one Use of that owner.
 - `client.request(protocol.httpRequest(name, input))` runs application operations.
 - `await client.close()` seals the Realm and joins its work.
 
@@ -25,15 +25,12 @@ requests, queries, the control pump and Realm cleanup:
 
 A trusted application creates a Realm session through its Host integration. Keep
 the credential in the bootstrap control adapter, never in units. The control
-endpoint must be HTTPS or loopback HTTP. `realm` is an opaque `RealmID` string
-that stays the same when the Host advances `authority.epoch`.
+endpoint must be HTTPS or loopback HTTP.
 
 ```ts
 import { connectRealm } from "@frame/runtime/browser";
 
 const session = connectRealm({
-  authority: bootstrap.authority,
-  realm: bootstrap.realm,
   transport: {
     endpoint: bootstrap.endpoint,
     credential: bootstrap.credential,
@@ -48,93 +45,83 @@ const session = connectRealm({
 });
 ```
 
-- One poller reserves each pending plan's execution before preparation; excess
-  plans wait at the Host. The Host holds each poll until its projection has
-  something the Realm has not read, so an idle Realm issues no requests;
-  a freed preparation slot reads the deferred plans again. A failed poll retries
-  with backoff. `session.synchronize()` joins a poll and `session.flushProofs()`
-  joins proof delivery. A failing `onError` stops polling.
-- `session.reconnect(transport)` reads the Realm's projection through the new
+- One poller prepares at most `preparationCapacity` plans at a time; the rest wait
+  at the Host. The Host holds each poll until its projection has something the
+  Realm has not read, so an idle Realm sends almost nothing. A failed poll pauses
+  the session, reaches `onError` and is retried with backoff. A failure of
+  `onError` itself goes to the platform's `reportError`.
+- The first projection names the Realm, and every later transport has to serve the
+  same one. `session.reconnect(transport)` reads the projection through the new
   transport, which then takes over; after a failure the current one stays in
-  charge. Executions the Host has fenced close. A sealed Realm, including every
-  Realm an earlier Host opened, admits cleanup only. A later reconnect supersedes
-  an outstanding one, including when an abort handler starts it, and the
-  superseded one rejects with `unavailable`. A retired transport cannot schedule
-  work or reopen a closed Runtime.
+  charge. Executions and Uses the Host has fenced close. A sealed Realm, including
+  every Realm an earlier Host opened, admits cleanup only. A later reconnect
+  supersedes an outstanding one, which rejects with `unavailable`.
 - `await session.close()` joins the Host seal and local retirement. A failed seal
-  keeps the channel for cleanup; `resume` supplies fresh credentials for a retry.
+  keeps the channel for cleanup; `resume` supplies a fresh transport for a retry.
   Concurrent closes share one attempt. Reload the page afterwards.
 
-Replies are checked with Go-generated decoders. A malformed mutation
-acknowledgement is `outcome_unknown` and a malformed observation `unavailable`.
-`isControlRefusal(error)` identifies a definitive refusal of this call by the
-transport or Host. An SDK error from local work carries no such evidence.
-After an unavailable or unknown response, keep the operation identity and
-retry it. A later refusal cannot rule out acceptance of the earlier dispatch.
+Replies are checked with Go-generated decoders. A malformed reply to a mutation is
+`outcome_unknown` and a malformed observation `unavailable`.
+`isControlRefusal(error)` tells whether the Host decided against a request. That is
+final: the request had no effect and has none when it is repeated. After any other
+failure ask again under the same name, which returns what the first request created
+or lets it take effect once.
 
-## Preparation and imports
+## Executions and Uses
 
-`prepare(plan)` reserves an execution and proof slot before `admitPlan`. Only the
-Host's acknowledgement permits loading code. A refusal closes the execution
-without setup, and an uncertain reply is asked again. Every execution states its
-exit, whether or not the Host had admitted it.
+Every execution and Use is one lifetime that the Runtime holds from its first
+admission request until the Host has acknowledged its exit. Nothing runs in it
+before the Host admits it. A refusal closes it, an unanswered request is repeated,
+and its exit is stated either way.
 
-Each import slot is `{slot, local}`, `{slot, remote}` or `{slot, absent}`; only
-`absent` supplies `undefined`. The `remote` adapter receives the selected
-`RemoteImport` (`source`, `token`) and must return an implementation for every
-selected provider. The Runtime checks the whole module declaration before the
-first remote adapter opens. Module loading, remote imports and setup run under
-the unit's Lifetime, and closing an execution joins them.
+- **Imports.** An import slot is `{slot, local}`, `{slot, remote}` or
+  `{slot, absent}`; only `absent` supplies `undefined`. `local` is the ID of an
+  object that this Realm provides, and its provider stays until the consumer has
+  exited. `remote` goes to the adapter of that name, which returns the
+  implementation. The Runtime checks the module's whole declaration before the
+  first adapter opens.
+- **Preparation.** Module loading, remote imports and setup run under the unit's
+  Lifetime, and closing an execution joins them. A replaced transport interrupts
+  neither: the one in charge afterwards reports the same result.
+- **Uses.** `session.acquire(request)` asks the Host for a Use of what the
+  application selected; `acquireFrom` takes one that the application's own endpoint
+  selected, and `accept` one it already received. `Use.objects` lists what the Use
+  borrows in selection order, `Use.with` reaches one object locally, and
+  `Use.scope` names the Use as the owner of a delegated one. Closing a Use ends
+  everything delegated through it.
+- **Routes.** `route(grant, event, listener)` opens the Use that carries a native
+  event and delivers the actual payload object while that Use is open.
 
-A slot may use a provider prepared by another execution in the same Realm; the
-consumer Lifetime protects it. A Use pins each approved object and checks its
-object ID before dispatch.
-
-## Uses, snapshots and routes
-
-`accept(grant)` validates a Host-issued Use; `acquire(request)` requests one for
-the consumer's selections. Both share one admission keyed by the original
-`operationId`; retrying an unknown acquisition reuses that identity.
-Closing a parent ends its delegated observations and emits a proof covering
-grants that never materialized. A released Use cannot be revived by replay.
-`select` is a pure metadata helper; `Use.with` reaches approved objects locally.
-`acquireFrom` lets the application obtain the grant through its own endpoint.
-
-`session.snapshot(points)` is a plain read that holds nothing at the Host. An
-acquisition repeats the reads its choice was made from:
+`session.snapshot(points)` is a plain read that holds nothing at the Host, and
+`select` a pure metadata helper. An acquisition repeats the reads its choice was
+made from:
 
 ```ts
 const snapshot = await session.snapshot([previews.ref]);
 const use = await session.acquire({
   operationId: crypto.randomUUID(),
-  execution,
+  owner,
   reads: snapshot.reads,
   selections: [select(snapshot, previews, previewRule, choosePreview, decodePreviewMetadata)],
 });
 ```
 
 The Host refuses it with `stale_binding` once one of those Points has moved. Read
-again and choose under a new `operationId`.
-
-`route` accepts an exact Host-approved Event route and delivers the actual
-payload object. New routes need Host admission.
+again and choose under a new `operationId`. Keep an unanswered request and send
+it again unchanged; its `operationId` never acquires a second Use.
 
 ## Publication and exit
 
-Ready acknowledges preparation and retries keep the exact report. A first-dispatch
-Ready refusal closes the execution; after an unknown acknowledgement only a
-terminal decision or the execution's close settles it.
+`session.publication(executionId, point, name, { metadata, value })` provides one
+more member of a Point the unit declares. `publish()` adds it; repeat that after an
+unknown answer, while a refusal ends the object. `withdraw()` takes the member off
+its Point; existing Uses keep the object until they release.
 
-`session.publish(execution, point, key, metadata, value)` adds a contribution on
-the plan's instance for a Point the unit declares. `observe` queries the
-operation and `withdraw` removes the membership idempotently; existing Uses keep
-the object until they release. A complete `rejected` decision proves no change.
-The execution's exit covers every object it published.
-
-Only terminal release enters the bounded proof outbox. Delivery reuses the same
-immutable proof after acknowledgement loss, and the first valid acknowledgement
-advances it once. A replacement transport takes over the pending proofs at once.
-An execution proof never releases another execution's resources.
+A release is the proof. It enters an outbox bounded by `proofCapacity`, which also
+counts the scopes that are still running, and leaves it once the Host acknowledges
+it. An execution's exit covers its Uses and every object it provided. A replaced
+transport hands the pending proofs to its successor. `session.flushProofs()` joins
+their delivery.
 
 ## ESM modules
 

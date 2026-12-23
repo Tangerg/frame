@@ -7,6 +7,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
@@ -38,15 +40,17 @@ type realmOpenAttempt struct {
 // realmSession is a resident Realm. Once sealed, it starts no new work
 // and only drains the executions it already admitted.
 type realmSession struct {
-	realm       framehost.RealmID
-	application frame.Lifetime
-	revision    uint64
-	changes     chan struct{}
-	executions  map[string]*browserExecution
+	realm        framehost.RealmID
+	sealed       bool
+	revision     uint64
+	changes      chan struct{}
+	executions   map[string]*browserExecution
+	acquisitions commands[AcquiredUse]
 
-	sealed          bool
 	projectionBytes int64
 }
+
+var errRealmSealed = fmt.Errorf("%w: realm sealed", framehost.ErrFenced)
 
 // Credentials is a trusted in-process composition port. It projects the
 // original authenticated session and is deliberately absent from Handler.
@@ -61,7 +65,7 @@ func (b *Bridge) Credentials(realm framehost.RealmID) (Credentials, error) {
 }
 
 func (b *Bridge) credentials(realm framehost.RealmID, resumeToken string) Credentials {
-	return Credentials{MaxMessageBytes: b.config.MaxMessageBytes, Authority: b.authority, Realm: realm, Token: b.signer.token(realm), ResumeToken: resumeToken}
+	return Credentials{MaxMessageBytes: b.config.MaxMessageBytes, Realm: realm, Token: b.signer.token(realm), ResumeToken: resumeToken}
 }
 
 // OpenRealm requires caller-generated credentials before dispatch. Repeating
@@ -163,9 +167,7 @@ func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered framehos
 		b.sessions.cancel()
 		return
 	}
-	b.sessions.commit(realm, &realmSession{
-		realm: realm, application: frame.NewLifetime(context.Background()), executions: make(map[string]*browserExecution),
-	})
+	b.sessions.commit(realm, &realmSession{realm: realm, executions: make(map[string]*browserExecution)})
 }
 
 func (b *Bridge) ResumeRealm(ctx context.Context, realm framehost.RealmID, resumeToken string) (Credentials, error) {
@@ -193,12 +195,16 @@ func (b *Bridge) liveSession(token string) (*realmSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	return session, b.checkLive(session)
+}
+
+func (b *Bridge) checkLive(session *realmSession) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if session.sealed {
-		return nil, errRealmSealed
+		return errRealmSealed
 	}
-	return session, nil
+	return nil
 }
 
 // anySession authenticates a Realm for cleanup as well as normal work. A Realm
@@ -238,49 +244,20 @@ func (b *Bridge) SealRealm(ctx context.Context, token string) error {
 
 func (b *Bridge) fenceSession(session *realmSession) []*browserExecution {
 	b.mu.Lock()
-	b.sealSessionLocked(session)
-	var entries []*browserExecution
-	for _, entry := range session.executions {
-		b.fenceLocked(entry)
-		entries = append(entries, entry)
+	defer b.mu.Unlock()
+	session.sealed = true
+	session.advanceProjection()
+	entries := slices.Collect(maps.Values(session.executions))
+	for _, entry := range entries {
+		session.fenceLocked(&entry.exitState)
 	}
 	b.reapRealmLocked(session)
-	b.mu.Unlock()
-	if session.application.Valid() {
-		session.application.BeginClose(framehost.ErrFenced)
-	}
 	return entries
 }
 
-func (b *Bridge) retireExecution(ctx context.Context, entry *browserExecution) error {
-	if err := b.config.Host.RetireInstance(ctx, entry.attempt.ID); err != nil && !errors.Is(err, framehost.ErrUnavailable) {
-		return err
-	}
-	_, err := b.closeExecution(ctx, entry)
-	return err
-}
-
-func (s *realmSession) advanceProjection() {
-	s.revision++
-	if s.changes != nil {
-		close(s.changes)
-		s.changes = nil
-	}
-}
-
-func (b *Bridge) sealSessionLocked(session *realmSession) {
-	session.sealed = true
-	session.advanceProjection()
-}
-
-// Projection capacity pins the Realm from the original reservation through
-// the execution's release, including work that has yet to register its plan.
+// A sealed Realm gives up its place once nothing in it is left to settle.
 func (b *Bridge) reapRealmLocked(session *realmSession) {
-	if !session.sealed || session.projectionBytes != 0 {
-		return
-	}
-	id := session.realm
-	if b.sessions.get(id) == session {
-		b.sessions.remove(id)
+	if session.sealed && len(session.executions) == 0 && b.sessions.get(session.realm) == session {
+		b.sessions.remove(session.realm)
 	}
 }

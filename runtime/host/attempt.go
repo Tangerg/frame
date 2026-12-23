@@ -1,7 +1,9 @@
 package host
 
 import (
+	"context"
 	"errors"
+	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
 )
@@ -120,4 +122,48 @@ func (r AttemptRecord) State() AttemptState {
 		return AttemptReleased
 	}
 	return AttemptHandoff
+}
+
+// AttemptStore persists what a driver needs before it may start an execution
+// that can outlive this Host. SettleAttempt also concludes an approval whose
+// commit was never acknowledged.
+type AttemptStore interface {
+	RecordAttempt(context.Context, Attempt) (CommitState, error)
+	SettleAttempt(context.Context, Attempt, ExitProof) error
+}
+
+// AttemptProtection is the durable protection of one attempt. Nothing may run
+// before Approve succeeds, and only a proven exit may settle it.
+type AttemptProtection struct {
+	store   AttemptStore
+	attempt Attempt
+
+	// mu spans each write, so a settlement sees how the approval concluded even
+	// when a panic interrupted it.
+	mu    sync.Mutex
+	state CommitState
+}
+
+func NewAttemptProtection(store AttemptStore, attempt Attempt) *AttemptProtection {
+	return &AttemptProtection{store: store, attempt: attempt, state: NotCommitted}
+}
+
+func (p *AttemptProtection) Approve(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.state = CommitIndeterminate
+	state, err := p.store.RecordAttempt(ctx, p.attempt)
+	p.state = state
+	return err
+}
+
+// Settle releases the attempt. An approval that never committed left nothing
+// to release.
+func (p *AttemptProtection) Settle(ctx context.Context, proof ExitProof) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.state == NotCommitted {
+		return nil
+	}
+	return p.store.SettleAttempt(ctx, p.attempt, proof)
 }

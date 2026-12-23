@@ -1,17 +1,18 @@
 import { RealmError } from "./error.js";
-import { Lifetime, observeCallback, type Awaitable, type ContractRef, type Unit } from "@frame/sdk";
-import type { LocalPlan, PlannedUnit } from "../protocol.generated.js";
+import { Lifetime, type Awaitable, type ContractRef, type Unit } from "@frame/sdk";
+import { readResponseBytes } from "@frame/sdk/browser";
+import type { LocalPlan, PlannedUnit, Snapshot } from "../protocol.generated.js";
+import { retryable } from "../retryable.js";
+import type { HostControl } from "./control.js";
 import { HTTPControl, type HTTPControlOptions } from "./http.js";
 import { RealmModules, type ModuleLease } from "./modules.js";
 import { ControlPump, type PumpOptions } from "./pump.js";
-import { readResponseBytes } from "@frame/sdk/browser";
 import { Runtime, type RuntimeOptions } from "./runtime.js";
 
 export type RealmTransport = Omit<HTTPControlOptions, "lifetime">;
 type OpenModule = (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
 
-export interface RealmOptions
-  extends Pick<RuntimeOptions, "authority" | "realm" | "proofCapacity" | "remote">, PumpOptions {
+export interface RealmOptions extends Pick<RuntimeOptions, "proofCapacity" | "remote">, PumpOptions {
   readonly transport: RealmTransport;
   readonly modules: { readonly maximumBytes: number } | OpenModule;
   /** An acknowledged Host seal and local release must both precede transport retirement. */
@@ -38,80 +39,26 @@ function moduleSource(transport: RealmTransport, source: RealmOptions["modules"]
 
 /** One session owns module evaluation, control polling and exit evidence for its original Realm. */
 export function connectRealm(options: RealmOptions) {
-  const load = options.load?.bind(options);
-  const seal = options.seal?.bind(options);
-  const resume = options.resume?.bind(options);
-  const report = options.onError.bind(options);
   const modules = new RealmModules(moduleSource(options.transport, options.modules));
-  const owner = new Lifetime("browser realm control channels");
-  const control = new HTTPControl({ ...options.transport, lifetime: owner });
+  const transports = new Lifetime("browser realm control transports");
+  const open = (transport: RealmTransport) => new HTTPControl({ ...transport, lifetime: transports });
   const runtime = new Runtime({
-    ...options,
-    control,
-    load: load ? (plan, lifetime) => load(plan, lifetime, modules) : (plan, lifetime) => modules.load(plan, lifetime),
+    control: open(options.transport),
+    proofCapacity: options.proofCapacity,
+    load: (plan, lifetime) => (options.load ? options.load(plan, lifetime, modules) : modules.load(plan, lifetime)),
+    remote: (binding, lifetime) => options.remote(binding, lifetime),
   });
   const pump = new ControlPump(runtime, options);
-  const controls = new Set([control]);
-  const replacing = new Map<HTTPControl, Promise<void>>();
-  let closing: Promise<void> | undefined;
-  let observerFailure: { error: unknown } | undefined;
-  const pumping = pump.run().catch((error) =>
-    observeCallback(report, error, (reason) => {
-      observerFailure = { error: reason };
-    }),
-  );
+  void pump.run();
 
-  async function retire(channel: HTTPControl) {
-    const outcome = await channel.close();
-    if (outcome.status !== "released")
-      throw new RealmError("close_unconfirmed", "control channel release is unconfirmed");
-    controls.delete(channel);
-  }
-
-  async function replace(channel: HTTPControl) {
-    const failures: unknown[] = [];
+  async function reconnect(transport: RealmTransport): Promise<void> {
+    let idle: HostControl = open(transport);
     try {
-      await runtime.reconnect(channel);
+      idle = await runtime.reconnect(idle);
       pump.wake();
-    } catch (error) {
-      failures.push(error);
+    } finally {
+      await idle.close();
     }
-    replacing.delete(channel);
-    const retired = await Promise.allSettled(
-      [...controls].filter((c) => c !== runtime.control && !replacing.has(c)).map(retire),
-    );
-    for (const result of retired) if (result.status === "rejected") failures.push(result.reason);
-    if (failures.length === 1) throw failures[0];
-    if (failures.length) throw new AggregateError(failures, "control channel replacement failed");
-  }
-
-  function reconnect(transport: RealmTransport): Promise<void> {
-    const channel = new HTTPControl({ ...transport, lifetime: owner });
-    controls.add(channel);
-    const work = Promise.withResolvers<void>();
-    replacing.set(channel, work.promise);
-    replace(channel).then(work.resolve, work.reject);
-    return work.promise;
-  }
-
-  async function shutdown() {
-    if (runtime.connection === "closed" && resume) await reconnect(await resume());
-    // Local exit and Host sealing have independent evidence. A rejected seal
-    // cannot keep an already mounted unit alive or release its proof channel.
-    const settled = await Promise.allSettled([Promise.resolve().then(seal), pump.close()]);
-    const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
-    if (failures.length === 1) throw failures[0];
-    if (failures.length) throw new AggregateError(failures, "original Realm release did not complete");
-
-    await Promise.allSettled(replacing.values());
-    await pumping;
-    if (runtime.pendingProofs.length)
-      throw new RealmError("close_unconfirmed", "original Realm still has unacknowledged proofs");
-    const outcome = await owner.close();
-    if (outcome.status !== "released")
-      throw new RealmError("close_unconfirmed", "Realm control transport has not released");
-    controls.clear();
-    if (observerFailure) throw observerFailure.error;
   }
 
   return {
@@ -121,33 +68,28 @@ export function connectRealm(options: RealmOptions) {
     get pendingProofs() {
       return runtime.pendingProofs;
     },
-    prepare: runtime.prepare.bind(runtime),
+    snapshot(points: readonly ContractRef[], signal?: AbortSignal): Promise<Snapshot> {
+      return runtime.channel.control.request("snapshot", points, signal);
+    },
     acquire: runtime.acquire.bind(runtime),
     acquireFrom: runtime.acquireFrom.bind(runtime),
     accept: runtime.accept.bind(runtime),
-    publish: runtime.publish.bind(runtime),
     route: runtime.route.bind(runtime),
-    hasPendingAcquisition: runtime.hasPendingAcquisition.bind(runtime),
+    publication: runtime.publication.bind(runtime),
     flushProofs: runtime.flushProofs.bind(runtime),
     disconnect: runtime.disconnect.bind(runtime),
-    synchronize: pump.synchronize.bind(pump),
-    snapshot(points: readonly ContractRef[], signal?: AbortSignal) {
-      return runtime.control.snapshot(points, signal);
-    },
-    async reconnect(transport: RealmTransport) {
-      if (closing) throw new RealmError("closed", "Realm session is closing");
-      return reconnect(transport);
-    },
-    close(): Promise<void> {
-      if (closing) return closing;
-      const work = Promise.withResolvers<void>();
-      closing = work.promise.catch((error) => {
-        closing = undefined;
-        throw error;
-      });
-      shutdown().then(work.resolve, work.reject);
-      return closing;
-    },
+    reconnect,
+    close: retryable(async () => {
+      // An earlier attempt has already closed the Runtime and may have lost its Host since.
+      if (runtime.connection === "closed" && options.resume) await reconnect(await options.resume());
+      // Local exit and Host sealing have independent evidence. A rejected seal
+      // cannot keep an already mounted unit alive or release its proof channel.
+      const settled = await Promise.allSettled([(async () => options.seal?.())(), pump.close()]);
+      const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+      if (failures.length === 1) throw failures[0];
+      if (failures.length) throw new AggregateError(failures, "original Realm release did not complete");
+      await transports.close();
+    }),
   };
 }
 export type RealmSession = ReturnType<typeof connectRealm>;

@@ -217,9 +217,10 @@ func (noModules) Module(context.Context, framehost.UnitBinding) (browser.Artifac
 	return browser.Artifact{}, framehost.ErrUnavailable
 }
 
-// openSingleRealm has room for one Realm, so a second opening tells whether the
-// first still holds its place.
-func openSingleRealm(t *testing.T) (sqlite.Store, *browser.Bridge) {
+// openLastRealm has room for one Realm beside a resident one, so a second
+// opening tells whether the first still holds its place. The limit on concurrent
+// openings, which is the same number, leaves room for both.
+func openLastRealm(t *testing.T) (sqlite.Store, *browser.Bridge) {
 	t.Helper()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "realm.db"), Admission: framehost.NewAdmission()})
 	testcheck.NoError(t, err)
@@ -231,13 +232,15 @@ func openSingleRealm(t *testing.T) (sqlite.Store, *browser.Bridge) {
 		}
 		testcheck.Check(t, store.Close())
 	})
-	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: noModules{}, MaxRealms: 1})
+	bridge, err := browser.NewBridge(t.Context(), browser.BridgeConfig{Host: host, Source: noModules{}, MaxRealms: 2})
+	testcheck.NoError(t, err)
+	_, err = bridge.OpenRealm(t.Context(), "resident", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	return store, bridge
 }
 
 func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T) {
-	store, bridge := openSingleRealm(t)
+	store, bridge := openLastRealm(t)
 	lost := errors.New("realm registration acknowledgement lost")
 	var registered, interrupted atomic.Bool
 	sqlite.InstallTransactionFault(t, store, nil, func(statement string) error {
@@ -276,7 +279,7 @@ func TestOpenRealmReplaysItsResidentAfterCommitAcknowledgementLoss(t *testing.T)
 }
 
 func TestOpenRealmReleasesItsSlotAfterConfirmedRollback(t *testing.T) {
-	store, bridge := openSingleRealm(t)
+	store, bridge := openLastRealm(t)
 	refusal := errors.New("realm registration could not commit")
 	var registered, interrupted atomic.Bool
 	sqlite.InstallTransactionFault(t, store, func(statement string) error {

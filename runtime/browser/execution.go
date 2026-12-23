@@ -89,15 +89,24 @@ func (b *Bridge) register(ctx context.Context, setup framehost.Setup) (*browserE
 	if entry.session.sealed {
 		return nil, errRealmSealed
 	}
-	if b.executions >= b.config.MaxPending {
+	if b.pendingExecutionsLocked() >= b.config.MaxPending {
 		return nil, fmt.Errorf("%w: pending executions", frame.ErrCapacity)
 	}
 	if entry.projectionBytes, err = b.reserveProjectionLocked(entry.session, entry.plan); err != nil {
 		return nil, err
 	}
-	b.executions++
 	entry.session.executions[attempt.ID] = entry
 	return entry, nil
+}
+
+func (b *Bridge) pendingExecutionsLocked() int {
+	pending := 0
+	for _, session := range b.sessions {
+		if session != nil {
+			pending += len(session.executions)
+		}
+	}
+	return pending
 }
 
 func (b *Bridge) removeExecution(entry *browserExecution) {
@@ -108,7 +117,6 @@ func (b *Bridge) removeExecution(entry *browserExecution) {
 		return
 	}
 	delete(session.executions, entry.attempt.ID)
-	b.executions--
 	session.projectionBytes -= entry.projectionBytes
 	b.reapRealmLocked(session)
 }

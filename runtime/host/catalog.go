@@ -79,11 +79,12 @@ func (c contractMembers) without(member *catalogMember) contractMembers {
 // Catalog membership is indexed by ID, contract and instance export. Only
 // publish and withdraw change those indexes under Host.mu.
 type catalog struct {
-	live            map[string]*publication
-	contracts       map[frame.ContractRef]contractMembers
-	byInstance      map[*unitInstance]map[string]*publication
-	subscribers     map[frame.ContractRef]map[*catalogWatch]struct{}
-	activeWatches   int // One slot per Watch, even when it has no contracts.
+	live       map[string]*publication
+	contracts  map[frame.ContractRef]contractMembers
+	byInstance groupedIndex[*unitInstance, string, *publication]
+	// watches also holds a Watch that names no contract and has no subscribers.
+	watches         map[*catalogWatch]struct{}
+	subscribers     groupedIndex[frame.ContractRef, *catalogWatch, struct{}]
 	maxPublications int
 }
 
@@ -91,8 +92,9 @@ func newCatalog(maxPublications int) catalog {
 	return catalog{
 		live:            make(map[string]*publication),
 		contracts:       make(map[frame.ContractRef]contractMembers),
-		byInstance:      make(map[*unitInstance]map[string]*publication),
-		subscribers:     make(map[frame.ContractRef]map[*catalogWatch]struct{}),
+		byInstance:      make(groupedIndex[*unitInstance, string, *publication]),
+		watches:         make(map[*catalogWatch]struct{}),
+		subscribers:     make(groupedIndex[frame.ContractRef, *catalogWatch, struct{}]),
 		maxPublications: maxPublications,
 	}
 }
@@ -105,14 +107,9 @@ func (c *catalog) reserve(publications int) error {
 }
 
 func (c *catalog) publish(value *publication) {
-	contract, instance := value.source.Contract, value.prepared.instance
-	exports := c.byInstance[instance]
-	if exports == nil {
-		exports = make(map[string]*publication)
-		c.byInstance[instance] = exports
-	}
+	contract := value.source.Contract
 	c.live[value.id] = value
-	exports[value.source.Export] = value
+	c.byInstance.put(value.prepared.instance, value.source.Export, value)
 	next := c.contracts[contract].with(value.catalogMember)
 	value.revision = next.revision
 	c.contracts[contract] = next
@@ -124,13 +121,9 @@ func (c *catalog) withdraw(id string) bool {
 	if value == nil {
 		return false
 	}
+	contract := value.source.Contract
 	delete(c.live, id)
-	contract, instance := value.source.Contract, value.prepared.instance
-	exports := c.byInstance[instance]
-	delete(exports, value.source.Export)
-	if len(exports) == 0 {
-		delete(c.byInstance, instance)
-	}
+	c.byInstance.remove(value.prepared.instance, value.source.Export)
 	next := c.contracts[contract].without(value.catalogMember)
 	c.contracts[contract] = next
 	c.notify(contract, next.revision)

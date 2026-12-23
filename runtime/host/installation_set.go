@@ -8,19 +8,21 @@ import (
 )
 
 // Records own membership. replace is also the write boundary for the export
-// index, and plans may retain its sorted slices across later transitions.
+// index.
 type installationSet struct {
 	records map[frame.InstallationID]*installed
-	exports map[frame.ContractRef]*contractExports
-}
-
-type contractExports struct {
-	members map[frame.ExportRef]struct{}
-	sorted  []frame.ExportRef
+	exports groupedIndex[frame.ContractRef, frame.ExportRef, struct{}]
+	// ordered keeps the sorted exports of a contract until they change. Plans
+	// retain these slices, so a change drops one instead of editing it.
+	ordered map[frame.ContractRef][]frame.ExportRef
 }
 
 func newInstallationSet(size int) installationSet {
-	return installationSet{records: make(map[frame.InstallationID]*installed, size), exports: make(map[frame.ContractRef]*contractExports)}
+	return installationSet{
+		records: make(map[frame.InstallationID]*installed, size),
+		exports: make(groupedIndex[frame.ContractRef, frame.ExportRef, struct{}]),
+		ordered: make(map[frame.ContractRef][]frame.ExportRef),
+	}
 }
 
 func (s *installationSet) replace(id frame.InstallationID, next *installed) {
@@ -34,22 +36,12 @@ func (s *installationSet) replace(id frame.InstallationID, next *installed) {
 		return
 	}
 	for ref := range previous.declaredExports {
-		exports := s.exports[ref.Contract]
-		delete(exports.members, ref)
-		if len(exports.members) == 0 {
-			delete(s.exports, ref.Contract)
-		} else {
-			exports.sorted = nil
-		}
+		s.exports.remove(ref.Contract, ref)
+		delete(s.ordered, ref.Contract)
 	}
 	for ref := range next.declaredExports {
-		exports := s.exports[ref.Contract]
-		if exports == nil {
-			exports = &contractExports{members: make(map[frame.ExportRef]struct{})}
-			s.exports[ref.Contract] = exports
-		}
-		exports.members[ref] = struct{}{}
-		exports.sorted = nil
+		s.exports.put(ref.Contract, ref, struct{}{})
+		delete(s.ordered, ref.Contract)
 	}
 }
 
@@ -68,14 +60,10 @@ func (i *installed) declaredExports(yield func(frame.ExportRef) bool) {
 }
 
 func (s *installationSet) candidates(contract frame.ContractRef) []frame.ExportRef {
-	exports := s.exports[contract]
-	if exports == nil {
-		return nil
+	ordered := s.ordered[contract]
+	if exports := s.exports[contract]; ordered == nil && exports != nil {
+		ordered = slices.SortedFunc(maps.Keys(exports), frame.ExportRef.Compare)
+		s.ordered[contract] = ordered
 	}
-	if exports.sorted == nil {
-		refs := slices.AppendSeq(make([]frame.ExportRef, 0, len(exports.members)), maps.Keys(exports.members))
-		slices.SortFunc(refs, frame.ExportRef.Compare)
-		exports.sorted = refs
-	}
-	return exports.sorted
+	return ordered
 }

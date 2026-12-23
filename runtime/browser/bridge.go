@@ -54,10 +54,11 @@ type Bridge struct {
 	signer realmSigner
 
 	// mu guards every table below and the mutable state of their entries.
-	mu         sync.Mutex
-	openings   map[string]*realmOpening
-	sessions   boundedTable[framehost.RealmID, *realmSession]
-	executions int
+	mu       sync.Mutex
+	openings map[string]*realmOpening
+	// sessions holds nil for a Realm whose registration is not confirmed: it
+	// takes a place and serves nothing.
+	sessions map[framehost.RealmID]*realmSession
 }
 
 const (
@@ -98,7 +99,7 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		store:    store,
 		signer:   newRealmSigner(),
 		openings: make(map[string]*realmOpening),
-		sessions: newBoundedTable[framehost.RealmID, *realmSession]("realms", config.MaxRealms),
+		sessions: make(map[framehost.RealmID]*realmSession),
 	}
 	if err := bridge.recoverDocuments(ctx); err != nil {
 		return nil, err

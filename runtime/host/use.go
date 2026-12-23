@@ -485,25 +485,21 @@ func (h *hostState) validateUseOwnerLocked(owner frame.Lifetime, instances iter.
 // exact binding dependencies at the same transition.
 type activeUses struct {
 	byID           map[string]*useBorrow
-	byOwner        map[frame.LifetimeID]map[*useBorrow]struct{}
+	byOwner        groupedIndex[frame.LifetimeID, *useBorrow, struct{}]
 	byInstallation bindingDependents[*useBorrow]
 }
 
 func newActiveUses() activeUses {
 	return activeUses{
 		byID:           make(map[string]*useBorrow),
-		byOwner:        make(map[frame.LifetimeID]map[*useBorrow]struct{}),
+		byOwner:        make(groupedIndex[frame.LifetimeID, *useBorrow, struct{}]),
 		byInstallation: make(bindingDependents[*useBorrow]),
 	}
 }
 
 func (a activeUses) add(use *useBorrow) {
 	a.byID[use.id] = use
-	owner := use.ownerResource.OwnerID()
-	if a.byOwner[owner] == nil {
-		a.byOwner[owner] = make(map[*useBorrow]struct{})
-	}
-	a.byOwner[owner][use] = struct{}{}
+	a.byOwner.put(use.ownerResource.OwnerID(), use, struct{}{})
 	a.byInstallation.add(use, use.binding)
 }
 
@@ -513,11 +509,7 @@ func (a activeUses) remove(use *useBorrow) {
 		return
 	}
 	delete(a.byID, use.id)
-	owner := use.ownerResource.OwnerID()
-	delete(a.byOwner[owner], use)
-	if len(a.byOwner[owner]) == 0 {
-		delete(a.byOwner, owner)
-	}
+	a.byOwner.remove(use.ownerResource.OwnerID(), use)
 	a.byInstallation.remove(use, use.binding)
 }
 

@@ -52,7 +52,7 @@ var errRealmSealed = fmt.Errorf("%w: realm sealed", framehost.ErrFenced)
 func (b *Bridge) Credentials(realm framehost.RealmID) (Credentials, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.sessions.get(realm) == nil {
+	if b.sessions[realm] == nil {
 		return Credentials{}, framehost.ErrUnavailable
 	}
 	return b.credentials(realm, ""), nil
@@ -137,10 +137,11 @@ func (b *Bridge) reserveRealmCandidate(opening *realmOpening) (framehost.RealmID
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if opening.candidate == "" {
-		if err := b.sessions.reserve(); err != nil {
-			return "", err
+		if len(b.sessions) >= b.config.MaxRealms {
+			return "", fmt.Errorf("%w: realms", frame.ErrCapacity)
 		}
 		opening.candidate = framehost.RealmID(rand.Text())
+		b.sessions[opening.candidate] = nil
 	}
 	return opening.candidate, nil
 }
@@ -154,10 +155,10 @@ func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered framehos
 	realm := opening.candidate
 	opening.candidate = ""
 	if registered != realm {
-		b.sessions.cancel()
+		delete(b.sessions, realm)
 		return
 	}
-	b.sessions.commit(realm, &realmSession{realm: realm, executions: make(map[string]*browserExecution)})
+	b.sessions[realm] = &realmSession{realm: realm, executions: make(map[string]*browserExecution)}
 }
 
 func (b *Bridge) ResumeRealm(ctx context.Context, realm framehost.RealmID, resumeToken string) (Credentials, error) {
@@ -211,7 +212,7 @@ func (b *Bridge) anySession(token string) (*realmSession, error) {
 func (b *Bridge) sessionForRealm(realm framehost.RealmID) *realmSession {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if session := b.sessions.get(realm); session != nil {
+	if session := b.sessions[realm]; session != nil {
 		return session
 	}
 	return &realmSession{realm: realm, sealed: true}
@@ -247,7 +248,7 @@ func (b *Bridge) fenceSession(session *realmSession) []*browserExecution {
 
 // A sealed Realm gives up its place once nothing in it is left to settle.
 func (b *Bridge) reapRealmLocked(session *realmSession) {
-	if session.sealed && len(session.executions) == 0 && b.sessions.get(session.realm) == session {
-		b.sessions.remove(session.realm)
+	if session.sealed && len(session.executions) == 0 && b.sessions[session.realm] == session {
+		delete(b.sessions, session.realm)
 	}
 }

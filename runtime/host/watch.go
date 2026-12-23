@@ -44,7 +44,7 @@ func (h *hostState) Watch(ctx context.Context, points ...frame.ContractRef) (Sna
 		if h.lifetime.IsClosing() {
 			return frame.ErrClosed
 		}
-		if h.catalog.activeWatches >= h.limits.MaxWatches {
+		if len(h.catalog.watches) >= h.limits.MaxWatches {
 			return fmt.Errorf("%w: active watches", frame.ErrCapacity)
 		}
 		var err error
@@ -86,25 +86,16 @@ func (h *hostState) Watch(ctx context.Context, points ...frame.ContractRef) (Sna
 }
 
 func (c *catalog) subscribe(watch *catalogWatch) {
-	c.activeWatches++
+	c.watches[watch] = struct{}{}
 	for _, contract := range watch.contracts {
-		subscribers := c.subscribers[contract]
-		if subscribers == nil {
-			subscribers = make(map[*catalogWatch]struct{})
-			c.subscribers[contract] = subscribers
-		}
-		subscribers[watch] = struct{}{}
+		c.subscribers.put(contract, watch, struct{}{})
 	}
 }
 
 func (c *catalog) unsubscribe(watch *catalogWatch) {
-	c.activeWatches--
+	delete(c.watches, watch)
 	for _, contract := range watch.contracts {
-		subscribers := c.subscribers[contract]
-		delete(subscribers, watch)
-		if len(subscribers) == 0 {
-			delete(c.subscribers, contract)
-		}
+		c.subscribers.remove(contract, watch)
 	}
 }
 

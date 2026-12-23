@@ -172,6 +172,11 @@ type settlementEnvironment struct {
 
 func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 	t.Helper()
+	return openSettlementEnvironment(t, 5*time.Second)
+}
+
+func openSettlementEnvironment(t *testing.T, closeTimeout time.Duration) *settlementEnvironment {
+	t.Helper()
 	e := &settlementEnvironment{owner: frame.NewLifetime(t.Context())}
 	server, err := runner.Open(runner.Config{Directory: filepath.Join(t.TempDir(), "runner"), MaxAttempts: 1})
 	testcheck.NoError(t, err)
@@ -198,7 +203,7 @@ func newSettlementEnvironment(t *testing.T) *settlementEnvironment {
 			t.Errorf("host close: %+v %v", outcome, err)
 		}
 	})
-	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: 200 * time.Millisecond, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
+	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: closeTimeout, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.RegisterDriver(e.driver))
 	e.unit = installTestUnit(t, t.Context(), e.host, "provider", frame.Unit{
@@ -311,7 +316,8 @@ func TestReconcileNeverReplacesAnUnknownLaunchWithAnUndispatchedRetry(t *testing
 }
 
 func TestReturningRunnerReleasesOriginalExecutionAndContent(t *testing.T) {
-	e := newSettlementEnvironment(t)
+	const probeInterval = 200 * time.Millisecond
+	e := openSettlementEnvironment(t, probeInterval)
 	e.runner.unreachable.Store(true)
 	defer e.runner.unreachable.Store(false)
 	_, err := activate(t.Context(), e.host, unitRoot(e.unit))

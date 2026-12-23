@@ -62,16 +62,16 @@ type scriptInput struct {
 
 func runProcess(args []string) error {
 	flags := flag.NewFlagSet("framedev process", flag.ContinueOnError)
-	author := flags.String("author", ".", "author project directory")
+	author := flags.String("author", ".", "directory of the project")
 	interpreter := flags.String("interpreter", nodeExecutable, "Node executable")
-	entry := flags.String("entry", "", "project-relative Node module")
-	descriptor := flags.String("contract", "", "project-relative portable capability descriptor")
-	version := flags.String("contract-version", "1", "exact service contract version")
-	name := flags.String("export", "worker", "name exported by the worker unit")
-	method := flags.String("query", "", "approved unary query used for readiness")
-	input := flags.String("input", "null", "JSON input to the readiness query")
-	requestedState := flags.String("state", "", "new directory under an existing parent inside the author project (default: a private directory in the project)")
-	once := flags.Bool("once", false, "prepare, query and join one process")
+	entry := flags.String("entry", "", "module of the plugin, relative to the project")
+	descriptor := flags.String("contract", "", "contract descriptor of the exported service, relative to the project")
+	version := flags.String("contract-version", "1", "version of the contract")
+	name := flags.String("export", "worker", "name of the export")
+	method := flags.String("query", "", "query to run after each start")
+	input := flags.String("input", "null", "JSON input of the query")
+	requestedState := flags.String("state", "", "new directory in the project for the database and the staged module (default: a temporary one)")
+	once := flags.Bool("once", false, "start, query and stop")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -80,10 +80,10 @@ func runProcess(args []string) error {
 	}
 	if flags.NArg() != 0 || !filepath.IsLocal(*entry) || !filepath.IsLocal(*descriptor) ||
 		!frame.ValidName(*name) || !frame.ValidName(*method) {
-		return errors.New("framedev process requires a relative entry, contract and exact query")
+		return errors.New("framedev process requires a -query, and an -entry and a -contract inside the project")
 	}
 	if runtime.GOOS == "windows" {
-		return errors.New("framedev process requires a POSIX interpreter launcher")
+		return errors.New("framedev process does not support Windows")
 	}
 	executable, err := processInterpreter(*interpreter)
 	if err != nil {
@@ -129,8 +129,6 @@ func processInterpreter(requested string) (string, error) {
 	return filepath.Abs(executable)
 }
 
-// readinessProbe admits the readiness query against its contract before any
-// process starts, so a query the contract cannot serve never launches one.
 func readinessProbe(descriptorPath, version, method, input string) (frame.Contract[frame.Service], frame.Invocation, error) {
 	descriptor, err := localfile.ReadRegular(descriptorPath, maxAuthorInputBytes)
 	if err != nil {
@@ -175,8 +173,8 @@ func (p *processTarget) open(state developmentState) (*development, observedRelo
 
 func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 	ctx := context.Background()
-	// The interpreter keeps its installed path for venv and OS signing. Exec
-	// transfers the original child to it without creating a supervisor process.
+	// The runner executes a copy of its command, and a copied interpreter may
+	// not find its own libraries.
 	if err := os.WriteFile(filepath.Join(p.state, scriptLauncherFile), []byte(scriptLauncher), 0o500); err != nil {
 		return nil, err
 	}

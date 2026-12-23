@@ -1,5 +1,5 @@
-// Command frame creates native author projects, packages and verifies releases,
-// generates contract projections from published capability descriptors.
+// Command frame creates plugin projects, packages and verifies releases, and
+// generates contract bindings.
 package main
 
 import (
@@ -15,7 +15,7 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		_ = json.MarshalWrite(os.Stderr, struct {
 			Version int            `json:"version"`
 			Code    diagnosticCode `json:"code"`
@@ -45,20 +45,33 @@ func run(args []string) error {
 	}
 }
 
+func parseFlags(flags *flag.FlagSet, args []string, output io.Writer) error {
+	flags.SetOutput(io.Discard)
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		flags.SetOutput(output)
+		flags.Usage()
+		return err
+	}
+	if err != nil {
+		return errors.Join(frame.ErrInvalid, err)
+	}
+	return nil
+}
+
 func runContract(args []string, output io.Writer) error {
 	if len(args) > 0 && args[0] == "diff" {
 		return runContractDiff(args[1:], output)
 	}
 	flags := flag.NewFlagSet("frame contract", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	feature := flags.String("feature", "", "regular capability descriptor file, or - for stdin")
-	out := flags.String("out", ".", "artifact directory; empty writes only requested projections")
-	ts := flags.String("ts", "", "TypeScript projection directory")
-	goOut := flags.String("go-out", "", "Go projection file")
-	goPackage := flags.String("go-package", "", "Go projection package")
-	goPrefix := flags.String("go-prefix", "", "Go exported prefix")
-	if err := flags.Parse(args); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+	feature := flags.String("feature", "", "contract descriptor, or - for standard input")
+	out := flags.String("out", ".", "directory for the contract and its documentation, or \"\" for neither")
+	ts := flags.String("ts", "", "directory for the TypeScript code")
+	goOut := flags.String("go-out", "", "file for the Go code")
+	goPackage := flags.String("go-package", "", "package of the Go code")
+	goPrefix := flags.String("go-prefix", "", "prefix of the Go names")
+	if err := parseFlags(flags, args, output); err != nil {
+		return err
 	}
 	if flags.NArg() != 0 || *feature == "" {
 		return fmt.Errorf("%w: one feature descriptor is required", frame.ErrInvalid)
@@ -72,11 +85,10 @@ func runContract(args []string, output io.Writer) error {
 
 func runContractDiff(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("frame contract diff", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	before := flags.String("before", "", "original published capability descriptor")
-	after := flags.String("after", "", "candidate capability descriptor")
-	if err := flags.Parse(args); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+	before := flags.String("before", "", "published contract descriptor")
+	after := flags.String("after", "", "changed contract descriptor")
+	if err := parseFlags(flags, args, output); err != nil {
+		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("%w: expected --before and --after", frame.ErrInvalid)

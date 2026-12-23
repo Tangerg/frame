@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/runtime/browser"
@@ -58,7 +60,6 @@ func candidateFixture(t *testing.T) (string, string, candidate) {
 	return directory, npm, captured
 }
 
-// unreachableRealm answers every request with the failure that ended its output.
 func unreachableRealm(failure error) *realmProcess {
 	realm := newRealmProcess(candidate{}, browser.Credentials{}, nil, 0)
 	realm.output.Complete(struct{}{}, failure)
@@ -115,7 +116,6 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if err != nil || joined != operation {
 		t.Fatalf("pending update was redispatched: operation=%p joined=%p error=%v", operation, joined, err)
 	}
-	// An independent owner changed configuration while this build was in flight.
 	changed := []byte("new application configuration")
 	_, err = host.Update(t.Context(), expected, framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Configuration: changed, Enabled: true})
 	testcheck.NoError(t, err)
@@ -276,14 +276,16 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		location string
+		exitCode int
 		released bool
 	}{
-		{"Node document", `{"documentInProcess":true}`, true},
-		{"external document", `{"documentInProcess":false}`, false},
+		{"Node document", `{"documentInProcess":true}`, 7, true},
+		{"finished Node document", `{"documentInProcess":true}`, 0, true},
+		{"external document", `{"documentInProcess":false}`, 7, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			script := filepath.Join(t.TempDir(), "coordinator")
-			code := "read -r bootstrap\nprintf '%s\\n' '" + tc.location + "'\nexit 7\n"
+			code := fmt.Sprintf("read -r bootstrap\nprintf '%%s\\n' '%s'\nexit %d\n", tc.location, tc.exitCode)
 			testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
 			var witnessed atomic.Bool
 			realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error {
@@ -294,12 +296,34 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 			testcheck.NoError(t, realm.open(bootstrap{}))
 			<-realm.exited.Done()
 			released, err := realm.close(t.Context())
-			exit, ok := errors.AsType[*exec.ExitError](err)
-			if !ok || exit.ExitCode() != 7 || released != tc.released || witnessed.Load() != tc.released {
+			exitCode := 0
+			if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+				exitCode = exit.ExitCode()
+			} else {
+				testcheck.NoError(t, err)
+			}
+			if exitCode != tc.exitCode || released != tc.released || witnessed.Load() != tc.released {
 				t.Fatalf("witnessed=%v released=%v err=%v", witnessed.Load(), released, err)
 			}
 		})
 	}
+}
+
+type discardedInput struct{ io.Writer }
+
+func (discardedInput) Close() error { return nil }
+
+func TestASlowQueryDoesNotHoldTheSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		realm := newRealmProcess(candidate{}, browser.Credentials{}, discardedInput{io.Discard}, 0)
+		realm.prepared = true
+		events := make(chan event, 1)
+		d := &development{realm: realm, emit: func(e event) { events <- e }}
+		watching, stop := context.WithCancel(t.Context())
+		d.perform(watching, queryCommand)
+		stop()
+		testcheck.Equal(t, <-events, errorEventOf(context.Canceled), "query of a stopped session")
+	})
 }
 
 func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {

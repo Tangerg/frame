@@ -30,8 +30,6 @@ type buildInput struct {
 	target string
 }
 
-// maxAuthorInputBytes bounds each author source file framedev reads: scripts,
-// descriptors, manifests and build inputs. Browser modules keep their own limit.
 const maxAuthorInputBytes = 16 << 20
 
 type buildInputs map[string]buildInput

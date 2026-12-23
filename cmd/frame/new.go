@@ -21,12 +21,11 @@ var starter embed.FS
 
 func runNew(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("frame new", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	destination := flags.String("out", "", "new project directory; must not exist")
-	projectModule := flags.String("module", "", "new project's Go module path")
-	version := flags.String("version", artifactVersion, "public Frame v0 module version")
-	if err := flags.Parse(args); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+	destination := flags.String("out", "", "new directory for the project")
+	projectModule := flags.String("module", "", "Go module path of the project")
+	version := flags.String("version", artifactVersion, "Frame version that the project requires")
+	if err := parseFlags(flags, args, output); err != nil {
+		return err
 	}
 	if flags.NArg() != 0 || *destination == "" {
 		return fmt.Errorf("%w: provide --out, --module (domain/path), and a v0 module version", frame.ErrInvalid)
@@ -44,8 +43,6 @@ func runNew(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// Refuse existing directories, including symlinks. Partial creation errors
-	// are reported without recursively deleting a path the author may now use.
 	if err := os.Mkdir(*destination, localfile.PublicDirectoryMode); err != nil {
 		return err
 	}

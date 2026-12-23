@@ -49,7 +49,6 @@ type realmRequest struct {
 	Method realmMethod `json:"method"`
 }
 
-// The trusted launcher identifies the document location before running author code.
 type realmLocation struct {
 	DocumentInProcess bool `json:"documentInProcess"`
 }
@@ -69,17 +68,13 @@ type pendingRequest struct {
 	result chan realmResult
 }
 
-// realmExit is what the end of the original process established. Its error
-// joins the process's own failure with that of recording its document's end.
 type realmExit struct {
 	process    *os.ProcessState
 	observedAt time.Time
 	location   realmLocation
-	// confirmed holds once the process ended, and with it any document inside.
-	confirmed bool
+	confirmed  bool
 }
 
-// realmClosed is a finished close. The diagnostic does not undo the release.
 type realmClosed struct {
 	released   bool
 	diagnostic error
@@ -89,22 +84,19 @@ type realmRefusal struct{ message string }
 
 func (e *realmRefusal) Error() string { return e.message }
 
-// The coordinator can host the document itself or control it in another process.
 type realmProcess struct {
 	credentials browser.Credentials
 	candidate   candidate
 	pid         int
 	input       io.WriteCloser
 	exited      *operation.Completion[realmExit]
-	// closing fails only while a live Runtime refuses to close its Realm.
-	closing *operation.Retryable[realmClosed]
+	closing     *operation.Retryable[realmClosed]
 
 	mu       sync.Mutex
 	sequence uint32
 	pending  map[uint32]pendingRequest
 	prepared bool
-	// output completes with the reason that no further reply can arrive.
-	output *operation.Completion[struct{}]
+	output   *operation.Completion[struct{}]
 }
 
 func newRealmProcess(candidate candidate, credentials browser.Credentials, input io.WriteCloser, pid int) *realmProcess {
@@ -149,7 +141,6 @@ func startRealm(node, script string, candidate candidate, credentials browser.Cr
 	go p.read(reader, located)
 	go func() {
 		waitErr := command.Wait()
-		// A process that never located its document may leave an external one open.
 		location, _ := located.Wait(context.Background())
 		var destroyErr error
 		if command.ProcessState != nil && location.DocumentInProcess {
@@ -276,8 +267,6 @@ func writeRealmRequest(output io.Writer, request any) error {
 	return err
 }
 
-// close joins the retirement of the original Realm. A later close asks again
-// after a Runtime refused to close.
 func (p *realmProcess) close(ctx context.Context) (bool, error) {
 	closed, err := p.closing.Attempt().Wait(ctx)
 	return closed.released, cmp.Or(err, closed.diagnostic)
@@ -303,8 +292,6 @@ func (p *realmProcess) finishClose() (realmClosed, error) {
 	}, nil
 }
 
-// documentExited reports whether the document already ended with its process,
-// which settles the Realm without asking the Runtime.
 func (p *realmProcess) documentExited() bool {
 	if !p.exited.Completed() {
 		return false

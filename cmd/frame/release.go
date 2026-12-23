@@ -23,12 +23,11 @@ import (
 
 func runPackage(args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("frame package", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	source := flags.String("source", "", "release source directory; defaults to manifest directory")
-	manifestPath := flags.String("manifest", "", "source manifest")
-	destination := flags.String("out", "", "new archive path")
-	if err := flags.Parse(args); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+	source := flags.String("source", "", "directory of the release (default: the directory of the manifest)")
+	manifestPath := flags.String("manifest", "", "manifest of the release (default: "+distribution.ManifestName+" in the source directory)")
+	destination := flags.String("out", "", "new archive")
+	if err := parseFlags(flags, args, output); err != nil {
+		return err
 	}
 	if flags.NArg() != 0 || *destination == "" || (*source == "" && *manifestPath == "") {
 		return fmt.Errorf("%w: provide --manifest or --source, and --out", frame.ErrInvalid)
@@ -56,15 +55,12 @@ func runPackage(args []string, output io.Writer) error {
 	if err = errors.Join(err, temp.Close()); err != nil {
 		return err
 	}
-	// A reader never sees a partial archive; a concurrent publisher cannot replace the winner.
 	if err = os.Link(temp.Name(), *destination); err != nil {
 		return err
 	}
 	return json.MarshalWrite(output, packageReceipt{ArchiveDigest: digest.Digest(), ReleaseDigest: release.Digest, Manifest: release.Manifest})
 }
 
-// packageReceipt shares inspection's vocabulary: the archive's bytes, the
-// release identity and the manifest that identity covers.
 type packageReceipt struct {
 	ArchiveDigest value.Digest          `json:"archiveDigest"`
 	ReleaseDigest value.Digest          `json:"releaseDigest"`
@@ -73,28 +69,16 @@ type packageReceipt struct {
 
 type inspection struct {
 	packageReceipt
-	Integrity      integrityStatus      `json:"integrity"`
-	HostSupport    hostSupportStatus    `json:"hostProfileSupport"`
-	HostBinding    hostBindingStatus    `json:"hostBinding"`
 	PublisherTrust publisherTrustStatus `json:"publisherTrust"`
-	Execution      executionStatus      `json:"execution"`
 }
 
-type integrityStatus string
-type hostSupportStatus string
-type hostBindingStatus string
 type publisherTrustStatus string
-type executionStatus string
 type diagnosticCode string
 
 const (
-	integrityVerified      integrityStatus      = "verified"
-	hostSupportNotAssessed hostSupportStatus    = "not_assessed"
-	hostBindingNotAssessed hostBindingStatus    = "not_assessed"
 	publisherNotAssessed   publisherTrustStatus = "not_assessed"
 	publisherPinnedArchive publisherTrustStatus = "pinned_archive"
 	publisherSignedArchive publisherTrustStatus = "signed_archive"
-	executionNotAuthorized executionStatus      = "not_authorized"
 
 	diagnosticUntrusted        diagnosticCode = "untrusted"
 	diagnosticIntegrity        diagnosticCode = "integrity"
@@ -111,7 +95,7 @@ type publisherPolicy struct {
 }
 
 func runInspect(args []string, output io.Writer) error {
-	options, err := parseArchiveOptions(args, nil)
+	options, err := parseArchiveOptions("frame inspect", args, output, nil)
 	if err != nil {
 		return err
 	}
@@ -119,11 +103,11 @@ func runInspect(args []string, output io.Writer) error {
 }
 
 func runVerify(args []string, output io.Writer) error {
-	options, err := parseArchiveOptions(args, func(flags *flag.FlagSet, options *archiveOptions) {
-		flags.StringVar(&options.expected, "digest", "", "expected archive digest")
-		flags.StringVar(&options.policy, "policy", "", "publisher policy containing trusted archive digests")
-		flags.StringVar(&options.publisherKey, "publisher-key", "", "trusted Ed25519 public key in PEM format")
-		flags.StringVar(&options.signature, "signature", "", "detached archive signature")
+	options, err := parseArchiveOptions("frame verify", args, output, func(flags *flag.FlagSet, options *archiveOptions) {
+		flags.StringVar(&options.expected, "digest", "", "expected digest of the archive")
+		flags.StringVar(&options.policy, "policy", "", "JSON file with the archive digests that you trust")
+		flags.StringVar(&options.publisherKey, "publisher-key", "", "PEM file with the Ed25519 public key of a publisher that you trust")
+		flags.StringVar(&options.signature, "signature", "", "file with the publisher's signature of the archive")
 	})
 	if err != nil {
 		return err
@@ -143,19 +127,21 @@ type archiveOptions struct {
 	format       reportFormat
 }
 
-func parseArchiveOptions(args []string, register func(*flag.FlagSet, *archiveOptions)) (archiveOptions, error) {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return archiveOptions{}, fmt.Errorf("%w: provide an archive path followed by options", frame.ErrInvalid)
-	}
-	options := archiveOptions{archive: args[0]}
-	flags := flag.NewFlagSet("archive", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
+func parseArchiveOptions(command string, args []string, output io.Writer, register func(*flag.FlagSet, *archiveOptions)) (archiveOptions, error) {
+	var options archiveOptions
+	flags := flag.NewFlagSet(command+" <archive>", flag.ContinueOnError)
 	format := flags.String("format", string(jsonFormat), "report format (json or text)")
 	if register != nil {
 		register(flags, &options)
 	}
-	if err := flags.Parse(args[1:]); err != nil {
-		return archiveOptions{}, errors.Join(frame.ErrInvalid, err)
+	if len(args) != 0 && !strings.HasPrefix(args[0], "-") {
+		options.archive, args = args[0], args[1:]
+	}
+	if err := parseFlags(flags, args, output); err != nil {
+		return archiveOptions{}, err
+	}
+	if options.archive == "" {
+		return archiveOptions{}, fmt.Errorf("%w: provide an archive path followed by options", frame.ErrInvalid)
 	}
 	if flags.NArg() != 0 || (*format != string(jsonFormat) && *format != string(textFormat)) {
 		return archiveOptions{}, fmt.Errorf("%w: expected --format json or text and no extra arguments", frame.ErrInvalid)
@@ -187,9 +173,7 @@ func inspectArchive(output io.Writer, options archiveOptions) error {
 	}
 	result := inspection{
 		packageReceipt: packageReceipt{ArchiveDigest: verified.ArchiveDigest, ReleaseDigest: verified.Release.Digest, Manifest: verified.Release.Manifest},
-		Integrity:      integrityVerified, PublisherTrust: publisherNotAssessed,
-		HostSupport: hostSupportNotAssessed, HostBinding: hostBindingNotAssessed,
-		Execution: executionNotAuthorized,
+		PublisherTrust: publisherNotAssessed,
 	}
 	if options.policy != "" {
 		if err := checkPublisherPolicy(options.policy, verified.ArchiveDigest, limits); err != nil {
@@ -238,14 +222,9 @@ func (r inspection) write(output io.Writer, format reportFormat) error {
 version: %s
 archive digest: %s
 release digest: %s
-integrity: %s (archive layout, manifest declarations and artifact bytes)
-host profile support: %s (requires the host's drivers and native implementations)
-host binding: %s (requires installed candidates and Host planning)
 publisher trust: %s
-execution: %s (no plugin code was executed)
 `,
-		r.Manifest.Package, r.Manifest.Version, r.ArchiveDigest, r.ReleaseDigest,
-		r.Integrity, r.HostSupport, r.HostBinding, r.PublisherTrust, r.Execution)
+		r.Manifest.Package, r.Manifest.Version, r.ArchiveDigest, r.ReleaseDigest, r.PublisherTrust)
 	if err != nil {
 		return err
 	}

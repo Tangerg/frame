@@ -1,4 +1,3 @@
-// Command document-indexer runs a zero-export Node plugin under an actual Frame Host.
 package main
 
 import (
@@ -157,9 +156,6 @@ func (p approvedProgram) Program(_ context.Context, binding framehost.UnitBindin
 	return p.program, nil
 }
 
-// approveEntry pins the Node executable and the already-read script bytes. This
-// example trusts its local workspace, but a later edit cannot change the
-// behavior of the release it approved.
 func approveEntry(entry string) (approvedProgram, error) {
 	entry, err := filepath.Abs(entry)
 	if err != nil {
@@ -272,7 +268,7 @@ const (
 )
 
 func main() {
-	entry := flag.String("entry", "examples/document-indexer/index.mjs", "trusted Node plugin entry")
+	entry := flag.String("entry", "examples/document-indexer/index.mjs", "Node module of the plugin")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	text, err := run(ctx, *entry)

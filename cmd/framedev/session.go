@@ -14,7 +14,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// eventKind names one line of framedev's JSON event stream.
 type eventKind string
 
 const (
@@ -37,7 +36,6 @@ type event struct {
 
 func errorEventOf(err error) event { return event{Kind: errorEvent, Error: err.Error()} }
 
-// command is one line an interactive session reads from standard input.
 type command string
 
 const (
@@ -52,8 +50,6 @@ const (
 	shutdownTimeout = 15 * time.Second
 )
 
-// readCommands forwards input lines until the input ends or stop closes. A read
-// failure also ends the commands, so it is reported as an error event.
 func readCommands(input io.Reader, commands chan<- command, stop <-chan struct{}, emit func(event)) {
 	scanner := bufio.NewScanner(input)
 	for scanner.Scan() {
@@ -104,7 +100,7 @@ func runDevelopment(d *development, observed observedReload, once bool, state de
 		cancel()
 		if !released {
 			d.emit(event{Kind: shutdownUnconfirmedEvent, Error: err.Error()})
-			fmt.Fprintf(os.Stderr, "State retained at %s; restore the original resource and interrupt again to rejoin shutdown.\n", state.path)
+			fmt.Fprintf(os.Stderr, "Shutdown is incomplete. The state stays in %s. Interrupt again to retry.\n", state.path)
 			initialDone = nil
 			continue
 		}
@@ -117,8 +113,6 @@ func runDevelopment(d *development, observed observedReload, once bool, state de
 	}
 }
 
-// perform answers one interactive command other than quit. A query runs beside
-// the session so a slow realm cannot hold later commands.
 func (d *development) perform(watching context.Context, received command) {
 	switch received {
 	case statusCommand:

@@ -59,8 +59,6 @@ type reloadView struct {
 	Error             string                `json:"error,omitempty"`
 }
 
-// This is one application use case, not a second Host or execution ledger.
-// Observers can leave; completion still belongs to the same operation.
 type reloadOperation struct {
 	expected framehost.InstallationRecord
 	original *realmProcess
@@ -104,7 +102,6 @@ func (o *reloadOperation) complete() bool {
 	return o.view.Complete
 }
 
-// Shutdown joins the final event write before it can emit the closed event.
 func (o *reloadOperation) waitReported(ctx context.Context) error {
 	_, err := operation.Await(ctx, o.reported)
 	return err
@@ -126,13 +123,12 @@ func (d *development) reload(observed observedReload, trigger reloadTrigger) (*r
 			return nil, nil
 		}
 		if failure != nil && framehost.InstallationConclusion(failure) != framehost.NotCommitted {
-			return nil, errors.New("original installation requires authority recovery; observe the existing operation")
+			return nil, errors.New("the last update did not finish; quit and start again")
 		}
 		if errors.Is(failure, frame.ErrUnconfirmedRelease) {
-			return nil, errors.New("original execution retirement is unconfirmed; rejoin shutdown")
+			return nil, errors.New("the previous version has not confirmed its exit; quit to try again")
 		}
 	}
-	// Capture the original expected record before potentially slow build work.
 	expected, _ := d.host.Installation(installationID)
 	op := &reloadOperation{
 		expected: expected, original: d.realm,
@@ -194,8 +190,6 @@ func (d *development) reloadBrowser(op *reloadOperation) (reloadPhase, error) {
 		}
 	}
 	if originalRealm != "" {
-		// A client-only edit leaves the installation untouched. After the
-		// child has sealed its Realm, only already admitted instances can remain.
 		for _, observation := range d.host.Observations() {
 			if observation.Realm == originalRealm {
 				if err := d.host.WaitInstanceRetired(d.owner, observation.ID); err != nil {
@@ -211,8 +205,6 @@ func (d *development) reloadBrowser(op *reloadOperation) (reloadPhase, error) {
 	}
 	result, err := realm.request(d.owner, prepareRealm)
 	if err != nil {
-		// Keep the original failed Realm reachable. Its own cleanup/proofs must
-		// complete before a later candidate or Host shutdown can proceed.
 		return preparationFailed, errors.Join(retirementDiagnostic, err)
 	}
 	op.mu.Lock()

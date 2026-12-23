@@ -31,15 +31,15 @@ func main() {
 
 func run() error {
 	mode := flag.String("mode", "client", "server or client")
-	address := flag.String("address", "127.0.0.1:9443", "explicit TCP address")
-	cert := flag.String("cert", "", "this endpoint's PEM certificate")
-	key := flag.String("key", "", "this endpoint's PEM private key")
-	ca := flag.String("ca", "", "peer CA PEM trust store")
-	allowed := flag.String("allowed-client", "", "server: exact authorized client PEM certificate")
-	handshakeTimeout := flag.Duration("handshake-timeout", 10*time.Second, "server: time allowed for mutual TLS authentication")
-	name := flag.String("server-name", "worker.local", "client: authenticated server DNS identity")
+	address := flag.String("address", "127.0.0.1:9443", "TCP address")
+	cert := flag.String("cert", "", "PEM certificate of this side")
+	key := flag.String("key", "", "PEM private key of this side")
+	ca := flag.String("ca", "", "PEM certificates of the authorities that you trust")
+	allowed := flag.String("allowed-client", "", "server: PEM certificate of the only client that can connect")
+	handshakeTimeout := flag.Duration("handshake-timeout", 10*time.Second, "server: time limit for the TLS handshake")
+	name := flag.String("server-name", "worker.local", "client: DNS name in the certificate of the server")
 	input := flag.String("input", "", "client: UTF-8 text file, at most 64 KiB")
-	label := flag.String("label", "local-workspace", "client: attribution returned through the approved import")
+	label := flag.String("label", "local-workspace", "client: label that the plugin gets from the Host")
 	flag.Parse()
 	identity, err := tls.LoadX509KeyPair(*cert, *key)
 	if err != nil {
@@ -102,8 +102,6 @@ func serve(ctx context.Context, address string, server *remotesdk.Server) error 
 			}
 			return err
 		}
-		// This application's single connection policy waits for its original
-		// handlers before it accepts a successor. The listener remains its owner.
 		if err := server.Serve(ctx, connection, contracts.Unit()); err != nil {
 			fmt.Fprintln(os.Stderr, "connection ended:", err)
 		}

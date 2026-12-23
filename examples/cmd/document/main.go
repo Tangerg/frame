@@ -1,5 +1,3 @@
-// Command document serves the document example application or generates its
-// TypeScript HTTP API without opening application state.
 package main
 
 //go:generate go run . -command generate -out ../../document/web/src/api.generated.ts
@@ -41,8 +39,6 @@ const (
 
 const shutdownTimeout = 5 * time.Second
 
-// Workbench state and its application token are private to the local user
-// that owns the Host.
 const (
 	privateDirectoryMode = 0o700
 	privateFileMode      = 0o600
@@ -64,14 +60,14 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	flags := flag.NewFlagSet("document", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	mode := flags.String("command", string(commandConvert), "convert, queue, run, status, serve or generate")
-	directory := flags.String("documents", ".", "document directory")
-	state := flags.String("state", ".frame-document", "application state directory")
-	publications := flags.String("publications", "", "directory for published renderings")
-	path := flags.String("document", "", "relative document path")
-	id := flags.String("task", "", "original task identity; generated for queue and convert when omitted")
+	directory := flags.String("documents", ".", "directory of the documents")
+	state := flags.String("state", ".frame-document", "directory for the database and the plugin releases")
+	publications := flags.String("publications", "", "directory for published HTML files")
+	path := flags.String("document", "", "path of the document in the document directory")
+	id := flags.String("task", "", "task ID (default for queue and convert: a new one)")
 	listen := flags.String("listen", "127.0.0.1:8088", "HTTP listen address")
-	web := flags.String("web", "", "built document Web directory")
-	projection := flags.String("out", "", "generated API path for the generate command")
+	web := flags.String("web", "", "directory of the built web page")
+	projection := flags.String("out", "", "output file of the generate command")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			flags.SetOutput(output)

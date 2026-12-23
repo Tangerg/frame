@@ -1,5 +1,5 @@
-// Command frame-runner is the independent runner authority that owns direct
-// child processes for durable execution attempts.
+// Command frame-runner owns local plugin processes, which outlive the Host that
+// started them.
 package main
 
 import (
@@ -16,10 +16,10 @@ import (
 )
 
 func main() {
-	directory := flag.String(runner.DirectoryFlag, "", "private runner state directory")
-	cgroup := flag.String("cgroup-root", "", "delegated Linux cgroup v2 directory for descendant containment")
-	windowsJobs := flag.Bool("windows-jobs", false, "use an original Windows Job Object for each launched process tree")
-	socket := flag.String(runner.SocketFlag, "", "private local control endpoint path")
+	directory := flag.String(runner.DirectoryFlag, "", "state directory of the runner")
+	cgroup := flag.String("cgroup-root", "", "Linux: delegated cgroup v2 directory; an exit then covers all children of a process")
+	windowsJobs := flag.Bool("windows-jobs", false, "Windows: run each process in its own Job Object; an exit then covers all its children")
+	socket := flag.String(runner.SocketFlag, "", "control endpoint in the state directory")
 	flag.Parse()
 	if err := run(runner.Config{Directory: *directory, CgroupRoot: *cgroup, WindowsJobs: *windowsJobs}, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -67,7 +67,6 @@ func shutdown(server *runner.Server, stopping <-chan os.Signal, diagnostics io.W
 			return err
 		}
 		fmt.Fprintf(diagnostics, "runner: shutdown remains unconfirmed; restore the failed resource and signal again: %v\n", err)
-		// Exiting here would destroy the only original Wait observation and lock.
 		<-stopping
 	}
 }

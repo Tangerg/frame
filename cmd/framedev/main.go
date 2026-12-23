@@ -1,5 +1,5 @@
-// Command framedev runs browser and process author projects through the
-// Host's controlled development loop.
+// Command framedev builds, runs and reloads a plugin project while its author
+// edits it.
 package main
 
 import (
@@ -22,8 +22,6 @@ func main() {
 	}
 }
 
-// authorRealm is the Realm program a standalone author project carries beside
-// its sources; project.mjs installs it with the generated method vocabulary.
 const authorRealm = "realm.mjs"
 
 func run(args []string) error {
@@ -31,12 +29,12 @@ func run(args []string) error {
 		return runProcess(args[1:])
 	}
 	flags := flag.NewFlagSet("framedev", flag.ContinueOnError)
-	generate := flags.String("generate", "", "write the development application wire projection")
-	author := flags.String("author", ".", "browser author project directory")
-	lockfile := flags.String("lockfile", "", "npm lockfile used to install the author build dependencies (default: package-lock.json in the author project)")
-	realm := flags.String("realm", "", "development application Realm program (default: "+authorRealm+" in the author project)")
-	requestedState := flags.String("state", "", "new private directory under an existing parent (default: a temporary directory)")
-	once := flags.Bool("once", false, "build, prepare, query and close once")
+	generate := flags.String("generate", "", "write the TypeScript types of the Realm program to this file and exit")
+	author := flags.String("author", ".", "directory of the browser project")
+	lockfile := flags.String("lockfile", "", "npm lockfile of the build dependencies (default: "+authorLockfile+" in the project)")
+	realm := flags.String("realm", "", "program that runs the units (default: "+authorRealm+" in the project)")
+	requestedState := flags.String("state", "", "new directory for the database and the builds (default: a temporary one)")
+	once := flags.Bool("once", false, "build, query and stop")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -57,8 +55,6 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	// The default is resolved against the author project, never the working
-	// directory, so it names the same program wherever framedev starts.
 	realmPath := filepath.Join(authorPath, authorRealm)
 	if *realm != "" {
 		realmPath, err = filepath.Abs(*realm)

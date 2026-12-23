@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -90,7 +91,7 @@ func TestPackageMatchesTheAuthorHostRelease(t *testing.T) {
 	}
 }
 
-func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
+func TestVerificationReportsTheTrustThatItEstablished(t *testing.T) {
 	source := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600))
 	manifest := distribution.Manifest{Package: "theme", Version: "1", Artifacts: []distribution.Artifact{{Path: "theme.css"}}, Units: []distribution.Unit{{ID: "theme", Profile: frame.StaticResource, Resources: []string{"theme.css"}}}}
@@ -104,7 +105,7 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	output.Reset()
 	testcheck.NoError(t, runInspect([]string{archive}, &output))
 	var result inspection
-	if err = json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "not_assessed" || result.Execution != "not_authorized" {
+	if err = json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "not_assessed" {
 		t.Fatal(result, err)
 	}
 	policy := filepath.Join(source, "trust.json")
@@ -137,8 +138,8 @@ func TestArchiveInspectionSeparatesIntegrityTrustAndExecution(t *testing.T) {
 	options := []string{archive, "--publisher-key", public, "--signature", signature}
 	output.Reset()
 	testcheck.NoError(t, runVerify(options, &output))
-	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != publisherSignedArchive || result.Execution != executionNotAuthorized {
-		t.Fatalf("publisher proof changed execution authority: %+v, %v", result, err)
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != publisherSignedArchive {
+		t.Fatalf("signature was not reported: %+v, %v", result, err)
 	}
 	another, _, err := ed25519.GenerateKey(rand.Reader)
 	testcheck.NoError(t, err)
@@ -171,7 +172,7 @@ func TestContractFlagFailureHasOneJSONDiagnostic(t *testing.T) {
 	}
 }
 
-func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T) {
+func TestInspectionReportsAReleaseThatNoHostHasJudged(t *testing.T) {
 	source := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "plugin"), []byte("not a runnable program\n"), 0700))
 	dependency := frame.ContractRef{
@@ -199,10 +200,8 @@ func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T)
 	testcheck.NoError(t, runInspect([]string{path}, &output))
 	var result inspection
 	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &result))
-	if result.ReleaseDigest != release.Digest || result.Integrity != integrityVerified ||
-		result.HostSupport != hostSupportNotAssessed || result.HostBinding != hostBindingNotAssessed ||
-		result.Execution != executionNotAuthorized || len(result.Manifest.Units[0].Imports) != 1 {
-		t.Fatalf("archive inspection implied a host decision: %+v", result)
+	if result.ReleaseDigest != release.Digest || len(result.Manifest.Units[0].Imports) != 1 {
+		t.Fatalf("inspection misreported the release: %+v", result)
 	}
 	for _, command := range []struct {
 		name string
@@ -217,10 +216,7 @@ func TestArchiveInspectionDoesNotClaimHostBindingsOrRuntimeSupport(t *testing.T)
 			for _, detail := range []string{
 				fmt.Sprintf("archive digest: %s", result.ArchiveDigest),
 				fmt.Sprintf("release digest: %s", result.ReleaseDigest),
-				"integrity: verified (archive layout, manifest declarations and artifact bytes)",
-				"host profile support: not_assessed",
-				"host binding: not_assessed (requires installed candidates and Host planning)",
-				"execution: not_authorized (no plugin code was executed)",
+				"publisher trust: not_assessed",
 				"unit: external (profile: example.external)",
 			} {
 				if !strings.Contains(text.String(), detail) {
@@ -252,6 +248,19 @@ func TestCommandUsageErrorsHaveInputCategory(t *testing.T) {
 				t.Fatalf("usage failure lost its input category: %v", err)
 			}
 		})
+	}
+}
+
+func TestHelpListsTheFlagsOfACommand(t *testing.T) {
+	for _, command := range []struct {
+		run  func([]string, io.Writer) error
+		flag string
+	}{{runPackage, "-manifest"}, {runVerify, "-publisher-key"}} {
+		var output bytes.Buffer
+		testcheck.ErrorIs(t, command.run([]string{"-h"}, &output), flag.ErrHelp, "help request became another failure")
+		if !strings.Contains(output.String(), command.flag) {
+			t.Fatalf("help omitted %s: %q", command.flag, output.String())
+		}
 	}
 }
 

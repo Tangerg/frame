@@ -94,8 +94,8 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 	defer func() {
 		returned = errors.Join(returned, output.Remove())
 	}()
-	// npm owns its compiler children. Cancelling an observer must not kill only
-	// their parent and leave unjoined writers behind; shutdown joins this build.
+	// npm runs the compiler as a child, which would keep writing if only npm
+	// were killed.
 	command := exec.Command(b.npm, "run", "build", "--prefix", b.directory, "--", output.Path())
 	command.Dir = b.directory
 	command.Stdout, command.Stderr = b.diagnostics, b.diagnostics
@@ -105,15 +105,11 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 	return captureCandidate(ctx, output.Path())
 }
 
-// developmentState is the private directory a run owns. A temporary directory
-// is removed once shutdown confirms release; a requested one is kept.
 type developmentState struct {
 	path    string
 	cleanup func() error
 }
 
-// The successful creation is the only claim to a development state directory.
-// Process state has to stay in the project so its staged script can import from it.
 func claimState(requested, project, pattern string) (developmentState, error) {
 	parent := project
 	switch {

@@ -1,4 +1,3 @@
-// Verify an external consumer of the committed candidate.
 import { execFileSync } from "node:child_process";
 import {
   accessSync,
@@ -158,7 +157,7 @@ function verifyAuthorProjects(temp, consumer, env, commandEnv, commands, depende
   verifyPluginDependencies(consumer, env, "-test", module + "/sdk/go/...");
   installFixture(consumer, "consumer_test.go");
   run("go", ["test", "-mod=mod", "-count=1", "./..."], { cwd: consumer, env });
-  JSON.parse(output(commands.buildcheck, ["-apply"], { input: "  TODO artifact  \n", cwd: consumer, env: commandEnv }));
+  JSON.parse(output(commands.buildcheck, [], { input: "  TODO artifact  \n", cwd: consumer, env: commandEnv }));
   const state = join(temp, "unopened-state");
   const projection = join(temp, "api.ts");
   run(commands.document, ["-command", "generate", "-out", projection, "-state", state], {
@@ -172,7 +171,6 @@ function verifyAuthorProjects(temp, consumer, env, commandEnv, commands, depende
     cwd: consumer,
     env: commandEnv,
   });
-  // The integration test embeds a real Host. The authored plugin must stand alone.
   verifyPluginDependencies(scaffold, env, ".");
   const dependencies = output("go", ["list", "-deps", "-test", "-mod=mod", "."], { cwd: scaffold, env }).split("\n");
   if (

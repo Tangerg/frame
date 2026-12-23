@@ -28,7 +28,6 @@ func shutdownChild(t *testing.T, runnerID string) runner.LaunchRequest {
 	const command = "/bin/cat"
 	program, err := os.ReadFile(command)
 	testcheck.NoError(t, err)
-	// The runner owns the open stdin pipe, so only its shutdown advances this fixture to Wait.
 	return runner.LaunchRequest{
 		AttemptRef: runner.AttemptRef{AttemptID: "original-child", Epoch: 1, RunnerID: runnerID},
 		Command:    command, ExecutableDigest: value.Hash(program), Configuration: value.Hash([]byte("shutdown")),
@@ -55,7 +54,8 @@ func blockJournal(t *testing.T, directory string) func() {
 func TestServeRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	// A Unix socket path must stay short, so the state lives outside t.TempDir.
+	// A Unix socket path must be short. t.TempDir would contain the name of
+	// the test.
 	directory, err := os.MkdirTemp("", "frame-shutdown-")
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })

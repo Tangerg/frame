@@ -1,5 +1,3 @@
-// Command authorhost is the trusted application fixture for the public
-// TypeScript author exercise. It uses the real Host and browser control adapter.
 package main
 
 //go:generate go run . -generate ../../authoring/browser/src/contracts.generated.ts
@@ -56,9 +54,9 @@ func main() {
 }
 
 func run() error {
-	generate := flag.String("generate", "", "write the document contract projection without starting a Host")
-	state := flag.String("state", "", "empty, private state directory")
-	packagePath := flag.String("package", "", "built Frame source package directory")
+	generate := flag.String("generate", "", "write the TypeScript contracts to this file and exit")
+	state := flag.String("state", "", "new directory for the database")
+	packagePath := flag.String("package", "", "output directory of the project's build")
 	flag.Parse()
 	contracts, err := document.NewContracts()
 	if err != nil {
@@ -92,8 +90,6 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 		return err
 	}
 	defer func() { returned = errors.Join(returned, closeHost(host)) }()
-	// The descriptor is the document contract owner. JavaScript objects stay
-	// in their native Realm; they are not assigned a Go function type.
 	published := []frame.Declaration{contracts.Files, contracts.Converters, contracts.Validators}
 	for i, contract := range published {
 		published[i], err = frame.ParseDeclaration(contract.Ref(), contract.Descriptor())

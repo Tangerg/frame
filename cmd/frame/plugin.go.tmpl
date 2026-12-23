@@ -14,7 +14,6 @@ var source []byte
 
 type CountWords func(string) int
 
-// Plugin publishes a native service under the Host's exact contract.
 func Plugin(contract frame.Contract[CountWords]) (*frame.Plugin, error) {
 	count := frame.Export("count", contract)
 	return frame.Define(frame.Definition{

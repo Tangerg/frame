@@ -1,7 +1,5 @@
 {
-  // Listing plugins replaces oxlint's defaults, so the default set is restated
-  // alongside the import plugin. Its cycle rule ignores type-only imports
-  // unless told otherwise; those edges still shape the module graph.
+  // An explicit list replaces the default plugins, so this list repeats them.
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "import"],
   "rules": { "import/no-cycle": ["error", { "ignoreTypes": false }] }
 }

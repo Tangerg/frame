@@ -341,13 +341,15 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	if err != nil || len(dependencies) != 1 {
 		t.Fatalf("execution protection: %v %v", dependencies, err)
 	}
-	attempt.Units[0].Configuration = value.Hash([]byte("changed"))
-	_, err = store.RecordAttempt(context.Background(), attempt)
+	widened := attempt
+	widened.Units = []framehost.UnitBinding{{Source: source, Configuration: value.Hash([]byte("changed"))}}
+	_, err = store.RecordAttempt(context.Background(), widened)
 	testcheck.ErrorIs(t, err, ErrConflict, "widened execution")
 	admission.RequireRecovery(errors.New("host restarted"))
-	proof := framehost.ExitProof{AttemptID: "attempt-1", Realm: "runner-1", ExitID: "wait-1", Kind: "direct-child-wait", Evidence: []byte("original runner wait completed")}
-	testcheck.NoError(t, store.ReleaseAttempt(context.Background(), proof))
-	testcheck.NoError(t, store.ReleaseAttempt(context.Background(), proof))
+	proof := framehost.ExitProof{AttemptID: "attempt-1", Realm: "runner-1", Kind: "direct-child-wait", Evidence: []byte("original runner wait completed")}
+	testcheck.ErrorIs(t, store.SettleAttempt(context.Background(), widened, proof), ErrConflict, "an exit settled another request with the same ID")
+	testcheck.NoError(t, store.SettleAttempt(context.Background(), attempt, proof))
+	testcheck.NoError(t, store.SettleAttempt(context.Background(), attempt, proof))
 	dependencies, err = store.ExecutionDependencies(context.Background())
 	if err != nil || len(dependencies) != 0 {
 		t.Fatalf("proven exit retained protection: %v %v", dependencies, err)
@@ -397,7 +399,7 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	historicalApproval.ID = "closed-use"
 	historicalApproval.ExecutionID = historical.ID
 	testcheck.NoError(t, a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, historicalApproval); return err }))
-	testcheck.NoError(t, store.ReleaseAttempt(ctx, historical.LocalExit("not-started", "original execution never started")))
+	testcheck.NoError(t, store.SettleAttempt(ctx, historical, historical.LocalExit("not-started", "original execution never started")))
 	testcheck.NoError(t, store.SettleUse(ctx, historicalApproval, frame.ReleaseProof{CloseID: 1}))
 	deps, err := store.ExecutionDependencies(ctx)
 	if err != nil || len(deps) != 1 || deps[0] != ref.ReleaseRef {
@@ -409,13 +411,13 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = store.Attempt(ctx, "unissued")
 	testcheck.ErrorIs(t, err, sql.ErrNoRows, "missing original")
-	proof := framehost.ExitProof{AttemptID: active.ID, Realm: active.Realm, ExitID: "exit", Kind: "exit", Evidence: []byte("original")}
+	proof := framehost.ExitProof{AttemptID: active.ID, Realm: active.Realm, Kind: "exit", Evidence: []byte("original")}
 	testcheck.NoError(t, store.AcceptExit(ctx, proof))
 	pending, err := store.PendingAttempts(ctx)
 	if err != nil || len(pending) != 1 || pending[0].State() != framehost.AttemptHandoff {
 		t.Fatalf("pending handoff=%+v %v", pending, err)
 	}
-	testcheck.NoError(t, store.ReleaseAttempt(ctx, proof))
+	testcheck.NoError(t, store.SettleAttempt(ctx, active, proof))
 	pending, err = store.PendingAttempts(ctx)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("acknowledged exit still pending: %+v %v", pending, err)
@@ -498,9 +500,9 @@ func TestLocalExitPreservesMaximumLengthAttemptIdentity(t *testing.T) {
 	proof := attempt.LocalExit("not-started", `{"started":false}`)
 	_, err := store.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
-	testcheck.ErrorIs(t, store.ReleaseAttempt(context.Background(), proof), nil, "approved attempt could not settle its local exit")
+	testcheck.ErrorIs(t, store.SettleAttempt(context.Background(), attempt, proof), nil, "approved attempt could not settle its local exit")
 	record, err := store.Attempt(t.Context(), attempt.ID)
-	if err != nil || record.State() != framehost.AttemptReleased || record.Proof == nil || record.Proof.ExitID != attempt.ID {
+	if err != nil || record.State() != framehost.AttemptReleased || record.Proof == nil || record.Proof.AttemptID != attempt.ID {
 		t.Fatalf("local exit replaced its original attempt identity: %+v %v", record, err)
 	}
 }
@@ -513,9 +515,9 @@ func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
 	_, err := store.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
 	oversized := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))
-	testcheck.Error(t, store.ReleaseAttempt(t.Context(), oversized), "evidence beyond its bound was recorded")
+	testcheck.Error(t, store.SettleAttempt(t.Context(), attempt, oversized), "evidence beyond its bound was recorded")
 	maximal := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes))
-	testcheck.ErrorIs(t, store.ReleaseAttempt(t.Context(), maximal), nil, "evidence within its bound could not settle")
+	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, maximal), nil, "evidence within its bound could not settle")
 }
 
 type acquisitionBoundary string

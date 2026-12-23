@@ -63,7 +63,7 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 const documentDestroyed = "browser-document-destroyed"
 
 func destroyedProof(attempt framehost.Attempt) framehost.ExitProof {
-	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: attempt.Realm, Kind: documentDestroyed, Evidence: wireBytes(attempt.Realm)}
+	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, Kind: documentDestroyed, Evidence: wireBytes(attempt.Realm)}
 }
 
 // Retention is an execution or Use whose exit is still owed and which therefore

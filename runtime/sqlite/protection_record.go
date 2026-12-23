@@ -60,6 +60,25 @@ func recordProtection[T any](ctx context.Context, s *storeAuthority, query, id s
 	})
 }
 
+// settleProtection advances the record of exactly this request. A request that
+// never committed protects nothing, which only a write transaction can tell.
+func settleProtection[T any](ctx context.Context, s *storeAuthority, query, id string, request []byte, decode protectionDecoder[T], settle func(context.Context, Executor) error) error {
+	return s.releaseProtection(ctx, func(ctx context.Context, tx Executor) error {
+		var row protectedRecord
+		_, err := decode(&row, tx.QueryRowContext(ctx, query, id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(row.request, request) {
+			return ErrConflict
+		}
+		return settle(ctx, tx)
+	})
+}
+
 func readRecord[T any](ctx context.Context, store *storeAuthority, query string, decode protectionDecoder[T], id string) (T, error) {
 	var result T
 	err := store.Read(ctx, func(tx Reader) error {

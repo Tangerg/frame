@@ -56,8 +56,8 @@ function instanceDetails(instance: Instance): string[] {
 function executionDetails(execution: Execution): string[] {
   return [
     `Execution ${execution.id} · SQLite ${execution.state}`,
-    execution.exit
-      ? `Execution exit ${execution.exit.id} · ${execution.exit.kind}`
+    execution.exitKind
+      ? `Execution ${execution.id} · exit confirmed · ${execution.exitKind}`
       : `Execution ${execution.id} · awaiting exit confirmation`,
   ];
 }
@@ -72,8 +72,8 @@ function useDetails(use: Use): string[] {
   if (!protection) return details;
   if (protection.hostRelease)
     details.push(`${subject} · settlement recorded for Host close ${protection.hostRelease.closeId}`);
-  else if (protection.realmExit)
-    details.push(`${subject} · settlement recorded for Realm exit ${protection.realmExit.id}`);
+  else if (protection.realmExitKind)
+    details.push(`${subject} · settlement recorded for Realm exit · ${protection.realmExitKind}`);
   else details.push(`${subject} · durable settlement pending`);
   return details;
 }

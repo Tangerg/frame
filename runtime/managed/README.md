@@ -55,12 +55,12 @@ dependency closure.
 - A `LaunchResult` can prove its own request was never written, and capacity
   refusal is recorded as `NotCreated`. Both settle protection without inventing
   an exit from NotFound or a timeout.
-- The persisted proof is the runner's immutable `ExitReceipt` with bounded
-  names; diagnostics stay on the observation. The same receipt is acknowledged
-  after acceptance.
-- Interrupted settlement keeps the handle and resumes the handoff at the close
-  interval. `Reconcile` consumes late evidence only after protocol and
-  attachment cleanup finished, never repeating creation or cleanup.
+- The persisted proof carries the runner's immutable `ExitReceipt` with bounded
+  names; diagnostics stay on the observation. The driver stores the proof,
+  acknowledges its receipt to the runner and then settles the attempt.
+- Interrupted settlement keeps the handle and continues at the close interval
+  from the step that failed. `Reconcile` consumes late evidence only after
+  protocol and attachment cleanup finished, never repeating creation or cleanup.
 
 On restart, call `Recover` behind the recovery barrier before new work. It fences
 older epochs and retires old attempts. Absence proves non-creation only through

@@ -1,13 +1,13 @@
 package editor
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sync"
 	"testing"
@@ -65,17 +65,14 @@ func TestInstalledManagedGo(t *testing.T) {
 	}
 	saved := pending[0]
 	observed, err := reopened.Observe(ctx, saved.Attempt)
-	if err != nil || observed.State != managed.ProcessExited || observed.Exit == nil || observed.Exit.Realm != original || observed.Exit.ExitID != saved.Proof.ExitID {
+	if err != nil || observed.State != managed.ProcessExited || saved.Proof.Realm != original || !reflect.DeepEqual(observed.Exit, saved.Proof) {
 		t.Fatalf("reopened runner lost the original actual exit: %+v, %v", observed, err)
-	}
-	if !bytes.Equal(saved.Proof.Evidence, observed.Exit.Evidence) {
-		t.Fatalf("Host and runner disagree on the original receipt: %s, %s", saved.Proof.Evidence, observed.Exit.Evidence)
 	}
 	noError(t, application.driver.Recover(ctx))
 	noError(t, application.host.Restore(ctx, []*frame.Plugin{application.plugin}))
 	records, err := application.store.Attempts(ctx)
 	if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptReleased ||
-		records[0].Attempt.ID != saved.Attempt.ID || records[0].Proof == nil || records[0].Proof.ExitID != saved.Proof.ExitID {
+		records[0].Attempt.ID != saved.Attempt.ID || !reflect.DeepEqual(records[0].Proof, saved.Proof) {
 		t.Fatalf("recovery changed or failed to settle the original attempt: %+v, %v", records, err)
 	}
 	if dependencies, err := application.store.ExecutionDependencies(ctx); err != nil || len(dependencies) != 0 {
@@ -184,7 +181,7 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, superv
 	return managedHost{host: h, store: store, driver: driver, plugin: plugin, source: source.Export(managedExport, contract.Ref())}
 }
 
-// ReleaseAttempt follows acknowledgement by the real runner. Interrupting this
+// SettleAttempt follows acknowledgement by the real runner. Interrupting this
 // write leaves an actual receipt for the successor Host to recover.
 type interruptedHandoff struct {
 	sqlite.Store
@@ -195,7 +192,7 @@ func (s *interruptedHandoff) BindHost() (framehost.Admission, framehost.Durable)
 	return s.Admission(), s
 }
 
-func (s *interruptedHandoff) ReleaseAttempt(ctx context.Context, proof framehost.ExitProof) error {
+func (s *interruptedHandoff) SettleAttempt(ctx context.Context, _ framehost.Attempt, proof framehost.ExitProof) error {
 	select {
 	case s.committed <- proof:
 	case <-ctx.Done():

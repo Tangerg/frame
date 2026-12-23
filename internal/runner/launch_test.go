@@ -651,7 +651,7 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 	restore()
 	testcheck.ErrorIs(t, client.Fence(ctx, nextEpoch), nil, "original fence did not resume after storage recovered")
 	proof, err := client.ProveAbsent(ctx, missing)
-	if err != nil || proof.FenceEpoch != nextEpoch || proof.Validate(missing) != nil {
+	if err != nil || proof != (AbsenceProof{AttemptRef: missing, FenceEpoch: nextEpoch}) {
 		t.Fatalf("resumed fence did not prove absence: %+v %v", proof, err)
 	}
 	committed, err := loadJournal(server.directory, server.config.MaxAttempts)

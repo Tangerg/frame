@@ -39,13 +39,12 @@ type Source interface {
 	Program(context.Context, framehost.UnitBinding) (Program, error)
 }
 
-// AttemptStore persists approvals and exit handoffs in the same authority as the Host.
+// AttemptStore persists approvals and exit handoffs in the same authority as the
+// Host. AcceptExit stores a proof before the runner learns that its exit is
+// known, and the attempt stays pending until that acknowledgement is settled.
 type AttemptStore interface {
-	RecordAttempt(context.Context, framehost.Attempt) (framehost.CommitState, error)
+	framehost.AttemptStore
 	PendingAttempts(context.Context) ([]framehost.AttemptRecord, error)
-	Attempt(context.Context, string) (framehost.AttemptRecord, error)
-	ReleaseAttempt(context.Context, framehost.ExitProof) error
-	SettleAttempt(context.Context, framehost.Attempt, framehost.ExitProof) error
 	AcceptExit(context.Context, framehost.ExitProof) error
 }
 
@@ -70,23 +69,25 @@ type Driver struct {
 	live     map[string]*execution
 }
 
+// execution is one approved process and what is left to settle about it. Its
+// Lifetime closes it only after the preparation that filled it has ended.
 type execution struct {
-	driver  *Driver
-	attempt framehost.Attempt
-	request runner.LaunchRequest
-	ready   chan struct{}
-	// Preparation writes this conclusion until ready closes. Retirement and
-	// reconciliation cannot read it before that original preparation has ended.
-	approvalCommit framehost.CommitState
-	mu             sync.Mutex
+	driver     *Driver
+	attempt    framehost.Attempt
+	protection *framehost.AttemptProtection
+	resource   frame.ResourceHandle
+	// dispatched holds unless the request provably never left this driver.
+	dispatched bool
+	session    transport.Connection
+	channel    io.ReadWriteCloser
+
+	// mu serializes the attempts to settle this execution.
+	mu sync.Mutex
 	// cleanedUp records that the original local cleanup returned; only then
 	// may Reconcile accept late exit evidence.
 	cleanedUp bool
-	session   transport.Connection
-	channel   io.ReadWriteCloser
-	launch    *runner.LaunchResult
-	resource  frame.ResourceHandle
-	cancel    context.CancelCauseFunc
+	// exit is the proof that the Host's authority has stored.
+	exit *framehost.ExitProof
 }
 
 func New(config Config) (*Driver, error) {
@@ -153,39 +154,31 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.Ex
 	if err := request.Validate(); err != nil {
 		return nil, err
 	}
-	ownedCtx, cancel := context.WithCancelCause(setup.Lifetime().Context())
-	stopPreparation := context.AfterFunc(ctx, func() { cancel(frame.ContextError(ctx)) })
-	defer stopPreparation()
-	e := &execution{driver: d, attempt: attempt, request: request, ready: make(chan struct{}), cancel: cancel, approvalCommit: framehost.NotCommitted}
+	e := &execution{driver: d, attempt: attempt, protection: framehost.NewAttemptProtection(d.store, attempt)}
 	var dependencies []frame.ResourceHandle
 	if content.Valid() {
 		dependencies = append(dependencies, content)
 	}
-	resource, err := setup.Own(frame.Resource{Name: executionResourcePrefix + attempt.ID, Cancel: cancel, Close: e.close}, dependencies...)
+	e.resource, err = setup.Own(frame.Resource{Name: executionResourcePrefix + attempt.ID, Close: e.close}, dependencies...)
 	if err != nil {
-		cancel(err)
 		return nil, err
 	}
-	e.resource = resource
 	d.mu.Lock()
 	d.live[attempt.ID] = e
 	d.mu.Unlock()
-	defer close(e.ready)
-	e.approvalCommit = framehost.CommitIndeterminate
-	state, err := d.store.RecordAttempt(ctx, attempt)
-	if state == framehost.Committed || state == framehost.NotCommitted {
-		e.approvalCommit = state
+	if err := e.protection.Approve(ctx); err != nil {
+		return nil, err
 	}
+	channel, err := e.start(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	if state != framehost.Committed {
-		return nil, framehost.ErrRecoveryRequired
-	}
-	if err := frame.ContextError(ownedCtx); err != nil {
-		return nil, err
-	}
-	return e.start(ownedCtx, connection)
+	e.session, e.channel = connection, channel
+	// The session outlives this preparation, whose cancellation still ends it.
+	sessionCtx, cancel := context.WithCancelCause(setup.Lifetime().Context())
+	stop := context.AfterFunc(ctx, func() { cancel(frame.ContextError(ctx)) })
+	defer stop()
+	return connection.Connect(sessionCtx, channel)
 }
 
 func (d *Driver) program(ctx context.Context, setup framehost.Setup) (Program, frame.ResourceHandle, error) {
@@ -229,31 +222,16 @@ func (d *Driver) currentRunner(ctx context.Context, epoch uint64) (string, error
 	return identity.ID, nil
 }
 
-func (e *execution) start(ctx context.Context, connection transport.Connection) ([]frame.ExportValue, error) {
-	e.mu.Lock()
-	// A zero result is unknown, never permission to release. Keep this original
-	// invocation: an undispatched retry could not negate an earlier acceptance.
-	e.launch = new(runner.LaunchResult)
-	e.mu.Unlock()
-	attempt := runnerAttempt(e.attempt)
-	result, err := e.driver.launch(ctx, e.request)
-	e.mu.Lock()
-	*e.launch = result
-	e.mu.Unlock()
+func (e *execution) start(ctx context.Context, request runner.LaunchRequest) (io.ReadWriteCloser, error) {
+	result, err := e.driver.launch(ctx, request)
+	e.dispatched = !result.NotDispatched(request)
 	if err != nil {
 		return nil, err
 	}
-	if result.AttemptRef != attempt || result.State != runner.Running {
+	if result.AttemptRef != request.AttemptRef || result.State != runner.Running {
 		return nil, runner.ErrUnknown
 	}
-	channel, err := e.driver.config.Supervisor.control.Attach(ctx, attempt)
-	if err != nil {
-		return nil, err
-	}
-	e.mu.Lock()
-	e.channel, e.session = channel, connection
-	e.mu.Unlock()
-	return connection.Connect(ctx, channel)
+	return e.driver.config.Supervisor.control.Attach(ctx, request.AttemptRef)
 }
 
 // launch dispatches a durably admitted creation. Cancellation before dispatch
@@ -274,23 +252,9 @@ func (d *Driver) launch(ctx context.Context, request runner.LaunchRequest) (runn
 }
 
 func (e *execution) close(ctx context.Context) (frame.ReleaseState, error) {
-	e.cancel(frame.ErrClosed)
-	<-e.ready
 	ctx, cancel := context.WithTimeout(ctx, e.driver.config.CloseTimeout)
 	defer cancel()
-	e.mu.Lock()
-	session, channel := e.session, e.channel
-	e.session, e.channel = nil, nil
-	e.mu.Unlock()
-	var transportErr error
-	if session != nil {
-		stopInterrupt := context.AfterFunc(ctx, func() { _ = channel.Close() })
-		transportErr = session.Close(ctx)
-		stopInterrupt()
-	}
-	if channel != nil {
-		transportErr = errors.Join(transportErr, channel.Close())
-	}
+	disconnectErr := e.disconnect(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cleanedUp = true
@@ -298,10 +262,22 @@ func (e *execution) close(ctx context.Context) (frame.ReleaseState, error) {
 		if settlementInterrupted(err) {
 			go e.awaitRunner(context.WithoutCancel(ctx))
 		}
-		return frame.ResourceUnconfirmed, errors.Join(transportErr, err)
+		return frame.ResourceUnconfirmed, errors.Join(disconnectErr, err)
 	}
 	e.driver.forget(e.attempt.ID)
-	return frame.ResourceReleased, transportErr
+	return frame.ResourceReleased, disconnectErr
+}
+
+// disconnect ends the session and then its stream. A session that outlasts the
+// close deadline loses the stream it is waiting for.
+func (e *execution) disconnect(ctx context.Context) error {
+	if e.session == nil {
+		return nil
+	}
+	stopInterrupt := context.AfterFunc(ctx, func() { _ = e.channel.Close() })
+	err := e.session.Close(ctx)
+	stopInterrupt()
+	return errors.Join(err, e.channel.Close())
 }
 
 func settlementInterrupted(err error) bool {
@@ -325,38 +301,24 @@ func (e *execution) awaitRunner(ctx context.Context) {
 	}
 }
 
+// settle ends this execution's protection. Repeating it continues with the exit
+// that is already stored and never asks the runner to stop the process again.
 func (e *execution) settle(ctx context.Context) error {
-	if e.approvalCommit == framehost.NotCommitted {
-		return nil
+	if !e.dispatched {
+		return e.protection.Settle(ctx, undispatchedProof(e.attempt))
 	}
-	if e.launch == nil || e.launch.NotDispatched(e.request) {
-		if e.approvalCommit == framehost.CommitIndeterminate {
-			return e.driver.store.SettleAttempt(ctx, e.attempt, undispatchedProof(e.attempt))
+	if e.exit == nil {
+		observed, err := e.driver.config.Supervisor.control.CloseAttempt(ctx, runnerAttempt(e.attempt))
+		if err != nil {
+			return err
 		}
-		return e.driver.store.ReleaseAttempt(ctx, undispatchedProof(e.attempt))
+		exit, err := e.driver.storeExit(ctx, e.attempt, observed)
+		if err != nil {
+			return err
+		}
+		e.exit = &exit
 	}
-	observed, err := e.driver.config.Supervisor.control.CloseAttempt(ctx, runnerAttempt(e.attempt))
-	if err != nil {
-		return err
-	}
-	return e.driver.release(ctx, e.attempt, observed)
-}
-
-func (e *execution) resumeSettlement(ctx context.Context) error {
-	if e.approvalCommit != framehost.Committed {
-		return e.settle(ctx)
-	}
-	record, err := e.driver.store.Attempt(ctx, e.attempt.ID)
-	if err != nil {
-		return err
-	}
-	switch record.State() {
-	case framehost.AttemptHandoff:
-		return e.driver.settleExitHandoff(ctx, e.attempt, *record.Proof)
-	case framehost.AttemptReleased:
-		return nil
-	}
-	return e.settle(ctx)
+	return e.driver.handOff(ctx, e.attempt, *e.exit)
 }
 
 func (d *Driver) forget(id string) {
@@ -366,31 +328,31 @@ func (d *Driver) forget(id string) {
 }
 
 func (d *Driver) release(ctx context.Context, attempt framehost.Attempt, observed runner.Observation) error {
-	proof, err := runnerExitProof(attempt, observed)
+	proof, err := d.storeExit(ctx, attempt, observed)
 	if err != nil {
 		return err
 	}
-	if err := d.store.AcceptExit(ctx, proof); err != nil {
-		return err
-	}
-	return d.settleExitHandoff(ctx, attempt, proof)
+	return d.handOff(ctx, attempt, proof)
 }
 
-func (d *Driver) settleExitHandoff(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
-	var receipt runner.ExitReceipt
-	if err := framevalue.DecodeValue(proof.Evidence, &receipt, "runner exit receipt"); err != nil {
-		return errors.Join(runner.ErrUnknown, err)
+func (d *Driver) storeExit(ctx context.Context, attempt framehost.Attempt, observed runner.Observation) (framehost.ExitProof, error) {
+	proof, err := runnerExitProof(attempt, observed)
+	if err != nil {
+		return framehost.ExitProof{}, err
 	}
-	if err := receipt.Validate(); err != nil {
-		return errors.Join(runner.ErrUnknown, err)
-	}
-	if proof.Kind != runnerExitProofKind || receipt.AttemptRef != runnerAttempt(attempt) || receipt.ProofID != proof.ExitID {
-		return runner.ErrUnknown
+	return proof, d.store.AcceptExit(ctx, proof)
+}
+
+// handOff acknowledges a stored exit to its runner and then settles the attempt.
+func (d *Driver) handOff(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
+	receipt, err := exitReceipt(attempt, proof)
+	if err != nil {
+		return err
 	}
 	if err := d.config.Supervisor.control.AcknowledgeExit(ctx, receipt); err != nil {
 		return err
 	}
-	return d.store.ReleaseAttempt(ctx, proof)
+	return d.store.SettleAttempt(ctx, attempt, proof)
 }
 
 // A child's exit cannot prove that its protocol's host-side work has stopped.
@@ -407,7 +369,7 @@ func (d *Driver) Reconcile(ctx context.Context, id string) error {
 	if !e.cleanedUp {
 		return fmt.Errorf("%w: process reconciliation requires completed local cleanup", frame.ErrInvalid)
 	}
-	if err := e.resumeSettlement(ctx); err != nil {
+	if err := e.settle(ctx); err != nil {
 		return err
 	}
 	if err := e.resource.ConfirmReleased(nil); err != nil {
@@ -447,7 +409,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 func (d *Driver) recoverAttempt(ctx context.Context, identity runner.Identity, record framehost.AttemptRecord) error {
 	attempt := record.Attempt
 	if record.State() == framehost.AttemptHandoff {
-		return d.settleExitHandoff(ctx, attempt, *record.Proof)
+		return d.handOff(ctx, attempt, *record.Proof)
 	}
 	if attempt.Epoch >= d.config.Host.Epoch() {
 		return runner.ErrUnknown
@@ -480,11 +442,7 @@ func runnerAttempt(attempt framehost.Attempt) runner.AttemptRef {
 }
 
 func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Attempt) error {
-	request := runnerAttempt(attempt)
-	proof, err := d.config.Supervisor.control.ProveAbsent(ctx, request)
-	if err == nil {
-		err = proof.Validate(request)
-	}
+	proof, err := d.config.Supervisor.control.ProveAbsent(ctx, runnerAttempt(attempt))
 	if err != nil {
 		return errors.Join(runner.ErrUnknown, err)
 	}
@@ -492,5 +450,5 @@ func (d *Driver) releaseAbsentAttempt(ctx context.Context, attempt framehost.Att
 	if err != nil {
 		return err
 	}
-	return d.store.ReleaseAttempt(ctx, exit)
+	return d.store.SettleAttempt(ctx, attempt, exit)
 }

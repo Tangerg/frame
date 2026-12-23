@@ -212,10 +212,7 @@ func (e *settlementEnvironment) assertRunnerExit(t *testing.T, state runner.Stat
 	e.assertReleased(t, "runner-exit")
 	records, err := e.store.Attempts(t.Context())
 	testcheck.NoError(t, err)
-	var receipt runner.ExitReceipt
-	if err := jsonv2.Unmarshal(records[0].Proof.Evidence, &receipt); err != nil || receipt.State != state {
-		t.Fatalf("runner proof settled %q, want %q: %v", receipt.State, state, err)
-	}
+	testcheck.Equal(t, storedExit(t, records[0]).State, state, "runner state that settled the attempt")
 }
 
 func (e *settlementEnvironment) assertReleased(t *testing.T, kind string) {
@@ -528,8 +525,7 @@ func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 	if err != nil || len(attempts) != 1 || attempts[0].State() != framehost.AttemptReleased || attempts[0].Proof == nil {
 		t.Fatalf("original exit was not durably acknowledged: %+v %v", attempts, err)
 	}
-	var receipt runner.ExitReceipt
-	testcheck.ErrorIs(t, jsonv2.Unmarshal(attempts[0].Proof.Evidence, &receipt, jsonv2.RejectUnknownMembers(true)), nil, "exit evidence retained non-authoritative diagnostics")
+	receipt := storedExit(t, attempts[0])
 	authority.mu.Lock()
 	defer authority.mu.Unlock()
 	if len(authority.acknowledged) != 1 || receipt != authority.acknowledged[0] || receipt.ProofID != authority.observation.ProofID {
@@ -654,7 +650,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			testcheck.NoError(t, err)
 			evidence, err := jsonv2.Marshal(receipt)
 			testcheck.NoError(t, err)
-			proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: exit.ProofID, Kind: "runner-exit", Evidence: evidence}
+			proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, Kind: "runner-exit", Evidence: evidence}
 			testcheck.NoError(t, store.AcceptExit(ctx, proof))
 			if alreadyAcknowledged {
 				testcheck.NoError(t, original.AcknowledgeExit(ctx, receipt))
@@ -669,7 +665,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, driver.Recover(ctx))
 			records, err := store.Attempts(ctx)
-			if err != nil || len(records) != 1 || (records[0].State() == framehost.AttemptHandoff) || !records[0].ExitProven() || records[0].Proof.ExitID != exit.ProofID {
+			if err != nil || len(records) != 1 || records[0].State() != framehost.AttemptReleased || storedExit(t, records[0]) != receipt {
 				t.Fatalf("unsettled original handoff: %+v %v", records, err)
 			}
 		})

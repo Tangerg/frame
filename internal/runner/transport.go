@@ -281,7 +281,7 @@ func (c *Client) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 		return AbsenceProof{}, err
 	}
 	proof := response.(AbsenceProof)
-	if proof.Validate(request) != nil {
+	if proof.AttemptRef != request {
 		return AbsenceProof{}, ErrUnknown
 	}
 	return proof, nil

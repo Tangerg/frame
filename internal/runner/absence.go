@@ -2,13 +2,9 @@ package runner
 
 import (
 	"context"
-	json "encoding/json/v2"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
 )
-
-const absenceProofDomain = "runner-sealed-absence"
 
 // AttemptRef binds creation and control to the authority approved before dispatch.
 type AttemptRef struct {
@@ -24,21 +20,15 @@ func (r AttemptRef) Validate() error {
 	return nil
 }
 
+// AbsenceProof states that the attempt's own runner held no record of it after
+// sealing its epoch, so the attempt never started and never will.
 type AbsenceProof struct {
 	AttemptRef
 	FenceEpoch uint64 `json:"fenceEpoch"`
-	ProofID    string `json:"proofId"`
 }
 
-func (p AbsenceProof) Validate(request AttemptRef) error {
-	if request.Validate() != nil || p.AttemptRef != request || p.FenceEpoch <= p.Epoch {
-		return ErrUnknown
-	}
-	expected, err := request.absenceProof(p.FenceEpoch)
-	if err != nil || p.ProofID != expected.ProofID {
-		return ErrUnknown
-	}
-	return nil
+func (p AbsenceProof) valid() bool {
+	return p.AttemptRef.Validate() == nil && p.FenceEpoch > p.Epoch
 }
 
 // ProveAbsent reads the original journal and its durable creation fence under
@@ -59,19 +49,5 @@ func (s *Server) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 	if _, exists, err := s.lookupAttempt(request.AttemptID); err != nil || exists {
 		return AbsenceProof{}, ErrUnknown
 	}
-	return request.absenceProof(s.journal.Epoch)
-}
-
-// absenceProof derives the proof identity from the attempt and the fence epoch
-// under which this runner observed it missing.
-func (r AttemptRef) absenceProof(fenceEpoch uint64) (AbsenceProof, error) {
-	encoded, err := json.Marshal(struct {
-		Kind       string     `json:"kind"`
-		Attempt    AttemptRef `json:"attempt"`
-		FenceEpoch uint64     `json:"fenceEpoch"`
-	}{absenceProofDomain, r, fenceEpoch})
-	if err != nil {
-		return AbsenceProof{}, err
-	}
-	return AbsenceProof{AttemptRef: r, FenceEpoch: fenceEpoch, ProofID: value.Hash(encoded).String()}, nil
+	return AbsenceProof{AttemptRef: request, FenceEpoch: s.journal.Epoch}, nil
 }

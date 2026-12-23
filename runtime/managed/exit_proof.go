@@ -2,13 +2,15 @@ package managed
 
 import (
 	json "encoding/json/v2"
+	"errors"
 
 	"github.com/Tangerg/frame/internal/runner"
 	framehost "github.com/Tangerg/frame/runtime/host"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Proof kinds name the evidence encoding the driver later decodes. A runner
-// receipt carries its own terminal state, so one kind covers exit and refusal.
+// Proof kinds name what the evidence of an exit is. A runner receipt carries its
+// own terminal state, so one kind covers exit and refusal.
 const (
 	runnerExitProofKind    = "runner-exit"
 	undispatchedProofKind  = "not-dispatched"
@@ -34,10 +36,22 @@ func runnerExitProof(attempt framehost.Attempt, observed runner.Observation) (fr
 		return framehost.ExitProof{}, err
 	}
 	evidence, err := json.Marshal(receipt)
-	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: receipt.ProofID, Kind: runnerExitProofKind, Evidence: evidence}, err
+	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, Kind: runnerExitProofKind, Evidence: evidence}, err
+}
+
+// exitReceipt recovers what the runner is still to be told about a stored exit.
+func exitReceipt(attempt framehost.Attempt, proof framehost.ExitProof) (runner.ExitReceipt, error) {
+	var receipt runner.ExitReceipt
+	if err := framevalue.DecodeValue(proof.Evidence, &receipt, "runner exit receipt"); err != nil {
+		return runner.ExitReceipt{}, errors.Join(runner.ErrUnknown, err)
+	}
+	if proof.Kind != runnerExitProofKind || receipt.AttemptRef != runnerAttempt(attempt) {
+		return runner.ExitReceipt{}, runner.ErrUnknown
+	}
+	return receipt, nil
 }
 
 func absenceExitProof(attempt framehost.Attempt, proof runner.AbsenceProof) (framehost.ExitProof, error) {
 	evidence, err := json.Marshal(proof)
-	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: proof.ProofID, Kind: sealedAbsenceProofKind, Evidence: evidence}, err
+	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, Kind: sealedAbsenceProofKind, Evidence: evidence}, err
 }

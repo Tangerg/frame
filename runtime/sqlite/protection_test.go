@@ -26,21 +26,27 @@ func testAttempt(store Store) framehost.Attempt {
 	return framehost.Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 }
 
-func TestAttemptProtectionRequiresOneRealizableInstallationGraph(t *testing.T) {
-	store, _, _ := testStore(t)
-	attempt := testAttempt(store)
-	consumer := attempt.Source
-	provider := consumer
-	provider.UnitID = "dependency"
+// dependentAttempt runs a unit that imports from another one of its installation.
+func dependentAttempt(t *testing.T, store Store) framehost.Attempt {
+	t.Helper()
 	service, err := frame.NewContract[string]("text", "1")
 	testcheck.NoError(t, err)
+	attempt := testAttempt(store)
+	provider := attempt.Source
+	provider.UnitID = "dependency"
 	attempt.Units[0].Imports = []framehost.ImportBinding{{Slot: "text", Contract: service.Ref(), Providers: []frame.ExportRef{provider.Export("text", service.Ref())}}}
 	attempt.Units = append(attempt.Units, framehost.UnitBinding{Source: provider, Configuration: value.Hash(nil)})
-	attempt.Source = provider
-	if state, err := store.RecordAttempt(t.Context(), attempt); state != framehost.NotCommitted || !errors.Is(err, frame.ErrInvalid) {
+	return attempt
+}
+
+func TestAttemptProtectionRequiresOneRealizableInstallationGraph(t *testing.T) {
+	store, _, _ := testStore(t)
+	attempt := dependentAttempt(t, store)
+	inverted := attempt
+	inverted.Source = attempt.Units[1].Source
+	if state, err := store.RecordAttempt(t.Context(), inverted); state != framehost.NotCommitted || !errors.Is(err, frame.ErrInvalid) {
 		t.Fatalf("a dependency claimed its consumer's protection: %s, %v", state, err)
 	}
-	attempt.Source = consumer
 	for _, field := range []string{"release", "configuration"} {
 		t.Run(field, func(t *testing.T) {
 			candidate := attempt
@@ -94,7 +100,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 				id = attempt.ID
 				corrupt = `UPDATE frame_attempts SET request_digest=? WHERE id=?`
 				protectedQuery = `SELECT acknowledged=0 AND proof IS NULL FROM frame_attempts WHERE id=?`
-				settle = func() error { return store.ReleaseAttempt(t.Context(), proof) }
+				settle = func() error { return store.SettleAttempt(t.Context(), attempt, proof) }
 			case "host use":
 				approval := protectedUse(t, store, attempt)
 				id = approval.ID
@@ -157,14 +163,14 @@ func TestProtectionApprovalValidatesOriginalRecord(t *testing.T) {
 }
 
 func TestStoredAttemptProofMustProveItsOriginalExit(t *testing.T) {
-	for _, field := range []string{"exit identity", "kind", "evidence"} {
+	for _, field := range []string{"attempt", "kind", "evidence"} {
 		t.Run(field, func(t *testing.T) {
 			store, _, _ := testStore(t)
 			attempt := protectedAttempt(t, store)
 			proof := attempt.LocalExit("not-started", "original execution never started")
 			switch field {
-			case "exit identity":
-				proof.ExitID = ""
+			case "attempt":
+				proof.AttemptID = "foreign-execution"
 			case "kind":
 				proof.Kind = ""
 			case "evidence":
@@ -259,7 +265,7 @@ func TestRetirementObservationReadsExactParticipants(t *testing.T) {
 		return err
 	}))
 	for _, attempt := range []framehost.Attempt{original, foreign} {
-		testcheck.NoError(t, store.ReleaseAttempt(ctx, attempt.LocalExit("exited", "original execution ended")))
+		testcheck.NoError(t, store.SettleAttempt(ctx, attempt, attempt.LocalExit("exited", "original execution ended")))
 	}
 	scope := ProtectionScope{Release: original.Source.ReleaseRef, Realms: []framehost.RealmID{framehost.RealmID(original.Realm)}}
 	observed, err := store.ObserveProtection(ctx, scope)
@@ -306,7 +312,7 @@ func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 			var encoded []byte
 			if test.use {
 				approval := protectedUse(t, store, attempt)
-				testcheck.NoError(t, store.ReleaseAttempt(t.Context(), attempt.LocalExit("not-started", "original execution never started")))
+				testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, attempt.LocalExit("not-started", "original execution never started")))
 				encoded = []byte(test.proofJSON)
 				if test.withProof {
 					encoded, err = json.Marshal(UseProof{Realm: &proof})
@@ -381,7 +387,7 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 			case framehost.AttemptHandoff:
 				err = store.AcceptExit(t.Context(), proof)
 			case framehost.AttemptReleased:
-				err = store.ReleaseAttempt(t.Context(), proof)
+				err = store.SettleAttempt(t.Context(), attempt, proof)
 			}
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, store.Close())
@@ -451,7 +457,7 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 				}
 			case "attempt settlement":
 				statement = "UPDATE frame_attempts"
-				apply = func(ctx context.Context) error { return store.ReleaseAttempt(ctx, proof) }
+				apply = func(ctx context.Context) error { return store.SettleAttempt(ctx, attempt, proof) }
 			case "use settlement":
 				statement = "UPDATE frame_use_approvals"
 				apply = func(ctx context.Context) error {
@@ -510,7 +516,7 @@ func TestProtectionCommitUncertaintyStillFencesStore(t *testing.T) {
 			var err error
 			switch kind {
 			case "attempt":
-				err = store.ReleaseAttempt(t.Context(), attempt.LocalExit("original-exit", "original execution exited"))
+				err = store.SettleAttempt(t.Context(), attempt, attempt.LocalExit("original-exit", "original execution exited"))
 			case "use":
 				err = store.SettleUse(t.Context(), approval, frame.ReleaseProof{CloseID: 1})
 			}
@@ -568,9 +574,10 @@ func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	anonymous.ParentID, anonymous.ExecutionID = "", ""
 	err = a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, anonymous); return err })
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "approval without an execution")
-	unknown := framehost.ExitProof{AttemptID: "execution", Realm: "realm", ExitID: "exit", Kind: "test", Evidence: []byte("{}")}
+	unknown := testAttempt(store).LocalExit("test", "{}")
 	testcheck.ErrorIs(t, store.SettleUse(ctx, orphan, frame.ReleaseProof{CloseID: 1}), nil, "completed Host close with no stored use")
-	testcheck.ErrorIs(t, store.SettleRealmExit(ctx, "", unknown), framehost.ErrStaleBinding, "exit of an unknown execution")
+	testcheck.ErrorIs(t, store.SettleRealmExit(ctx, "", unknown), framehost.ErrStaleBinding, "Realm exit of an unknown execution")
+	testcheck.ErrorIs(t, store.AcceptExit(ctx, unknown), framehost.ErrStaleBinding, "handoff of an unknown execution")
 	testcheck.ErrorIs(t, a.RecoveryError(), nil, "a refused write fenced the store")
 }
 
@@ -638,8 +645,7 @@ func TestRecoveredRealmUseRetainsItsFirstReleaseProof(t *testing.T) {
 	if record, err := store.Use(ctx, approval.ID); err != nil || record.Released() {
 		t.Fatalf("original approval lost protection: %+v, %v", record, err)
 	}
-	later := proof
-	later.ExitID = "another-exit"
+	later := attempt.LocalExit("original-exit", "another witness of the same exit")
 	for _, stated := range []framehost.ExitProof{proof, later} {
 		testcheck.NoError(t, settle(stated))
 		record, err := store.Use(ctx, approval.ID)

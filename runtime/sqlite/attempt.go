@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"bytes"
 	"context"
-	"database/sql"
 	json "encoding/json/v2"
 	"errors"
 
@@ -90,13 +88,12 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 	return record, nil
 }
 
-func (s *storeAuthority) ReleaseAttempt(ctx context.Context, proof framehost.ExitProof) error {
-	return s.recordRelease(ctx, proof, framehost.AttemptReleased, nil)
-}
+// An attempt exits once, so its first proof stands and a later one can only
+// complete its handoff.
+const settleAttempt = `UPDATE frame_attempts SET proof=coalesce(proof,?),acknowledged=max(acknowledged,?) WHERE id=?`
 
-// SettleAttempt joins a completed approval whose acknowledgement may be lost.
-// The caller must own the original exit or non-dispatch evidence. Its writer
-// barrier proves absence, and the exact request prevents settling another attempt.
+// SettleAttempt ends the protection of exactly this request. The caller owns the
+// evidence that the execution exited or was never dispatched.
 func (s *storeAuthority) SettleAttempt(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	if err := attempt.Validate(); err != nil {
 		return err
@@ -108,16 +105,20 @@ func (s *storeAuthority) SettleAttempt(ctx context.Context, attempt framehost.At
 	if err != nil {
 		return err
 	}
-	return s.recordRelease(ctx, proof, framehost.AttemptReleased, original)
+	encoded, err := json.Marshal(proof)
+	if err != nil {
+		return err
+	}
+	return settleProtection(ctx, s, attemptByID, attempt.ID, original, (*protectedRecord).attempt, func(ctx context.Context, tx Executor) error {
+		_, err := tx.ExecContext(ctx, settleAttempt, encoded, true, attempt.ID)
+		return err
+	})
 }
 
-// AcceptExit commits the original proof before its runner may reclaim capacity.
-// Recovery retains the outstanding acknowledgement across either process crashing.
+// AcceptExit stores a proof before its runner learns that the exit is known. The
+// attempt stays pending until it is settled, so the acknowledgement that is still
+// owed survives a crash of either process.
 func (s *storeAuthority) AcceptExit(ctx context.Context, proof framehost.ExitProof) error {
-	return s.recordRelease(ctx, proof, framehost.AttemptHandoff, nil)
-}
-
-func (s *storeAuthority) recordRelease(ctx context.Context, proof framehost.ExitProof, target framehost.AttemptState, original []byte) error {
 	if !proof.Valid() {
 		return frame.ErrInvalid
 	}
@@ -125,37 +126,12 @@ func (s *storeAuthority) recordRelease(ctx context.Context, proof framehost.Exit
 	if err != nil {
 		return err
 	}
-	return s.releaseProtection(ctx, attemptRelease{proof: proof, encoded: encoded, target: target, original: original}.apply)
-}
-
-// An attempt exits once, so its first proof stands and a later one can only
-// complete its handoff.
-const settleAttempt = `UPDATE frame_attempts SET proof=coalesce(proof,?),acknowledged=max(acknowledged,?) WHERE id=?`
-
-// attemptRelease advances one attempt by a proof of its exit. A nil original
-// addresses the attempt by ID alone; otherwise only those request bytes may.
-type attemptRelease struct {
-	proof    framehost.ExitProof
-	encoded  []byte
-	target   framehost.AttemptState
-	original []byte
-}
-
-func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
-	var row protectedRecord
-	record, err := row.attempt(tx.QueryRowContext(ctx, attemptByID, r.proof.AttemptID))
-	if errors.Is(err, sql.ErrNoRows) && r.original != nil {
-		return nil
-	}
-	if err != nil {
+	return s.releaseProtection(ctx, func(ctx context.Context, tx Executor) error {
+		execution, err := exitedExecution(ctx, tx, proof)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, settleAttempt, encoded, false, execution.ID)
 		return err
-	}
-	if r.original != nil && !bytes.Equal(row.request, r.original) {
-		return ErrConflict
-	}
-	if !r.proof.Proves(record.Attempt.ID, record.Attempt.Realm) {
-		return ErrConflict
-	}
-	_, err = tx.ExecContext(ctx, settleAttempt, r.encoded, r.target == framehost.AttemptReleased, r.proof.AttemptID)
-	return err
+	})
 }

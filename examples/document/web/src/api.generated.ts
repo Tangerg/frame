@@ -161,12 +161,7 @@ const matchesWireExecution: (value: unknown) => value is Execution = wireObject(
   ["realm", (member) => typeof member === "string"],
   ["profile", (member) => matchesWireProfile(member)],
   ["state", (member) => matchesWireAttemptState(member)],
-  ["exit", (member) => matchesWireExit(member), "optional"],
-]);
-
-const matchesWireExit: (value: unknown) => value is Exit = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["kind", (member) => typeof member === "string"],
+  ["exitKind", (member) => typeof member === "string", "optional"],
 ]);
 
 const matchesWireExitScope: (value: unknown) => value is ExitScope = wireObject([
@@ -377,7 +372,7 @@ const matchesWireUseProtection: (value: unknown) => value is UseProtection = wir
   ["executionId", (member) => typeof member === "string", "optional"],
   ["instances", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
   ["hostRelease", (member) => matchesWireReleaseProof(member), "optional"],
-  ["realmExit", (member) => matchesWireExit(member), "optional"],
+  ["realmExitKind", (member) => typeof member === "string", "optional"],
 ]);
 
 const matchesWireView: (value: unknown) => value is View = wireObject([
@@ -543,7 +538,6 @@ const wireValues = {
   ["Digest"]: matchesWireDigest,
   ["DocumentRef"]: matchesWireDocumentRef,
   ["Execution"]: matchesWireExecution,
-  ["Exit"]: matchesWireExit,
   ["ExitScope"]: matchesWireExitScope,
   ["ExportRef"]: matchesWireExportRef,
   ["FailureCode"]: matchesWireFailureCode,
@@ -705,12 +699,7 @@ export interface Execution {
   readonly realm: string;
   readonly profile: Profile;
   readonly state: AttemptState;
-  readonly exit?: Exit;
-}
-
-export interface Exit {
-  readonly id: string;
-  readonly kind: string;
+  readonly exitKind?: string;
 }
 
 export interface ExitScope {
@@ -931,7 +920,7 @@ export interface UseProtection {
   readonly executionId?: string;
   readonly instances: readonly string[];
   readonly hostRelease?: ReleaseProof;
-  readonly realmExit?: Exit;
+  readonly realmExitKind?: string;
 }
 
 export interface View {

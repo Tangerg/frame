@@ -140,7 +140,7 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	})
 	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "recovery observed execution evidence outside its admission")
 	testcheck.ErrorIs(t, reopened.Recover(ctx), framehost.ErrRecoveryRequired, "unconfirmed attempt permitted recovery")
-	testcheck.NoError(t, reopened.Store().ReleaseAttempt(ctx, attempt.LocalExit("not-started", "original launch never began")))
+	testcheck.NoError(t, reopened.Store().SettleAttempt(ctx, attempt, attempt.LocalExit("not-started", "original launch never began")))
 	testcheck.NoError(t, reopened.Recover(ctx))
 	_, _, err = reopened.Queue(ctx, "recovered", "hello.md")
 	testcheck.ErrorIs(t, err, nil, "confirmed recovery did not reopen task admission")

@@ -173,8 +173,10 @@ func TestFirstExitProofStandsWhileItsHandoffAdvances(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := protectedAttempt(t, store)
 	first := attempt.LocalExit("not-started", "original did not start")
-	later := first
-	later.ExitID, later.Evidence = "another-witness", []byte("another witness of the same exit")
+	later := attempt.LocalExit("not-started", "another witness of the same exit")
+	complete := func(ctx context.Context, proof framehost.ExitProof) error {
+		return store.SettleAttempt(ctx, attempt, proof)
+	}
 	for _, step := range []struct {
 		settle func(context.Context, framehost.ExitProof) error
 		proof  framehost.ExitProof
@@ -182,7 +184,7 @@ func TestFirstExitProofStandsWhileItsHandoffAdvances(t *testing.T) {
 	}{
 		{store.AcceptExit, first, framehost.AttemptHandoff},
 		{store.AcceptExit, later, framehost.AttemptHandoff},
-		{store.ReleaseAttempt, later, framehost.AttemptReleased},
+		{complete, later, framehost.AttemptReleased},
 		{store.AcceptExit, first, framehost.AttemptReleased},
 	} {
 		testcheck.NoError(t, step.settle(t.Context(), step.proof))
@@ -190,6 +192,24 @@ func TestFirstExitProofStandsWhileItsHandoffAdvances(t *testing.T) {
 		if err != nil || record.State() != step.state || !reflect.DeepEqual(record.Proof, &first) {
 			t.Fatalf("exit = %+v, %v; want %s with its first proof", record, err, step.state)
 		}
+	}
+}
+
+// Recovery knows an attempt only from its record, so what it reads must address
+// the original request as exactly as the driver that recorded it.
+func TestAttemptReadFromTheStoreSettlesItsOriginalRequest(t *testing.T) {
+	store, _, _ := testStore(t)
+	attempt := dependentAttempt(t, store)
+	_, err := store.RecordAttempt(t.Context(), attempt)
+	testcheck.NoError(t, err)
+	pending, err := store.PendingAttempts(t.Context())
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("approved attempt is not pending: %+v, %v", pending, err)
+	}
+	restored := pending[0].Attempt
+	testcheck.NoError(t, store.SettleAttempt(t.Context(), restored, restored.LocalExit("not-started", "original did not start")))
+	if record, err := store.Attempt(t.Context(), attempt.ID); err != nil || record.State() != framehost.AttemptReleased {
+		t.Fatalf("restored attempt stayed protected: %+v, %v", record, err)
 	}
 }
 

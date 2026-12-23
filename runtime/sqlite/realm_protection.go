@@ -70,7 +70,10 @@ func (s *storeAuthority) SettleRealmExit(ctx context.Context, useID string, proo
 		return err
 	}
 	return s.releaseProtection(ctx, func(ctx context.Context, tx Executor) error {
-		execution, err := exitedExecution(ctx, tx, useID, proof)
+		execution, err := exitedExecution(ctx, tx, proof)
+		if err == nil && useID != "" {
+			err = requireUse(ctx, tx, execution.ID, useID)
+		}
 		if err != nil || execution.Epoch == s.epoch {
 			return err
 		}
@@ -91,22 +94,23 @@ func (s *storeAuthority) SettleRealmExit(ctx context.Context, useID string, proo
 	})
 }
 
-// exitedExecution finds the execution that a proof names in its own Realm, and
-// requires a named Use to be one of its.
-func exitedExecution(ctx context.Context, tx Reader, useID string, proof framehost.ExitProof) (framehost.Attempt, error) {
+// exitedExecution finds the execution that a proof names in its own Realm.
+func exitedExecution(ctx context.Context, tx Reader, proof framehost.ExitProof) (framehost.Attempt, error) {
 	var row protectedRecord
 	execution, err := row.attempt(tx.QueryRowContext(ctx, attemptByID, proof.AttemptID))
 	if errors.Is(err, sql.ErrNoRows) || err == nil && execution.Attempt.Realm != proof.Realm {
 		return framehost.Attempt{}, framehost.ErrStaleBinding
 	}
-	if err != nil || useID == "" {
-		return execution.Attempt, err
-	}
-	use, err := row.use(tx.QueryRowContext(ctx, useByID, useID))
-	if errors.Is(err, sql.ErrNoRows) || err == nil && use.Approval.ExecutionID != execution.Attempt.ID {
-		return framehost.Attempt{}, framehost.ErrStaleBinding
-	}
 	return execution.Attempt, err
+}
+
+func requireUse(ctx context.Context, tx Reader, executionID, useID string) error {
+	var row protectedRecord
+	use, err := row.use(tx.QueryRowContext(ctx, useByID, useID))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && use.Approval.ExecutionID != executionID {
+		return framehost.ErrStaleBinding
+	}
+	return err
 }
 
 const openUsesOfExecution = useRecords + ` WHERE execution_id=? AND proof IS NULL`

@@ -85,7 +85,7 @@ test("packed Node plugin process reloads", { timeout: 90000 }, async (t) => {
   assert.equal(status.operation.id, second.id);
   const old = status.diagnostics.executions.find(({ id }) => id === second.originalInstances[0]);
   assert.equal(old.state, "released");
-  assert.ok(old.exit.id);
+  assert.equal(old.exitKind, "runner-exit");
   assert.ok(events.slice(after).some(({ operation }) => operation?.id === second.id && operation.phase === "retiring"));
 
   after = events.length;

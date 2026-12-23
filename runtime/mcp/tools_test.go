@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -505,11 +506,11 @@ func checkExecution(t *testing.T, protocol transport.Protocol, capability frame.
 		t.Fatalf("retire host: %+v %v", outcome, err)
 	}
 	records, err := store.Attempts(ctx)
-	if err != nil || len(records) != 1 || records[0].Attempt.Profile != protocol.Profile() || !records[0].ExitProven() || records[0].Proof == nil {
+	if err != nil || len(records) != 1 || records[0].Attempt.Profile != protocol.Profile() || !records[0].ExitProven() {
 		t.Fatalf("original attempt: %+v %v", records, err)
 	}
 	exit, err := supervisor.Observe(ctx, records[0].Attempt)
-	if err != nil || exit.State != managed.ProcessExited || exit.Exit == nil || exit.Exit.ExitID != records[0].Proof.ExitID {
+	if err != nil || exit.State != managed.ProcessExited || !reflect.DeepEqual(exit.Exit, records[0].Proof) {
 		t.Fatalf("actual process exit: %+v %v", exit, err)
 	}
 }

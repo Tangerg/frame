@@ -105,7 +105,7 @@ func decodeControlResult(data []byte, method controlMethod) (controlResult, erro
 		return identity, nil
 	case methodProveAbsent:
 		proof, err := decodeControlValue[AbsenceProof](data)
-		if err != nil || proof.Validate(AttemptRef{AttemptID: proof.AttemptID, Epoch: proof.Epoch, RunnerID: proof.RunnerID}) != nil {
+		if err != nil || !proof.valid() {
 			return nil, errors.Join(frame.ErrInvalid, err)
 		}
 		return proof, nil

@@ -2,6 +2,7 @@ package managed_test
 
 import (
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -279,6 +280,18 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol transport.Protoc
 	return &environment{ctx: ctx, store: store, runner: client, driver: driver, host: host, source: source, ref: frame.ExportRef{InstallationID: "echo", Release: plugin.Revision(), UnitID: "backend", Export: "echo", Contract: ref}, directory: directory}
 }
 
+// storedExit reads what the runner said about an exit from the proof that the
+// Host stored, which must not carry any of the runner's diagnostics.
+func storedExit(t testing.TB, record framehost.AttemptRecord) runner.ExitReceipt {
+	t.Helper()
+	if !record.ExitProven() {
+		t.Fatalf("attempt has no proven exit: %+v", record)
+	}
+	var receipt runner.ExitReceipt
+	testcheck.NoError(t, json.Unmarshal(record.Proof.Evidence, &receipt, json.RejectUnknownMembers(true)))
+	return receipt
+}
+
 func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.T) {
 	e := newEnvironment(t, false)
 	binding, err := e.host.Plan(e.ctx, e.ref)
@@ -309,11 +322,11 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	testcheck.NoError(t, e.host.Disable(e.ctx, "echo", nil))
 	testcheck.NoError(t, e.host.WaitRetired(e.ctx, "echo"))
 	attempts, err := e.store.Attempts(e.ctx)
-	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() || attempts[0].Proof == nil {
+	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
 		t.Fatalf("original attempt release: %+v %v", attempts, err)
 	}
 	observed, err := e.runner.Inspect(e.ctx, managed.RunnerAttemptForTest(attempts[0].Attempt))
-	if err != nil || observed.State != runner.Exited || observed.ProofID != attempts[0].Proof.ExitID {
+	if err != nil || observed.State != runner.Exited || storedExit(t, attempts[0]).ProofID != observed.ProofID {
 		t.Fatalf("actual runner exit: %+v %v", observed, err)
 	}
 	if held, err := e.store.ExecutionDependencies(e.ctx); err != nil || len(held) != 0 {
@@ -348,7 +361,7 @@ func TestManagedChildExitRetiresItsOriginalHostInstance(t *testing.T) {
 	defer cancel()
 	testcheck.ErrorIs(t, e.host.WaitRetired(wait, e.ref.InstallationID), nil, "child exited while its original Host instance stayed current")
 	record, err := e.store.Attempt(e.ctx, attempt.AttemptID)
-	if err != nil || record.State() != framehost.AttemptReleased || !record.ExitProven() || record.Proof.ExitID != exited.ProofID {
+	if err != nil || record.State() != framehost.AttemptReleased || storedExit(t, record).ProofID != exited.ProofID {
 		t.Fatalf("retirement lost the original exit: %+v %v", record, err)
 	}
 	if _, err := e.host.Activate(e.ctx, e.ref); err != nil || e.source.programCalls.Load() != 2 {

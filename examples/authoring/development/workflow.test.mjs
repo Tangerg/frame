@@ -207,7 +207,7 @@ test(
       assert.deepEqual(retired.map(({ id }) => id).sort(), [...second.operation.originalInstances].sort());
       for (const execution of retired) {
         assert.equal(execution.state, "released");
-        assert.equal(execution.exit.kind, "browser-execution");
+        assert.equal(execution.exitKind, "browser-execution");
       }
       const repeated = await observe();
       assert.deepEqual(
@@ -284,7 +284,7 @@ test(
       assert.equal(originalUse.host.close, undefined);
       assert.ok(originalUse.protection);
       assert.equal(originalUse.protection.hostRelease, undefined);
-      assert.equal(originalUse.protection.realmExit, undefined);
+      assert.equal(originalUse.protection.realmExitKind, undefined);
       const converter = instances.find(({ source }) => source.unitId === "converter");
       const provider = instances.find(({ source }) => source.unitId === "files");
       assert.ok(provider.consumerInstances.includes(converter.id));

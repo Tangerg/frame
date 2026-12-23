@@ -57,12 +57,7 @@ type Execution struct {
 	Realm      string                 `json:"realm"`
 	Profile    frame.Profile          `json:"profile"`
 	State      framehost.AttemptState `json:"state"`
-	Exit       *Exit                  `json:"exit,omitempty"`
-}
-
-type Exit struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	ExitKind   string                 `json:"exitKind,omitempty"`
 }
 
 type Use struct {
@@ -77,11 +72,11 @@ type UseActivity struct {
 }
 
 type UseProtection struct {
-	ParentID    string              `json:"parentId,omitempty"`
-	ExecutionID string              `json:"executionId,omitempty"`
-	Instances   []string            `json:"instances"`
-	HostRelease *frame.ReleaseProof `json:"hostRelease,omitempty"`
-	RealmExit   *Exit               `json:"realmExit,omitempty"`
+	ParentID      string              `json:"parentId,omitempty"`
+	ExecutionID   string              `json:"executionId,omitempty"`
+	Instances     []string            `json:"instances"`
+	HostRelease   *frame.ReleaseProof `json:"hostRelease,omitempty"`
+	RealmExitKind string              `json:"realmExitKind,omitempty"`
 }
 
 type Source string
@@ -193,7 +188,7 @@ func (s *View) observeExecutions(records []framehost.AttemptRecord) {
 		attempt := record.Attempt
 		s.Executions = append(s.Executions, Execution{
 			ID: attempt.ID, Generation: attempt.Generation, Source: attempt.Source, Realm: attempt.Realm,
-			Profile: attempt.Profile, State: record.State(), Exit: executionExit(record.Proof),
+			Profile: attempt.Profile, State: record.State(), ExitKind: exitKind(record.Proof),
 		})
 	}
 }
@@ -216,7 +211,7 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, uses ma
 		approval := record.Approval
 		protection := &UseProtection{ParentID: approval.ParentID, ExecutionID: approval.ExecutionID, Instances: approval.Instances}
 		if record.Proof != nil {
-			protection.HostRelease, protection.RealmExit = record.Proof.Host, executionExit(record.Proof.Realm)
+			protection.HostRelease, protection.RealmExitKind = record.Proof.Host, exitKind(record.Proof.Realm)
 		}
 		uses[approval.ID] = protection
 	}
@@ -231,9 +226,9 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, uses ma
 	}
 }
 
-func executionExit(proof *framehost.ExitProof) *Exit {
+func exitKind(proof *framehost.ExitProof) string {
 	if proof == nil {
-		return nil
+		return ""
 	}
-	return &Exit{ID: proof.ExitID, Kind: proof.Kind}
+	return proof.Kind
 }

@@ -160,7 +160,7 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	blocked := d.status(ctx).Diagnostics
 	instance := instanceByID(t, blocked.Instances, attempt.ID)
 	if instance.Close == nil || instance.Close.ActiveWork != 1 || instance.Close.Released ||
-		len(blocked.Executions) != 1 || blocked.Executions[0].State != framehost.AttemptApproved || blocked.Executions[0].Exit != nil {
+		len(blocked.Executions) != 1 || blocked.Executions[0].State != framehost.AttemptApproved || blocked.Executions[0].ExitKind != "" {
 		t.Fatalf("active Work was confused with durable settlement: %+v", blocked)
 	}
 	work.Finish()
@@ -174,21 +174,20 @@ func TestStatusKeepsWorkAndDurableExitHandoffDistinct(t *testing.T) {
 	if len(orphaned.Executions) != 1 || orphaned.Executions[0].ID != attempt.ID {
 		t.Fatalf("pending protection disappeared with the live instance: %+v", orphaned)
 	}
-	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: "original-exit", Kind: "runner", Evidence: []byte("original evidence")}
+	proof := attempt.LocalExit("runner", "original evidence")
 	testcheck.NoError(t, d.store.AcceptExit(ctx, proof))
 	handoff := d.status(ctx).Diagnostics
 	if len(handoff.Instances) != 0 || len(handoff.Executions) != 1 || handoff.Executions[0].State != framehost.AttemptHandoff ||
-		handoff.Executions[0].Exit == nil || handoff.Executions[0].Exit.ID != proof.ExitID {
+		handoff.Executions[0].ExitKind != proof.Kind {
 		t.Fatalf("handoff lost exit evidence or was shown as settled: %+v", handoff)
 	}
-	testcheck.NoError(t, d.store.ReleaseAttempt(ctx, proof))
+	testcheck.NoError(t, d.store.SettleAttempt(ctx, attempt, proof))
 	if unrelated := retirement.Observe(ctx, d.host, subject); len(unrelated.Executions) != 0 {
 		t.Fatalf("settled history became a current blocker: %+v", unrelated)
 	}
-	released := d.status(ctx).Diagnostics.Executions[0]
-	if released.State != framehost.AttemptReleased || released.ID != handoff.Executions[0].ID || !reflect.DeepEqual(released.Exit, handoff.Executions[0].Exit) {
-		t.Fatalf("settlement changed original identity: %+v", released)
-	}
+	released, settled := d.status(ctx).Diagnostics.Executions[0], handoff.Executions[0]
+	settled.State = framehost.AttemptReleased
+	testcheck.Equal(t, released, settled, "settlement changed more than the attempt's state")
 }
 
 func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development {

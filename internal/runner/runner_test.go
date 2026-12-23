@@ -559,7 +559,7 @@ func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 	testcheck.ErrorIs(t, err, ErrUnknown, "absence in an open creation epoch became proof")
 	testcheck.NoError(t, client.Fence(ctx, 2))
 	proof, err := client.ProveAbsent(ctx, request)
-	if err != nil || proof.Validate(request) != nil || proof.FenceEpoch != 2 {
+	if err != nil || proof != (AbsenceProof{AttemptRef: request, FenceEpoch: 2}) {
 		t.Fatalf("sealed original absence: %+v %v", proof, err)
 	}
 	replayed, err := client.ProveAbsent(ctx, request)

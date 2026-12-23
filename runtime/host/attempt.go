@@ -53,7 +53,7 @@ func (a Attempt) Binding() BindingSnapshot {
 // LocalExit is the exit proof of an attempt that never started: its driver
 // knows that outcome without external evidence.
 func (a Attempt) LocalExit(kind, evidence string) ExitProof {
-	return ExitProof{AttemptID: a.ID, Realm: a.Realm, ExitID: a.ID, Kind: kind, Evidence: []byte(evidence)}
+	return ExitProof{AttemptID: a.ID, Realm: a.Realm, Kind: kind, Evidence: []byte(evidence)}
 }
 
 // MaxExitEvidenceBytes bounds the opaque evidence of one exit proof. Every
@@ -64,17 +64,17 @@ const MaxExitEvidenceBytes = 1 << 20
 
 // ExitProof is accepted only from a trusted driver after it verifies its actual
 // owner's evidence. Timeout, disconnect, a new epoch or an old PID is not proof.
+// An attempt exits once, so its address also names the exit.
 type ExitProof struct {
 	AttemptID string `json:"attemptId"`
 	Realm     string `json:"realm"`
-	ExitID    string `json:"exitId"`
 	Kind      string `json:"kind"`
 	Evidence  []byte `json:"evidence"`
 }
 
 // Valid reports whether every address and the original evidence are storable.
 func (p ExitProof) Valid() bool {
-	return frame.ValidName(p.AttemptID) && frame.ValidName(p.Realm) && frame.ValidName(p.ExitID) && frame.ValidName(p.Kind) &&
+	return frame.ValidName(p.AttemptID) && frame.ValidName(p.Realm) && frame.ValidName(p.Kind) &&
 		len(p.Evidence) != 0 && len(p.Evidence) <= MaxExitEvidenceBytes
 }
 

@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"bytes"
 	"context"
-	"database/sql"
 	json "encoding/json/v2"
 	"errors"
 
@@ -122,8 +120,7 @@ func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
 // A Use exits once, so its first proof stands and a later one adds nothing.
 const settleUse = `UPDATE frame_use_approvals SET proof=coalesce(proof,?) WHERE id=?`
 
-// SettleUse records that the original Host finished closing a Use. That Host has
-// also finished its approval, so a missing record proves it never committed.
+// SettleUse records that the original Host finished closing a Use.
 func (s *storeAuthority) SettleUse(ctx context.Context, approval framehost.UseApproval, proof frame.ReleaseProof) error {
 	if proof.CloseID == 0 {
 		return frame.ErrInvalid
@@ -136,19 +133,8 @@ func (s *storeAuthority) SettleUse(ctx context.Context, approval framehost.UseAp
 	if err != nil {
 		return err
 	}
-	return s.releaseProtection(ctx, func(ctx context.Context, tx Executor) error {
-		var row protectedRecord
-		_, err := row.use(tx.QueryRowContext(ctx, useByID, approval.ID))
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !bytes.Equal(row.request, original) {
-			return ErrConflict
-		}
-		_, err = tx.ExecContext(ctx, settleUse, encoded, approval.ID)
+	return settleProtection(ctx, s, useByID, approval.ID, original, (*protectedRecord).use, func(ctx context.Context, tx Executor) error {
+		_, err := tx.ExecContext(ctx, settleUse, encoded, approval.ID)
 		return err
 	})
 }

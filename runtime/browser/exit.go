@@ -35,11 +35,11 @@ const (
 )
 
 func (s ExitScope) proof(realm framehost.RealmID) framehost.ExitProof {
-	proof := framehost.ExitProof{AttemptID: s.ExecutionID, Realm: string(realm), ExitID: s.ExecutionID, Kind: executionExitKind, Evidence: wireBytes(s)}
+	kind := executionExitKind
 	if s.UseID != "" {
-		proof.ExitID, proof.Kind = s.UseID, useExitKind
+		kind = useExitKind
 	}
-	return proof
+	return framehost.ExitProof{AttemptID: s.ExecutionID, Realm: string(realm), Kind: kind, Evidence: wireBytes(s)}
 }
 
 // exitExecution settles an execution from the proof of its exit, along with

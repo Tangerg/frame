@@ -101,9 +101,11 @@ Drivers construct the Host vocabulary `host.Attempt`, `host.ExitProof`,
 - `RecordAttempt` stores the exact unit, binding, profile, Realm and epoch before
   creation and returns the transaction's `CommitState`. A capacity refusal is
   `NotCommitted`. Repeats must match the original bytes.
-- After an uncertain acknowledgement, `SettleAttempt` either settles that exact
-  request with its exit or non-dispatch proof or observes its absence; it never
-  creates an attempt. `ReleaseAttempt` and `AcceptExit` require an existing record.
+- `SettleAttempt` ends the protection of exactly one request with its exit or
+  non-dispatch proof. After an uncertain approval it also observes that the
+  request was never recorded; it never creates an attempt.
+- `AcceptExit` stores a proof while its owner still awaits an acknowledgement. The
+  attempt stays pending until it is settled. An unknown attempt is refused.
 - Each durable Use names its execution. A child inherits its parent's execution,
   Realm, epoch and scope grant, verified in the admission transaction.
   `ApproveUse` returns the commit state separately from diagnostics; `SettleUse`

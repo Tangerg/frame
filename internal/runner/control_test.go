@@ -330,15 +330,13 @@ func TestControlRequestEnvelopeRequiresExactlyOneKnownVariant(t *testing.T) {
 
 func TestControlResponseEvidenceRequiresEveryNonNullMember(t *testing.T) {
 	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
-	proof, err := ref.absenceProof(2)
-	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		method   controlMethod
 		result   controlResult
 		required []string
 	}{
 		{methodIdentity, Identity{ID: "runner", Epoch: 1, Fenced: false}, []string{"id", "epoch", "fenced"}},
-		{methodProveAbsent, proof, []string{"attemptId", "epoch", "runnerId", "fenceEpoch", "proofId"}},
+		{methodProveAbsent, AbsenceProof{AttemptRef: ref, FenceEpoch: 2}, []string{"attemptId", "epoch", "runnerId", "fenceEpoch"}},
 		{methodInspect, Observation{AttemptRef: AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}, State: NotCreated, ProofID: "proof"}, []string{"attemptId", "epoch", "runnerId", "state", "proofId"}},
 	} {
 		data, err := json.Marshal(test.result)

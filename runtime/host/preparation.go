@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
@@ -11,66 +12,36 @@ import (
 // that same conclusion; completed instances rely on their original holds.
 // Reserving the original interval before start claims protects the capacity
 // needed to execute preparation. Its conclusion also ends an abandoned plan.
-// Closing done is that conclusion. Host.mu guards it together with the failure,
-// so a waiter still needs the lock to learn whether the unit may serve.
+// The worker concludes the preparation, or the planner that never started it.
+// A failure withdraws the instance under the same lock, so it is never served.
 type unitPreparation struct {
-	done      chan struct{}
-	failure   error
-	reads     []bindingRead
-	grant     ScopeGrant
-	stopGrant func()
-	work      frame.Work
+	outcome *frame.Completion[struct{}]
+	reads   []bindingRead
+	grant   ScopeGrant
+	work    frame.Work
 }
 
-func (p *unitPreparation) pending() bool {
-	select {
-	case <-p.done:
-		return false
-	default:
-		return true
-	}
-}
-
-func (p *unitPreparation) ready() bool { return !p.pending() && p.failure == nil }
+func (p *unitPreparation) pending() bool { return !p.outcome.Completed() }
 
 func newUnitPreparation(lifetime frame.Lifetime, source frame.UnitRef, reads []bindingRead, grant ScopeGrant) (unitPreparation, error) {
-	ctx := lifetime.Context()
-	var stopGrant func()
-	if grant.Valid() {
-		scoped, cancel := context.WithCancelCause(ctx)
-		stop := context.AfterFunc(grant.context, func() { cancel(ErrFenced) })
-		stopGrant = func() {
-			stop()
-			cancel(frame.ErrClosed)
-		}
-		ctx = scoped
-	}
-	work, err := lifetime.Enter(ctx)
+	work, err := lifetime.Enter(lifetime.Context())
 	if err != nil {
-		if stopGrant != nil {
-			stopGrant()
-		}
 		return unitPreparation{}, err
 	}
-	preparation := unitPreparation{grant: grant, stopGrant: stopGrant, work: work, done: make(chan struct{})}
-	preparation.reads = lo.Filter(reads, func(read bindingRead, _ int) bool { return read.unit == source })
-	return preparation, nil
+	return unitPreparation{
+		outcome: frame.NewCompletion[struct{}](),
+		reads:   lo.Filter(reads, func(read bindingRead, _ int) bool { return read.unit == source }),
+		grant:   grant,
+		work:    work,
+	}, nil
 }
 
 func (p *unitPreparation) complete(failure error) {
-	if !p.pending() {
-		panic("host: preparation already completed")
-	}
 	p.reads = nil
 	p.grant = ScopeGrant{}
-	if p.stopGrant != nil {
-		p.stopGrant()
-		p.stopGrant = nil
-	}
-	p.failure = failure
 	p.work.Finish()
 	p.work = frame.Work{}
-	close(p.done)
+	p.outcome.Complete(struct{}{}, failure)
 }
 
 // The original preparation concludes before its result becomes visible, even
@@ -91,39 +62,34 @@ func (i *unitInstance) prepare() {
 func (i *unitInstance) prepareUnit() error {
 	h := i.host
 	work := i.preparation.work
+	ctx := work.Context()
 	for _, hold := range i.providerHolds {
-		provider := hold.instance
-		if _, err := frame.AwaitCompletion(work.Context(), provider.preparation.done); err != nil {
-			return err
-		}
-		h.mu.Lock()
-		err := provider.validateServingLocked()
-		h.mu.Unlock()
-		if err != nil {
+		if _, err := hold.instance.preparation.outcome.Wait(ctx); err != nil {
 			return err
 		}
 	}
 	setup := Setup{&setupCall{host: h, instance: i, work: work}}
-	h.mu.Lock()
-	run, err := i.setupFuncLocked()
-	if err == nil {
-		setup.imports, err = i.bindImportsLocked()
-	}
-	h.mu.Unlock()
+	var run prepareFunc
+	err := h.admission.Admit(ctx, func(context.Context) error {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		err := i.validateCurrentLocked()
+		if err == nil {
+			run, err = i.setupFuncLocked()
+		}
+		if err == nil {
+			setup.imports, err = i.importsLocked()
+		}
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if err := i.validateCurrent(work.Context()); err != nil {
+	exports, activate, err := invokeSetup(ctx, run, setup)
+	if err := callbackFailure(ctx, err); err != nil {
 		return err
 	}
-	exports, activate, err := invokeSetup(work.Context(), run, setup)
-	if err == nil {
-		err = frame.ContextError(work.Context())
-	}
-	if err != nil {
-		return err
-	}
-	return i.publishPrepared(work.Context(), exports, activate)
+	return i.publishPrepared(ctx, exports, activate)
 }
 
 type prepareFunc func(context.Context, Setup) ([]frame.ExportValue, error)
@@ -142,7 +108,9 @@ func (i *unitInstance) setupFuncLocked() (prepareFunc, error) {
 	return driver.Prepare, nil
 }
 
-func (i *unitInstance) bindImportsLocked() (map[string][]frame.BoundValue, error) {
+// importsLocked reads the values that the binding names. It fails once one of
+// them is no longer the live export of its original provider.
+func (i *unitInstance) importsLocked() (map[string][]frame.BoundValue, error) {
 	imports := make(map[string][]frame.BoundValue, len(i.binding.Imports))
 	for _, requirement := range i.binding.Imports {
 		values := make([]frame.BoundValue, 0, len(requirement.Providers))
@@ -172,20 +140,6 @@ func (i *unitInstance) providerExportLocked(source frame.ExportRef) (*publicatio
 	return nil, frame.ErrContractMismatch
 }
 
-func (i *unitInstance) validateImportsLocked() error {
-	for _, requirement := range i.binding.Imports {
-		for _, source := range requirement.Providers {
-			if source.UnitRef == i.binding.Source {
-				continue
-			}
-			if _, err := i.providerExportLocked(source); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 func (i *unitInstance) publishPrepared(ctx context.Context, exports []frame.ExportValue, activate func(context.Context) error) error {
 	h := i.host
 	publications, err := h.prepareSetupExports(ctx, i, exports)
@@ -193,11 +147,10 @@ func (i *unitInstance) publishPrepared(ctx context.Context, exports []frame.Expo
 		return err
 	}
 	if activate != nil {
-		err = i.validateCurrent(ctx)
-		if err == nil {
-			err = activate(ctx)
+		if err := i.validateCurrent(ctx); err != nil {
+			return err
 		}
-		if err != nil {
+		if err := callbackFailure(ctx, activate(ctx)); err != nil {
 			return err
 		}
 	}
@@ -206,6 +159,17 @@ func (i *unitInstance) publishPrepared(ctx context.Context, exports []frame.Expo
 		defer h.mu.Unlock()
 		return i.publishSetupLocked(publications)
 	})
+}
+
+// endPreparation withdraws an instance whose preparation lost its grant. Once
+// prepared, the instance no longer depends on whoever first needed it.
+func (i *unitInstance) endPreparation() {
+	h := i.host
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if i.preparation.pending() {
+		i.beginRetireLocked()
+	}
 }
 
 func (i *unitInstance) failPreparation(err error) {
@@ -217,23 +181,23 @@ func (i *unitInstance) failPreparation(err error) {
 }
 
 func (i *unitInstance) publishSetupLocked(publications []*publication) error {
-	if !i.preparation.pending() {
-		return ErrStaleBinding
-	}
 	if err := i.validateCurrentLocked(); err != nil {
 		return err
-	}
-	for _, hold := range i.providerHolds {
-		provider := hold.instance
-		if !provider.isCurrentLocked() || !provider.preparation.ready() {
-			return ErrStaleBinding
-		}
 	}
 	if err := i.host.catalog.publishSetup(publications); err != nil {
 		return err
 	}
 	i.preparation.complete(nil)
 	return nil
+}
+
+// callbackFailure reports a callback that failed or outlived its context. A
+// callback that stopped with its context may not say why the Host ended it.
+func callbackFailure(ctx context.Context, err error) error {
+	if ctx.Err() == nil || errors.Is(err, context.Cause(ctx)) {
+		return err
+	}
+	return errors.Join(err, context.Cause(ctx))
 }
 
 func invokeSetup(ctx context.Context, setup prepareFunc, value Setup) (exports []frame.ExportValue, activate func(context.Context) error, err error) {

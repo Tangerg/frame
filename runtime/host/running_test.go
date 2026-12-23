@@ -120,7 +120,7 @@ func TestStartRefusesGrantFencedDuringPreparation(t *testing.T) {
 		},
 	})
 	root := frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}
-	if running, err := start(ctx, host, grant, root); running.Valid() || err == nil {
+	if running, err := start(ctx, host, grant, root); running.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Fatalf("preparation replaced the original fenced grant: running=%v error=%v", running, err)
 	}
 	testcheck.NoError(t, host.WaitRetired(ctx, "worker"))
@@ -530,9 +530,8 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 			return []frame.ExportValue{frame.Export("text", service).Value("shared")}, nil
 		},
 	})
+	// The first start prepares the provider, and its grant is the first to end.
 	providerRef := source("provider", provider, "main", "text", service.Ref())
-	_, err = activate(ctx, host, exportRoots(providerRef))
-	testcheck.NoError(t, err)
 	var running []framehost.RunningUnit
 	var grants []framehost.ScopeGrant
 	var roots []frame.UnitRef

@@ -358,9 +358,6 @@ func (h *hostState) validateUnitBindingLocked(unit UnitBinding) error {
 	if installation.configuration != unit.Configuration {
 		return ErrStaleBinding
 	}
-	if err := h.admission.ValidateScope(installation.scope); err != nil {
-		return err
-	}
 	if len(declaration.Declaration.Imports) != len(unit.Imports) {
 		return ErrStaleBinding
 	}

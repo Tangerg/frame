@@ -928,6 +928,42 @@ func preparePublication(t *testing.T, host framehost.Host, instanceID string, va
 	return request
 }
 
+// A new Use would extend a retirement without end, and a new member would
+// outlive the withdrawal that already passed its Point.
+func TestDrainingInstanceAdmitsNoNewUseOrPublication(t *testing.T) {
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	point, err := frame.NewPoint[string, string]("draining.point", "1")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(point))
+	plugin := installNative(t, host, "publisher", frame.Unit{
+		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "initial", Contract: point.Ref()}}},
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{frame.Offer("initial", point).Value("metadata", "original")}, nil
+		},
+	})
+	prepared, err := activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"}))
+	testcheck.NoError(t, err)
+	instance, err := prepared.RootInstance()
+	testcheck.NoError(t, err)
+	late := frame.Offer("late", point).Value("metadata", "late")
+	request := preparePublication(t, host, instance, late)
+	owner, scope := ownerAndScope(t, host)
+	accepted, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.RetireInstance(ctx, instance))
+	if next, err := host.Acquire(ctx, prepared, framehost.UseConfig{Owner: owner, Scope: scope}); next.Valid() || !errors.Is(err, framehost.ErrStaleBinding) {
+		t.Errorf("draining instance admitted another Use: valid=%v error=%v", next.Valid(), err)
+	}
+	_, err = host.PreparePublication(ctx, instance, late)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "publication prepared while draining")
+	_, err = host.Publish(ctx, request)
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "publication admitted while draining")
+	_, err = accepted.Close(ctx)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.WaitInstanceRetired(ctx, instance))
+}
+
 func TestExportNameIsPublicOnceAtATime(t *testing.T) {
 	host, _, running, point := scopedPublisher(t)
 	request := preparePublication(t, host, running.ID(), frame.Offer("dynamic", point).Value("metadata", "value"))

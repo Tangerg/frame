@@ -828,7 +828,7 @@ func TestInstallationWithdrawalRetiresAfterDurableCommit(t *testing.T) {
 							close(entered)
 							if pending {
 								<-ctx.Done()
-								return nil, frame.ContextError(ctx)
+								return nil, ctx.Err()
 							}
 							return nil, nil
 						},
@@ -854,7 +854,7 @@ func TestInstallationWithdrawalRetiresAfterDurableCommit(t *testing.T) {
 					close(finish)
 					testcheck.NoError(t, <-changed)
 					if pending {
-						testcheck.Error(t, <-activated, "withdrawn preparation published readiness")
+						testcheck.ErrorIs(t, <-activated, framehost.ErrStaleBinding, "withdrawn preparation")
 					}
 					if err := host.WaitRetired(t.Context(), "worker"); err != nil || cleanups.Load() != 1 {
 						t.Fatalf("original retirement was replaced or repeated: cleanups=%d error=%v", cleanups.Load(), err)

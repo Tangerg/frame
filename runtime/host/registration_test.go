@@ -617,7 +617,7 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 		},
 	})
 	use, err := acquire(testContext(t), host, unitRoot(frame.UnitRef{InstallationID: "provider", Release: plugin.Revision(), UnitID: "main"}), framehost.UseConfig{Owner: owner, Scope: grant})
-	if use.Valid() || err == nil || encodes.Load() != 0 {
+	if use.Valid() || !errors.Is(err, framehost.ErrFenced) || encodes.Load() != 0 {
 		t.Fatalf("fenced preparation ran metadata code: use=%v, encodes=%d, error=%v", use, encodes.Load(), err)
 	}
 }

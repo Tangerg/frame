@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"weak"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -387,6 +388,41 @@ func TestScopeFencedDuringApprovalIsRefused(t *testing.T) {
 	if use.Valid() || !errors.Is(err, framehost.ErrFenced) {
 		t.Errorf("acquisition published authority after its original scope was fenced: use=%t, error=%v", use.Valid(), err)
 	}
+}
+
+// Everyone who needs a unit shares its preparation, but only the caller whose
+// grant it ran under lost that grant.
+func TestFencedPreparationRefusesOnlyItsOwnScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := testHost(t, framehost.Config{})
+		plugin := installNative(t, host, "shared", frame.Unit{
+			Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
+			Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
+				return nil, setup.OnActivate(func(ctx context.Context) error {
+					<-ctx.Done()
+					return ctx.Err()
+				})
+			},
+		})
+		owner, original := ownerAndScope(t, host)
+		other, err := host.Admission().OpenScope(t.Context(), "another-caller")
+		testcheck.NoError(t, err)
+		acquiring := func(scope framehost.ScopeGrant) <-chan error {
+			finished := make(chan error, 1)
+			go func() {
+				_, err := acquire(t.Context(), host, unitRoot(frame.UnitRef{InstallationID: "shared", Release: plugin.Revision(), UnitID: "main"}), framehost.UseConfig{Owner: owner, Scope: scope})
+				finished <- err
+			}()
+			synctest.Wait()
+			return finished
+		}
+		first, second := acquiring(original), acquiring(other)
+		host.Admission().FenceScope(original.ID())
+		testcheck.ErrorIs(t, <-first, framehost.ErrFenced, "acquisition under the fenced scope")
+		if err := <-second; !errors.Is(err, framehost.ErrStaleBinding) || errors.Is(err, framehost.ErrFenced) {
+			t.Fatalf("another scope was refused for a grant it never used: %v", err)
+		}
+	})
 }
 
 func TestScopeFencedDuringAcceptedReadDoesNotPrepare(t *testing.T) {

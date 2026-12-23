@@ -265,7 +265,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	<-started
 	testcheck.NoError(t, host.Disable(ctx, "late", nil))
 	close(resume)
-	testcheck.Error(t, <-activated, "late ready published after disable")
+	testcheck.ErrorIs(t, <-activated, framehost.ErrStaleBinding, "late ready after disable")
 	testcheck.Await(t, ctx, released, "late actual resource leaked")
 	snapshot, _ := host.Snapshot(ctx, "", contract.Ref())
 	values, _ := snapshot.Candidates(contract.Ref())
@@ -798,6 +798,30 @@ func TestInstanceObservationProjectsOriginalCloseEvidence(t *testing.T) {
 	if cleanupCalls.Load() != 1 || len(host.Observations()) != 0 {
 		t.Fatalf("late proof replayed cleanup or retained a terminal instance: calls=%d observations=%+v", cleanupCalls.Load(), host.Observations())
 	}
+}
+
+func TestInstanceObservationKeepsWhyPreparationFailed(t *testing.T) {
+	ctx := testContext(t)
+	host := testHost(t, framehost.Config{})
+	failure := errors.New("original connection was refused")
+	var connection frame.ResourceHandle
+	plugin := installNative(t, host, "worker", frame.Unit{
+		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
+		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
+			var err error
+			connection, err = setup.Own(frame.Resource{Name: "connection", Close: func(context.Context) (frame.ReleaseState, error) {
+				return frame.ResourceUnconfirmed, nil
+			}})
+			return nil, errors.Join(err, failure)
+		},
+	})
+	_, err := activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}))
+	testcheck.ErrorIs(t, err, failure, "activation")
+	observations := host.Observations()
+	if len(observations) != 1 || observations[0].State == framehost.Ready || !errors.Is(observations[0].Failure, failure) {
+		t.Fatalf("failed preparation lost its reason before its exit was confirmed: %+v", observations)
+	}
+	testcheck.NoError(t, connection.ConfirmReleased(nil))
 }
 
 type diagnosticUseOwner struct {

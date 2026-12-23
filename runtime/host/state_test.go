@@ -162,18 +162,13 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 	}
 }
 
-func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.T) {
+func TestCapturedPlanIsStaleBeforeItsPublicationsAreWithdrawn(t *testing.T) {
 	for _, scenario := range []struct {
 		name   string
 		revoke func(Host, ScopeGrant, *unitInstance)
-		want   error
 	}{
-		{"start grant before lifetime cancellation", func(host Host, grant ScopeGrant, _ *unitInstance) { host.Admission().FenceScope(grant.ID()) }, ErrFenced},
-		{"start grant after lifetime cancellation", func(host Host, grant ScopeGrant, instance *unitInstance) {
-			host.Admission().FenceScope(grant.ID())
-			instance.lifetime.Cancel(ErrFenced)
-		}, ErrStaleBinding},
-		{"instance lifetime", func(_ Host, _ ScopeGrant, instance *unitInstance) { instance.lifetime.BeginClose(frame.ErrClosed) }, ErrStaleBinding},
+		{"start grant", func(host Host, grant ScopeGrant, _ *unitInstance) { host.Admission().FenceScope(grant.ID()) }},
+		{"instance lifetime", func(_ Host, _ ScopeGrant, instance *unitInstance) { instance.lifetime.BeginClose(frame.ErrClosed) }},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -211,8 +206,8 @@ func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.
 			testcheck.NoError(t, err)
 			plan, err := Capture(snapshot, selection.Ref())
 			testcheck.NoError(t, err)
-			// The observer cancels before acquiring Host.mu for withdrawal. Stop it
-			// before revocation so both sides of that cancellation are deterministic.
+			// An observer withdraws the instance once it notices the revocation. Stop
+			// it, so the plan is checked before that notice arrives.
 			host.mu.Lock()
 			instance := host.resident.byID[running.ID()]
 			for _, stop := range instance.stops {
@@ -224,7 +219,7 @@ func TestCapturedPlanRejectsLostAuthorityBeforePublicationWithdrawal(t *testing.
 			scenario.revoke(host, grant, instance)
 			err = host.validatePlanLocked(plan.plan)
 			host.mu.Unlock()
-			testcheck.ErrorIs(t, err, scenario.want, "captured plan rejection")
+			testcheck.ErrorIs(t, err, ErrStaleBinding, "captured plan rejection")
 		})
 	}
 }
@@ -291,7 +286,7 @@ func TestSetupPublicationAndReadinessCommitTogether(t *testing.T) {
 	declared := plan.plan.(*declaredPlan)
 	host.mu.Lock()
 	preparation := &bindingPreparation{host: host.hostState, binding: declared.binding, reads: declared.reads}
-	instance, _, err := preparation.planInstanceLocked(declared.binding.Units[0], preparationScope{})
+	instance, _, err := preparation.planInstanceLocked(declared.binding.Units[0])
 	host.mu.Unlock()
 	testcheck.NoError(t, err)
 	prepared, err := host.prepareSetupExports(t.Context(), instance, []frame.ExportValue{frame.Export("value", contract).Value("implementation")})

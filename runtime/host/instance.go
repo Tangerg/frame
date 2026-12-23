@@ -168,8 +168,8 @@ func (i *unitInstance) grant() ScopeGrant {
 }
 
 func (i *unitInstance) validateServingLocked() error {
-	if !i.preparation.ready() {
-		return errors.Join(ErrUnavailable, i.preparation.failure)
+	if i.preparation.pending() {
+		return ErrUnavailable
 	}
 	return i.validateCurrentLocked()
 }
@@ -196,15 +196,14 @@ func (i *unitInstance) validateReuseLocked(binding UnitBinding, providers map[fr
 }
 
 func (i *unitInstance) observationLocked() InstanceObservation {
-	failure := i.preparation.failure
-	state := Preparing
-	switch {
-	case !i.isCurrentLocked():
-		state = Draining
-	case i.preparation.ready():
-		state = Ready
+	observation := InstanceObservation{ID: i.id, Generation: i.generation, Source: i.binding.Source, Realm: i.realm, State: Preparing}
+	if !i.preparation.pending() {
+		observation.State = Ready
+		_, observation.Failure = i.preparation.outcome.Wait(context.Background())
 	}
-	observation := InstanceObservation{ID: i.id, Generation: i.generation, Source: i.binding.Source, Realm: i.realm, State: state, Failure: failure}
+	if !i.isCurrentLocked() {
+		observation.State = Draining
+	}
 	if outcome, closing := i.lifetime.CloseOutcome(); closing {
 		observation.Close = &outcome
 		switch {
@@ -295,33 +294,24 @@ func (i *unitInstance) releaseProvidersLocked() {
 	i.graph = nil
 }
 
+// An execution that may no longer serve makes its binding stale for everybody,
+// whoever ended it. Whether a caller's own grant still stands is a separate
+// question, which only that caller's entry point can answer.
 func (i *unitInstance) validateCurrentLocked() error {
 	h := i.host
-	if h.lifetime.IsClosing() || !i.isCurrentLocked() {
+	if h.lifetime.IsClosing() || !i.isCurrentLocked() || i.preparation.grant.fenced() {
 		return ErrStaleBinding
 	}
-	if grant := i.preparation.grant; grant.Valid() {
-		if err := h.admission.ValidateScope(grant); err != nil {
-			return err
-		}
-	}
-	// A committed installation change revokes its original generation.
-	// Checking that generation also covers release and configuration changes.
 	for _, instance := range i.graph {
 		if instance.lifetime.IsClosing() {
 			return errors.Join(ErrStaleBinding, frame.ErrClosed)
 		}
-		if err := h.admission.ValidateScope(instance.scope); err != nil {
-			return err
-		}
-		if instance.startGrant.Valid() {
-			if err := h.admission.ValidateScope(instance.startGrant); err != nil {
-				return err
-			}
+		if instance.startGrant.fenced() {
+			return ErrStaleBinding
 		}
 	}
 	if i.preparation.pending() {
-		if err := i.validateImportsLocked(); err != nil {
+		if _, err := i.importsLocked(); err != nil {
 			return err
 		}
 	}
@@ -365,24 +355,22 @@ func (i *unitInstance) beginRetireLocked() {
 	}
 }
 
-// Withdrawal starts the original worker and retains the slot until its exit.
+// Withdrawal ends a preparation that is still running. It starts the original
+// worker and retains the slot until its exit.
 func (i *unitInstance) withdrawLocked() {
 	if !i.isCurrentLocked() {
 		return
 	}
 	close(i.withdrawn)
 	i.host.catalog.withdrawInstance(i)
+	if i.preparation.pending() {
+		i.lifetime.Cancel(errors.Join(ErrStaleBinding, frame.ErrClosed))
+	}
 	causes := i.closeCauses
 	go func() {
 		h := i.host
 		i.endStartClaims()
-		h.mu.Lock()
-		pending := i.preparation.pending()
-		h.mu.Unlock()
-		if pending {
-			i.lifetime.Cancel(frame.ErrClosed)
-		}
-		<-i.preparation.done
+		<-i.preparation.outcome.Done()
 		if err := i.lifetime.AwaitUnheld(context.Background()); err != nil {
 			panic(err)
 		}
@@ -437,6 +425,9 @@ func (h *hostState) registerInstanceLocked(instance *unitInstance, providers []f
 	}
 	if instance.startGrant.Valid() {
 		instance.stops = append(instance.stops, context.AfterFunc(instance.startGrant.context, func() { instance.revoke(ErrFenced) }))
+	}
+	if grant := instance.preparation.grant; grant.Valid() {
+		instance.stops = append(instance.stops, context.AfterFunc(grant.context, instance.endPreparation))
 	}
 	instance.stops = append(instance.stops, context.AfterFunc(instance.lifetime.Context(), instance.beginRetire))
 	return nil

@@ -84,6 +84,8 @@ func (g ScopeGrant) Generation() uint64 {
 // Valid reports whether the grant names an issued generation; the zero grant does not.
 func (g ScopeGrant) Valid() bool { return g.scopeGeneration != nil }
 
+func (g ScopeGrant) fenced() bool { return g.Valid() && !g.open() }
+
 // WireID identifies the scope independently of its generation. A tenant's
 // chosen name cannot collide with the installation namespace on a remote Realm.
 func (g ScopeGrant) WireID() ScopeID {

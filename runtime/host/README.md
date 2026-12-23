@@ -72,7 +72,11 @@ choices for slots their units leave open. The other verbs consume the plan:
 
 `plan.Snapshot()` gives serializable routing data. A changed candidate set or
 replacement instance makes a plan stale even when a fresh plan has the same
-routing data.
+routing data. So does a unit that is withdrawn while the plan still prepares.
+The verb then returns `ErrStaleBinding`, and the caller can plan again.
+`ErrFenced` means that the caller's own grant does not authorize the request.
+Callers that need the same unit share one preparation: if the scope it runs
+under is fenced, the other callers see a stale binding.
 
 Each root unit in a plan names one execution. A portable snapshot may offer
 the same unit in several Realms. Select one of those executions before

@@ -556,9 +556,13 @@ func TestPreparedPlanRechecksOpenSelectionAtUseHandoff(t *testing.T) {
 	}
 }
 
-func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
-	for _, entry := range []string{"acquire", "activate"} {
-		t.Run(entry, func(t *testing.T) {
+func TestHandoffRefusesAGraphThatChangedWhileAnotherRootPrepared(t *testing.T) {
+	for _, scenario := range []struct{ entry, change string }{
+		{"acquire", "candidate appeared"},
+		{"activate", "candidate appeared"},
+		{"activate", "prepared root withdrawn"},
+	} {
+		t.Run(scenario.entry+"/"+scenario.change, func(t *testing.T) {
 			ctx := testContext(t)
 			h := testHost(t, framehost.Config{})
 			output, _ := frame.NewContract[string]("example.output", "1")
@@ -592,7 +596,7 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 			finished := make(chan error, 1)
 			go func() {
 				var err error
-				if entry == "acquire" {
+				if scenario.entry == "acquire" {
 					_, err = h.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 				} else {
 					_, err = h.Activate(ctx, plan)
@@ -600,11 +604,17 @@ func TestHandoffKeepsCandidateReadsWhileAnotherRootPrepares(t *testing.T) {
 				finished <- err
 			}()
 			testcheck.Await(t, ctx, entered, "entered")
-			_, err = activate(ctx, h, exportRoots(fast))
+			prepared, err := activate(ctx, h, exportRoots(fast))
 			testcheck.NoError(t, err)
-			optionalExport(t, h, optional, "late")
+			if scenario.change == "candidate appeared" {
+				optionalExport(t, h, optional, "late")
+			} else {
+				original, err := prepared.RootInstance()
+				testcheck.NoError(t, err)
+				testcheck.NoError(t, h.RetireInstance(ctx, original))
+			}
 			close(resume)
-			testcheck.ErrorIs(t, <-finished, framehost.ErrStaleBinding, "handoff lost the original read after the first root prepared")
+			testcheck.ErrorIs(t, <-finished, framehost.ErrStaleBinding, "handoff of the changed graph")
 		})
 	}
 }

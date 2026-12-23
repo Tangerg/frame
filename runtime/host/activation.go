@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"maps"
 
@@ -72,6 +73,7 @@ func (h *hostState) acceptedBinding(recordID string, grant ScopeGrant) activatio
 type bindingPreparation struct {
 	host      *hostState
 	realm     RealmID
+	scope     preparationScope
 	binding   BindingSnapshot
 	reads     []bindingRead
 	instances map[frame.UnitRef]*unitInstance
@@ -85,25 +87,28 @@ type preparationScope struct {
 	start frame.UnitRef
 }
 
+func (s preparationScope) validate(admission Admission) error {
+	if !s.grant.Valid() {
+		return nil
+	}
+	return admission.ValidateScope(s.grant)
+}
+
 func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope preparationScope, bind activationBinding) (prepared *bindingPreparation, err error) {
 	if err := h.admission.CheckAdmitted(ctx); err != nil {
 		return nil, err
 	}
-	if scope.grant.Valid() {
-		if err := h.admission.ValidateScope(scope.grant); err != nil {
-			return nil, err
-		}
+	if err := scope.validate(h.admission); err != nil {
+		return nil, err
 	}
 	binding, reads, err := bind(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if scope.grant.Valid() {
-		if err := h.admission.ValidateScope(scope.grant); err != nil {
-			return nil, err
-		}
+	if err := scope.validate(h.admission); err != nil {
+		return nil, err
 	}
-	preparation := &bindingPreparation{host: h, realm: realm, binding: binding, reads: reads, instances: make(map[frame.UnitRef]*unitInstance, len(binding.Units))}
+	preparation := &bindingPreparation{host: h, realm: realm, scope: scope, binding: binding, reads: reads, instances: make(map[frame.UnitRef]*unitInstance, len(binding.Units))}
 	defer func() {
 		if prepared == nil {
 			if err == nil {
@@ -118,7 +123,7 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 		return nil, frame.ErrClosed
 	}
 	for _, bound := range binding.Units {
-		instance, isNew, err := preparation.planInstanceLocked(bound, scope)
+		instance, isNew, err := preparation.planInstanceLocked(bound)
 		if err != nil {
 			return nil, err
 		}
@@ -130,26 +135,27 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 	return preparation, nil
 }
 
+// prepare joins the original preparations, which other planners can share. An
+// ended one is stale for all of them, and a planner whose own grant was fenced
+// also learns that.
 func (p *bindingPreparation) prepare(ctx context.Context) (*capturedPlan, error) {
 	for _, instance := range p.created {
 		go instance.prepare()
 	}
-	h := p.host
+	plan, err := p.capture(ctx)
+	if err != nil {
+		return nil, errors.Join(p.scope.validate(p.host.admission), err)
+	}
+	return plan, nil
+}
+
+func (p *bindingPreparation) capture(ctx context.Context) (*capturedPlan, error) {
 	for _, bound := range p.binding.Units {
-		instance := p.instances[bound.Source]
-		if _, err := frame.AwaitCompletion(ctx, instance.preparation.done); err != nil {
+		if _, err := p.instances[bound.Source].preparation.outcome.Wait(ctx); err != nil {
 			return nil, err
-		}
-		h.mu.Lock()
-		err, current := instance.preparation.failure, instance.isCurrentLocked()
-		h.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		if !current {
-			return nil, ErrStaleBinding
 		}
 	}
+	h := p.host
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return p.captureLocked()
@@ -176,6 +182,12 @@ func (p *bindingPreparation) checkUseOwner(owner frame.Lifetime) error {
 // Preparation hands off its original instances. Looking them up again by unit
 // would allow a successor with the same binding to replace that preparation.
 func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
+	// A prepared unit can be withdrawn while another one still prepares.
+	for _, instance := range p.instances {
+		if !instance.isCurrentLocked() {
+			return nil, ErrStaleBinding
+		}
+	}
 	plan := newCapturedPlan(planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}, len(p.binding.Roots))
 	plan.reads = p.reads
 	for _, source := range p.binding.Roots {
@@ -207,7 +219,7 @@ func (p *bindingPreparation) abandon(cause error) {
 	h.mu.Unlock()
 }
 
-func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, scope preparationScope) (*unitInstance, bool, error) {
+func (p *bindingPreparation) planInstanceLocked(bound UnitBinding) (*unitInstance, bool, error) {
 	h := p.host
 	unit, installation, err := h.unitLocked(bound.Source)
 	if err != nil {
@@ -217,12 +229,9 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, scope prepara
 	if err != nil {
 		return nil, false, err
 	}
-	if err := h.admission.ValidateScope(installation.scope); err != nil {
-		return nil, false, err
-	}
 	if original := h.resident.occupant(bound.Source, realm); original != nil {
 		if original.isCurrentLocked() {
-			if err := original.validateReuseLocked(bound, p.instances, scope.grant); err != nil {
+			if err := original.validateReuseLocked(bound, p.instances, p.scope.grant); err != nil {
 				return nil, false, err
 			}
 			return original, false, nil
@@ -233,9 +242,9 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding, scope prepara
 	}
 	h.nextGeneration++
 	lifetime := h.domain.NewLifetime(context.WithoutCancel(h.lifetime.Context()))
-	grant := scope.grant
+	grant := p.scope.grant
 	var startGrant ScopeGrant
-	if bound.Source == scope.start {
+	if bound.Source == p.scope.start {
 		startGrant, grant = grant, ScopeGrant{}
 	}
 	preparation, err := newUnitPreparation(lifetime, bound.Source, p.reads, grant)

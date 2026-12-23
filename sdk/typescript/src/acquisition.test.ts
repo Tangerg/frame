@@ -96,7 +96,7 @@ describe("acquired resource", () => {
     expect(order).toEqual([]);
     finish();
     expect(await borrowed).toBe(7);
-    expect((await first).closeId).toBe((await second).closeId);
+    expect(await first).toBe(await second);
     expect(order).toEqual(["closed"]);
     await owner.close();
     expect(order).toEqual(["closed"]);
@@ -130,7 +130,7 @@ describe("acquired resource", () => {
       expect(() => handle.with(() => {})).toThrow("closed");
       const first = await handle.close();
       expect(first.status).toBe("released");
-      expect((await handle.wait()).closeId).toBe(first.closeId);
+      expect(await handle.wait()).toBe(first);
     },
   );
 

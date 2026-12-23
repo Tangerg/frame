@@ -100,8 +100,6 @@ func TestAttemptSettlementCannotReplaceOriginalRequest(t *testing.T) {
 		t.Fatalf("refused settlement advanced the original: %+v, %v", original, err)
 	}
 	testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, proof))
-	proof.Evidence = []byte("different exit evidence")
-	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, proof), ErrConflict, "settled proof was replaced")
 }
 
 func TestInterruptedAttemptApprovalKeepsOriginalSettlement(t *testing.T) {
@@ -171,20 +169,27 @@ func TestAttemptRefusalCreatesNoProtection(t *testing.T) {
 	}
 }
 
-func TestAcknowledgingExitDoesNotRewriteOriginalEvidence(t *testing.T) {
+func TestFirstExitProofStandsWhileItsHandoffAdvances(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := protectedAttempt(t, store)
-	proof := attempt.LocalExit("not-started", "original did not start")
-	testcheck.NoError(t, store.AcceptExit(t.Context(), proof))
-	if _, err := store.db.ExecContext(t.Context(), `CREATE TRIGGER original_exit_is_final
-		BEFORE UPDATE OF proof ON frame_attempts WHEN OLD.proof IS NOT NULL
-		BEGIN SELECT RAISE(ABORT,'original exit proof was rewritten'); END`); err != nil {
-		t.Fatal(err)
-	}
-	testcheck.NoError(t, store.ReleaseAttempt(t.Context(), proof))
-	record, err := store.Attempt(t.Context(), attempt.ID)
-	if err != nil || record.State() != framehost.AttemptReleased || !record.ExitProven() {
-		t.Fatalf("acknowledged exit = %+v, %v", record, err)
+	first := attempt.LocalExit("not-started", "original did not start")
+	later := first
+	later.ExitID, later.Evidence = "another-witness", []byte("another witness of the same exit")
+	for _, step := range []struct {
+		settle func(context.Context, framehost.ExitProof) error
+		proof  framehost.ExitProof
+		state  framehost.AttemptState
+	}{
+		{store.AcceptExit, first, framehost.AttemptHandoff},
+		{store.AcceptExit, later, framehost.AttemptHandoff},
+		{store.ReleaseAttempt, later, framehost.AttemptReleased},
+		{store.AcceptExit, first, framehost.AttemptReleased},
+	} {
+		testcheck.NoError(t, step.settle(t.Context(), step.proof))
+		record, err := store.Attempt(t.Context(), attempt.ID)
+		if err != nil || record.State() != step.state || !reflect.DeepEqual(record.Proof, &first) {
+			t.Fatalf("exit = %+v, %v; want %s with its first proof", record, err, step.state)
+		}
 	}
 }
 

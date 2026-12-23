@@ -153,7 +153,6 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 		t.Fatalf("durable release lost its original Close: %+v %v", record, err)
 	}
 	testcheck.ErrorIs(t, store.SettleUse(t.Context(), record.Approval, *record.Proof.Host), nil, "original release did not replay")
-	testcheck.ErrorIs(t, store.SettleUse(t.Context(), record.Approval, frame.ReleaseProof{CloseID: outcome.ID + 1}), sqlite.ErrConflict, "another Close replaced original release")
 }
 
 func submissionInterruptionStore(t *testing.T) (sqlite.Store, sqlite.Owner, framehost.Admission) {

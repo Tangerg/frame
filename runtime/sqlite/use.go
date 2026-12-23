@@ -146,6 +146,8 @@ func (s *storeAuthority) ReleaseRealmUse(ctx context.Context, id string, proof f
 	return s.recordUseRelease(ctx, id, UseProof{Realm: &proof}, nil)
 }
 
+// A Use exits once, so its first proof stands and a repeated release adds
+// nothing to it.
 func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof UseProof, original []byte) error {
 	encoded, err := json.Marshal(proof)
 	if err != nil {
@@ -170,13 +172,7 @@ func (s *storeAuthority) recordUseRelease(ctx context.Context, id string, proof 
 			if proof.Realm != nil && (approval.Epoch >= s.epoch || !proof.proves(approval)) {
 				return ErrConflict
 			}
-			if record.Released() {
-				if !bytes.Equal(row.proof.V, encoded) {
-					return ErrConflict
-				}
-				return nil
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE frame_use_approvals SET proof=? WHERE id=?`, encoded, id)
+			_, err = tx.ExecContext(ctx, `UPDATE frame_use_approvals SET proof=coalesce(proof,?) WHERE id=?`, encoded, id)
 			return err
 		})
 		return err

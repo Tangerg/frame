@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { Point, Service, type ContractRef, type Unit } from "@frame/sdk";
 import {
   PROTOCOL,
-  type CloseProof,
+  type ExitScope,
   type LocalPlan,
   type PlannedUnit,
   type Poll,
@@ -62,13 +62,10 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
   const ready = new Map<string, ReadyReport>();
   const grants = new Map<string, UseGrant>();
   const publications = new Map<string, PublicationResult>();
-  const proofs = new Map<string, CloseProof>();
+  const proofs = new Map<string, ExitScope>();
   let nextGrant = 0;
   const control: HostControl = {
-    admitPlan: vi.fn<HostControl["admitPlan"]>(async (value) => {
-      if (value.approvalToken !== `plan:${value.execution.id}`) throw new Error("invalid plan approval");
-      return "admitted";
-    }),
+    admitPlan: vi.fn<HostControl["admitPlan"]>(async () => {}),
     ready: vi.fn<HostControl["ready"]>(async (report) => {
       ready.set(report.execution.id, report);
       return { decision: "accepted" };
@@ -99,11 +96,9 @@ export function fixture(definitions: Record<string, Unit>, proofCapacity = 128) 
     }),
     publication: vi.fn<HostControl["publication"]>(async (id) => publications.get(id) ?? { decision: "unknown" }),
     withdraw: vi.fn<HostControl["withdraw"]>(async () => ({ decision: "accepted" })),
-    prove: vi.fn<HostControl["prove"]>(async (proof) => {
-      const previous = proofs.get(proof.closeId);
-      if (previous && JSON.stringify(previous) !== JSON.stringify(proof)) throw new Error("proof changed");
-      proofs.set(proof.closeId, proof);
-      if (proof.useId) grants.delete(proof.useId);
+    prove: vi.fn<HostControl["prove"]>(async (exited) => {
+      proofs.set(exited.useId ?? exited.executionId, exited);
+      if (exited.useId) grants.delete(exited.useId);
     }),
     poll: vi.fn<HostControl["poll"]>(async () => idle),
   };

@@ -1,8 +1,7 @@
 import { RealmError } from "./error.js";
-import type { Cleanup, Lifetime } from "@frame/sdk";
-import type { LocalPlan, PlanAdmissionDecision, DecisionResult, ReadyReport } from "../protocol.generated.js";
-import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
-import { observePromise } from "../promise-observation.js";
+import type { Lifetime } from "@frame/sdk";
+import type { DecisionResult, ReadyReport } from "../protocol.generated.js";
+import { isControlRefusal, type ControlChannel } from "./control.js";
 
 export class ReadySubmission {
   readonly #report: ReadyReport;
@@ -39,45 +38,5 @@ export class ReadySubmission {
     }
     if (result.decision !== "accepted")
       throw new RealmError("outcome_unknown", "prepared acknowledgement remains unknown");
-  }
-}
-
-/** An uncertain start admission cannot release its reservation or run setup. */
-export class PreparationAdmission {
-  readonly #plan: LocalPlan;
-  readonly #release: Cleanup;
-  #settle?: (decision: PlanAdmissionDecision) => void;
-  #decision?: PlanAdmissionDecision;
-  readonly #operation = new ControlOperation<PlanAdmissionDecision>();
-  #waitingForDecision = false;
-
-  constructor(plan: LocalPlan, lifetime: Lifetime, settle: (decision: PlanAdmissionDecision) => void) {
-    this.#plan = plan;
-    this.#settle = settle;
-    this.#release = lifetime.cleanup(() => {
-      if (this.#decision !== undefined) return;
-      this.#waitingForDecision = true;
-      return { status: "unconfirmed" };
-    }, "execution admission");
-  }
-
-  get pending(): boolean {
-    return this.#decision === undefined;
-  }
-
-  resolve(channel: ControlChannel, signal?: AbortSignal): Promise<PlanAdmissionDecision> {
-    const result = this.#operation.run(channel, () =>
-      this.#decision === undefined ? this.#resolve(channel) : Promise.resolve(this.#decision),
-    );
-    return observePromise(result, signal);
-  }
-
-  async #resolve(channel: ControlChannel): Promise<PlanAdmissionDecision> {
-    const decision = await channel.observe((control, signal) => control.admitPlan(this.#plan, signal));
-    this.#settle?.(decision);
-    this.#decision = decision;
-    this.#settle = undefined;
-    if (this.#waitingForDecision) this.#release.confirmReleased("Host settled the original preparation admission");
-    return decision;
   }
 }

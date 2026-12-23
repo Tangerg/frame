@@ -55,7 +55,7 @@ func (e *browserExecution) approved() bool {
 }
 
 func (e *browserExecution) admitRuntime() bool {
-	if e.fenced || !e.approved() {
+	if e == nil || e.fenced || !e.approved() {
 		return false
 	}
 	if e.runtime == nil {

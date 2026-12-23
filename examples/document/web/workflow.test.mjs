@@ -121,7 +121,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
         assert.equal((await reply.clone().json()).id, lostGrant.id);
         replayed = true;
       }
-      if (message.method === "prove" && message.input.scopeKind === "use") {
+      if (message.method === "prove" && message.input.useId) {
         releasedPreviewUses++;
         if (lostGrant && message.input.useId === lostGrant.id) recovered = true;
       }
@@ -288,7 +288,7 @@ test("dynamic native publication exits through its original execution and resend
         const request = JSON.parse(init.body);
         if (request.method === "prove") proofs.push(request.input);
         const response = await fetch(input, init);
-        if (request.method === "prove" && request.input.scopeKind === "execution" && loseAcknowledgement) {
+        if (request.method === "prove" && !request.input.useId && loseAcknowledgement) {
           assert.equal(response.ok, true);
           loseAcknowledgement = false;
           throw new Error("original execution proof acknowledgement lost");
@@ -359,22 +359,14 @@ test("dynamic native publication exits through its original execution and resend
       (error) => error instanceof AggregateError && error.errors.some((cause) => cause.code === "outcome_unknown"),
     );
     assert.equal(cleanups, 1);
-    assert.deepEqual(
-      session.pendingProofs.map((proof) => proof.scopeKind),
-      ["execution"],
-    );
-    const original = session.pendingProofs[0];
+    const original = { executionId: execution.id };
+    assert.deepEqual(session.pendingProofs, [original]);
     await session.close();
     assert.equal(cleanups, 1, "proof retry must not repeat cleanup");
     assert.equal(session.pendingProofs.length, 0);
     assert.deepEqual(
-      proofs.filter((proof) => proof.scopeKind === "execution"),
+      proofs.filter((proof) => !proof.useId),
       [original, original],
-    );
-    assert.equal(
-      proofs.some((proof) => proof.scopeKind === "publication"),
-      false,
-      "execution-owned cleanup must not manufacture a separately withdrawn publication exit",
     );
 
     completed = true;
@@ -464,16 +456,10 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
     assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
     assert.equal(requests.filter(({ path }) => path === "/api/preview/activate").length, 1);
     assert.equal(requests.filter(({ path }) => path === "/api/realm/resume").length, 1);
-    const proofs = requests
+    const exits = requests
       .filter(({ path, body }) => path === "/frame/control" && body?.method === "prove")
-      .map(({ body }) => body.input);
-    assert.ok(proofs.length >= 2);
-    assert.ok(proofs.some((proof, index) => proofs.slice(index + 1).some((later) => later.closeId === proof.closeId)));
-    for (const proof of proofs)
-      assert.deepEqual(
-        proof,
-        proofs.find((original) => original.closeId === proof.closeId),
-      );
+      .map(({ body }) => JSON.stringify(body.input));
+    assert.ok(new Set(exits).size < exits.length, "an unacknowledged exit must be stated again");
     completed = true;
   } finally {
     await host.stop(completed ? "SIGINT" : "SIGKILL");

@@ -86,7 +86,7 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 				records, err := store.Attempts(t.Context())
 				testcheck.NoError(t, err)
 				if stored {
-					if len(records) != 1 || !isUnadmittedRecord(records[0]) {
+					if len(records) != 1 || !records[0].ExitProven() || records[0].Proof.Kind != unadmittedExitKind {
 						t.Fatalf("original non-admission proof did not settle: %+v", records)
 					}
 				} else if len(records) != 0 {

@@ -207,8 +207,7 @@ test(
       assert.deepEqual(retired.map(({ id }) => id).sort(), [...second.operation.originalInstances].sort());
       for (const execution of retired) {
         assert.equal(execution.state, "released");
-        assert.ok(execution.exit.id);
-        assert.ok(execution.recordedProofs.some(({ scope }) => scope === "execution"));
+        assert.equal(execution.exit.kind, "browser-execution");
       }
       const repeated = await observe();
       assert.deepEqual(

@@ -3,20 +3,18 @@ import { captureProtocol } from "../protocol-capture.js";
 import { Lifetime, Point, sameContract, type CloseOutcome, type ContractRef, type Unit } from "@frame/sdk";
 import { canonicalJSON } from "@frame/sdk/json";
 import type {
-  CloseProof,
   Execution,
   Import,
   LocalExport,
   LocalPlan,
   ObjectRef,
-  PlanAdmissionDecision,
   PlannedUnit,
   PreparedObject,
   RemoteImport,
 } from "../protocol.generated.js";
-import { ControlOperation, type ControlChannel } from "./control.js";
-import { PreparationAdmission, ReadySubmission } from "./preparation.js";
-import type { ProofOutbox, ProofReservation } from "./outbox.js";
+import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
+import { ReadySubmission } from "./preparation.js";
+import type { ProofOutbox } from "./outbox.js";
 
 interface OwnedObject {
   readonly reference: ObjectRef;
@@ -108,18 +106,15 @@ function pointExport(exported: unknown): { metadata: unknown; value: unknown } {
   return exported as { metadata: unknown; value: unknown };
 }
 
-type ExitScope = Pick<CloseProof, "scopeKind" | "useId" | "publicationOperationId">;
-
 // Prepared values live under their original execution until their own lifetime releases.
 export class ExecutionResources {
   readonly plan: LocalPlan;
   readonly lifetime: Lifetime;
-  readonly admission: PreparationAdmission;
   readonly view: ExecutionHandle;
   readonly unit: AdmittedUnit;
   readonly #providers = new Set<Lifetime>();
   readonly #fingerprint: string;
-  readonly #reservation: ProofReservation;
+  #admitted = false;
   #owned?: UnitResource;
   readonly #objects = new Map<string, OwnedObject>();
   readonly #preparation = new ControlOperation<ExecutionHandle>();
@@ -135,10 +130,19 @@ export class ExecutionResources {
     this.#fingerprint = canonicalJSON(plan);
     this.#inspectImports(plan.unit, executions);
     this.unit = plan.unit;
-    this.#reservation = outbox.reserve(settled);
+    const reservation = outbox.reserve(settled);
     this.lifetime = new Lifetime(`execution:${plan.execution.id}`);
     this.view = executionView(plan.execution, this.#objects, this.lifetime);
-    this.admission = new PreparationAdmission(plan, this.lifetime, (decision) => this.#settleAdmission(decision));
+    // A lost admission reply leaves unknown whether the Host waits for this exit,
+    // so every execution states it.
+    this.lifetime.observeExit((outcome) => {
+      if (outcome.status !== "released") return;
+      reservation.record({ executionId: plan.execution.id });
+      for (const object of this.#objects.values()) this.forgetReleasedObject(object.reference);
+      this.#owned = undefined;
+      this.#providers.clear();
+      this.#ready = undefined;
+    });
   }
 
   #inspectImports(
@@ -173,6 +177,25 @@ export class ExecutionResources {
       throw new RealmError("stale_binding", "execution identity cannot be relabeled or restarted");
   }
 
+  /** Whether the Host has yet to answer a plan this Runtime may still start. */
+  get unanswered(): boolean {
+    return !this.#admitted && !this.lifetime.closing;
+  }
+
+  /** Only an admitted execution may run anything. A refusal is final; an uncertain reply can be asked again. */
+  async admit(channel: ControlChannel): Promise<void> {
+    if (this.#admitted) return;
+    try {
+      await this.lifetime.withWork((owner) =>
+        channel.observe((control, signal) => control.admitPlan(this.plan.execution.id, signal), owner),
+      );
+    } catch (error) {
+      if (isControlRefusal(error)) await this.lifetime.close();
+      throw error;
+    }
+    this.#admitted = true;
+  }
+
   get prepared(): boolean {
     return this.#ready !== undefined;
   }
@@ -195,7 +218,6 @@ export class ExecutionResources {
 
   ownInstance(): UnitResource {
     this.lifetime.assertOpen();
-    if (this.admission.pending) throw new RealmError("invalid_plan", "host has not admitted this execution");
     const unit = this.unit;
     const lifetime = this.lifetime.branch(`instance:${this.plan.execution.id}`);
     for (const provider of this.#providers) {
@@ -283,35 +305,5 @@ export class ExecutionResources {
       throw new RealmError("close_unconfirmed", "object owner has not confirmed release");
     object.value = undefined;
     this.#objects.delete(reference.export.name);
-  }
-
-  exitProof(closeId: string, scope: ExitScope): CloseProof {
-    const { authority, realm, execution } = this.plan;
-    return { closeId, authority, realm, execution, ...scope };
-  }
-
-  #settleAdmission(decision: PlanAdmissionDecision): void {
-    switch (decision) {
-      case "notAdmitted":
-      case "settled":
-        this.#reservation.cancel();
-        this.lifetime.beginClose();
-        return;
-      case "admitted":
-      case "cleanupRequired":
-        this.#observeExit();
-        if (decision === "cleanupRequired") this.lifetime.beginClose();
-    }
-  }
-
-  #observeExit(): void {
-    this.lifetime.observeExit((outcome) => {
-      if (outcome.status !== "released") return;
-      this.#reservation.record(this.exitProof(outcome.closeId, { scopeKind: "execution" }));
-      for (const object of this.#objects.values()) this.forgetReleasedObject(object.reference);
-      this.#owned = undefined;
-      this.#providers.clear();
-      this.#ready = undefined;
-    });
   }
 }

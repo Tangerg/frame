@@ -355,8 +355,6 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	if admission.RecoveryError() == nil {
 		t.Fatal("exit proof cleared unrelated recovery")
 	}
-	proof.ExitID = "different"
-	testcheck.ErrorIs(t, store.ReleaseAttempt(context.Background(), proof), ErrConflict, "exit identity replaced")
 }
 
 func TestInitialStoreRefusesAnyForeignSchemaObject(t *testing.T) {
@@ -521,7 +519,6 @@ func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
 	testcheck.NoError(t, err)
 	oversized := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))
 	testcheck.Error(t, store.ReleaseAttempt(t.Context(), oversized), "evidence beyond its bound was recorded")
-	testcheck.ErrorIs(t, store.RecordExitProof(t.Context(), attempt.ID, "child", "proof", []byte(strings.Repeat("x", framehost.MaxExitEvidenceBytes+1))), frame.ErrInvalid, "subordinate evidence beyond its bound")
 	maximal := attempt.LocalExit("not-started", strings.Repeat("x", framehost.MaxExitEvidenceBytes))
 	testcheck.ErrorIs(t, store.ReleaseAttempt(t.Context(), maximal), nil, "evidence within its bound could not settle")
 }

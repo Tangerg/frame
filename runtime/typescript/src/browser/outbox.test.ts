@@ -1,19 +1,8 @@
 import { expect, it, vi } from "vitest";
-import type { CloseProof } from "../protocol.generated.js";
 import { ControlChannel, type HostControl } from "./control.js";
 import { ProofOutbox } from "./outbox.js";
 
-const authority = { id: "host", epoch: "original" };
-
-function proof(closeId: string): CloseProof {
-  return {
-    closeId,
-    authority,
-    realm: "window",
-    execution: { id: "execution", generation: "1" },
-    scopeKind: "execution",
-  };
-}
+const proof = (executionId: string) => ({ executionId });
 
 function channel(prove: HostControl["prove"] = async () => {}): ControlChannel {
   return new ControlChannel({ prove } as HostControl);
@@ -46,14 +35,14 @@ it("delivers an earlier reservation that becomes ready while another proof is aw
   outbox.reserve().record(first);
   const acknowledgement = Promise.withResolvers<void>();
   const prove = vi.fn<HostControl["prove"]>(async (value) => {
-    if (value.closeId === first.closeId) await acknowledgement.promise;
+    if (value.executionId === first.executionId) await acknowledgement.promise;
   });
   const sending = outbox.flush(channel(prove));
   expect(prove).toHaveBeenCalledExactlyOnceWith(first, expect.any(AbortSignal));
   earlierScope.record(earlier);
   acknowledgement.resolve();
   await sending;
-  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([first.closeId, earlier.closeId]);
+  expect(prove.mock.calls.map(([value]) => value)).toEqual([first, earlier]);
   expect(outbox.pending).toEqual([]);
   expect(outbox.empty).toBe(true);
 });
@@ -61,7 +50,7 @@ it("delivers an earlier reservation that becomes ready while another proof is aw
 it("ignores a retired acknowledgement of a proof the current channel already settled", async () => {
   const outbox = new ProofOutbox(1);
   const original = proof("original"),
-    next = proof("next-close");
+    next = proof("next");
   const settled = vi.fn();
   outbox.reserve(settled).record(original);
   const late = Promise.withResolvers<void>();
@@ -106,22 +95,22 @@ it("does not join an empty flush after the first proof becomes ready in the same
 it("delivers proofs in recording order even when reservations were made in reverse order", async () => {
   const outbox = new ProofOutbox(2);
   const execution = proof("execution");
-  const use: CloseProof = { ...proof("use"), scopeKind: "use", useId: "use" };
+  const use = { ...execution, useId: "use" };
   const executionScope = outbox.reserve();
   outbox.reserve().record(use);
   executionScope.record(execution);
   let loseAcknowledgement = true;
   const prove = vi.fn<HostControl["prove"]>(async (value) => {
-    if (value.closeId === execution.closeId && loseAcknowledgement) {
+    if (!value.useId && loseAcknowledgement) {
       loseAcknowledgement = false;
       throw new Error("execution acknowledgement lost");
     }
   });
   const current = channel(prove);
   await expect(outbox.flush(current)).rejects.toThrow("execution acknowledgement lost");
-  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([use.closeId, execution.closeId]);
+  expect(prove.mock.calls.map(([value]) => value)).toEqual([use, execution]);
   expect(outbox.pending).toEqual([execution]);
   await outbox.flush(current);
-  expect(prove.mock.calls.map(([value]) => value.closeId)).toEqual([use.closeId, execution.closeId, execution.closeId]);
+  expect(prove.mock.calls.map(([value]) => value)).toEqual([use, execution, execution]);
   expect(outbox.empty).toBe(true);
 });

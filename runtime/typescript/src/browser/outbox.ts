@@ -1,6 +1,6 @@
 import { RealmError } from "./error.js";
 import { captureProtocol } from "../protocol-capture.js";
-import type { CloseProof } from "../protocol.generated.js";
+import type { ExitScope } from "../protocol.generated.js";
 import type { ControlChannel } from "./control.js";
 
 const SUPERSEDED_DELIVERY = Object.freeze(new RealmError("outcome_unknown", "proof delivery attempt was superseded"));
@@ -20,8 +20,8 @@ class ProofDelivery {
 
 /** The right to prove one scope's exit. Recording and cancelling both use it up. */
 export interface ProofReservation {
-  record(proof: CloseProof): void;
-  /** Only for an uncreated resource or one covered by its owning execution proof. */
+  record(exited: ExitScope): void;
+  /** Only for a scope the Host never named; the exit of its owner covers it. */
   cancel(): void;
 }
 
@@ -36,7 +36,7 @@ export class ProofOutbox {
   readonly #capacity: number;
   readonly #reserved = new Set<ProofReservation>();
   // Delivery follows evidence creation, not the earlier capacity reservation.
-  readonly #pending = new Map<CloseProof, PendingProof>();
+  readonly #pending = new Map<ExitScope, PendingProof>();
   #delivery?: ProofDelivery;
 
   constructor(capacity: number) {
@@ -50,9 +50,9 @@ export class ProofOutbox {
     if (this.#reserved.size + this.#pending.size >= this.#capacity)
       throw new RealmError("capacity", "unacknowledged proof capacity reached");
     const reservation: ProofReservation = Object.freeze({
-      record: (proof: CloseProof) => {
+      record: (exited: ExitScope) => {
         this.#reserved.delete(reservation);
-        this.#pending.set(captureProtocol("CloseProof", proof), {
+        this.#pending.set(captureProtocol("ExitScope", exited), {
           acknowledged: Promise.withResolvers<void>(),
           settled,
         });
@@ -67,7 +67,7 @@ export class ProofOutbox {
     return reservation;
   }
 
-  get pending(): readonly CloseProof[] {
+  get pending(): readonly ExitScope[] {
     return Object.freeze([...this.#pending.keys()]);
   }
   get empty(): boolean {
@@ -107,7 +107,7 @@ export class ProofOutbox {
     }
   }
 
-  async #send(delivery: ProofDelivery, proof: CloseProof): Promise<void> {
+  async #send(delivery: ProofDelivery, proof: ExitScope): Promise<void> {
     try {
       await delivery.channel.control.prove(proof, delivery.stopping.signal);
     } catch (error) {

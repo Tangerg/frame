@@ -6,7 +6,6 @@ import (
 	"errors"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -42,14 +41,7 @@ func (d *Document) Destroyed(ctx context.Context) error {
 	}
 	var failures []error
 	for _, entry := range entries {
-		b.mu.Lock()
-		admitted := entry.runtimeOwnsExit()
-		b.mu.Unlock()
-		if admitted {
-			failures = append(failures, b.releaseDestroyedAttempt(ctx, entry.attempt))
-		} else {
-			failures = append(failures, b.retireExecution(ctx, entry))
-		}
+		failures = append(failures, b.releaseDestroyedAttempt(ctx, entry.attempt))
 	}
 	return errors.Join(failures...)
 }
@@ -71,23 +63,9 @@ func (b *Bridge) recoverDocuments(ctx context.Context) error {
 }
 
 func (b *Bridge) releaseDestroyedAttempt(ctx context.Context, attempt framehost.Attempt) error {
-	evidence, err := marshalControl(attempt.Realm)
-	if err != nil {
-		return err
-	}
-	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: attempt.Realm, Kind: documentDestroyed, Evidence: evidence}
-	if err = b.releaseExecution(ctx, attempt, proof); !errors.Is(err, sqlite.ErrConflict) {
-		return err
-	}
-	// The original Runtime can commit its exit as the document dies.
-	settled, lookupErr := b.store.Attempt(ctx, attempt.ID)
-	if lookupErr != nil {
-		return errors.Join(err, lookupErr)
-	}
-	if settled.ExitProven() && settled.Attempt.Realm == attempt.Realm {
-		return b.releaseExecution(ctx, settled.Attempt, *settled.Proof)
-	}
-	return err
+	return b.releaseExecution(ctx, attempt, framehost.ExitProof{
+		AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: attempt.Realm, Kind: documentDestroyed, Evidence: wireBytes(attempt.Realm),
+	})
 }
 
 // Retention identifies an independent execution or Use still protecting

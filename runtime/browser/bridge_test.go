@@ -82,7 +82,7 @@ func openBridgeEnvironment(t *testing.T, storeConfig sqlite.Config, cleanup bool
 	if cleanup {
 		t.Cleanup(func() {
 			for _, plan := range e.plans {
-				if err := bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)); err != nil {
+				if err := bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)); err != nil {
 					t.Errorf("execution proof: %v", err)
 					continue
 				}
@@ -187,10 +187,7 @@ func (e *bridgeEnvironment) start(id string) browser.LocalPlan {
 
 func (e *bridgeEnvironment) admit(plan browser.LocalPlan) {
 	e.t.Helper()
-	decision, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	if err != nil || decision != browser.PlanAdmitted {
-		e.t.Fatalf("admit original plan: %s %v", decision, err)
-	}
+	testcheck.NoError(e.t, e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan.Execution.ID))
 	e.plans = append(e.plans, plan)
 }
 
@@ -223,15 +220,11 @@ func (e *bridgeEnvironment) acquire(plan browser.LocalPlan, operation string) (b
 	return request, grant
 }
 
-func executionProof(plan browser.LocalPlan) browser.CloseProof {
-	return browser.CloseProof{CloseID: "close:" + plan.Execution.ID, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeKind: browser.ExecutionScope}
+func executionExit(plan browser.LocalPlan) browser.ExitScope {
+	return browser.ExitScope{ExecutionID: plan.Execution.ID}
 }
-func useProof(plan browser.LocalPlan, grant browser.UseGrant) browser.CloseProof {
-	proof := executionProof(plan)
-	proof.CloseID = "close:" + grant.ID
-	proof.ScopeKind = browser.UseScope
-	proof.UseID = grant.ID
-	return proof
+func useExit(grant browser.UseGrant) browser.ExitScope {
+	return browser.ExitScope{ExecutionID: grant.Execution.ID, UseID: grant.ID}
 }
 
 func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
@@ -244,14 +237,6 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	if bytes.Contains(wire, []byte("must-not-reach-js")) || bytes.Contains(wire, []byte(privateDigest.String())) {
 		t.Fatal("plan exposed the private installation configuration or its digest")
 	}
-	otherVersion := plan
-	otherVersion.Protocol = "unrecognized-control"
-	_, err = e.bridge.AdmitPlan(e.ctx, e.credentials.Token, otherVersion)
-	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "different control protocol admitted")
-	forged := plan
-	forged.ApprovalToken = "not-the-original"
-	_, err = e.bridge.AdmitPlan(e.ctx, e.credentials.Token, forged)
-	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "forged plan accepted")
 	request, grant := e.acquire(plan, "first-use")
 	if len(grant.Objects) != 2 {
 		t.Fatalf("multi-Point capture lost objects: %+v", grant)
@@ -268,37 +253,29 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = e.bridge.Acquire(e.ctx, other.Token, request)
 	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "other Realm observed original grant")
-	proof := useProof(plan, grant)
-	wrong := proof
-	wrong.Execution.Generation = "999"
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, wrong), framehost.ErrStaleBinding, "wrong generation released Use")
-	if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-		t.Fatalf("proof: %v", err)
+	testcheck.ErrorIs(t, e.bridge.AdmitPlan(e.ctx, other.Token, plan.Execution.ID), framehost.ErrStaleBinding, "other Realm took over an execution")
+	for range 2 {
+		testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(grant)))
+		testcheck.Error(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), "released Use accepted")
 	}
-	testcheck.Error(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), "released Use accepted")
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof))
-	changed := proof
-	changed.CloseID = "another-close"
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, changed), sqlite.ErrConflict, "second exit replaced original")
 	uses, err = e.store.Uses(e.ctx)
 	if err != nil || !uses[0].Released() {
 		t.Fatalf("Use ACK preceded durable release: %+v %v", uses, err)
 	}
 }
 
-func TestOriginalCloseCannotSettleTwoUsesOnOneExecution(t *testing.T) {
+func TestExitMustNameAScopeOfItsOwnExecution(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.db"), true)
-	plan := e.start("first")
-	_, first := e.acquire(plan, "first-use")
-	_, second := e.acquire(plan, "second-use")
-	original := useProof(plan, first)
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, original))
-	other := useProof(plan, second)
-	reused := other
-	reused.CloseID = original.CloseID
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, reused), sqlite.ErrConflict, "one close settled another use")
-	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, second), nil, "the second use lost its protection")
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, other))
+	first, second := e.start("first"), e.start("second")
+	_, grant := e.acquire(first, "first-use")
+	for name, exited := range map[string]browser.ExitScope{
+		"unknown execution":       {ExecutionID: "unissued"},
+		"unknown Use":             {ExecutionID: first.Execution.ID, UseID: "unissued"},
+		"another execution's Use": {ExecutionID: second.Execution.ID, UseID: grant.ID},
+	} {
+		testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, exited), framehost.ErrStaleBinding, name)
+	}
+	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, grant), nil, "a refused exit released the original Use")
 }
 
 func TestExecutionProofSettlesUnknownGrantOnlyInOriginalExecution(t *testing.T) {
@@ -307,7 +284,7 @@ func TestExecutionProofSettlesUnknownGrantOnlyInOriginalExecution(t *testing.T) 
 	second := e.start("second")
 	_, lostGrant := e.acquire(first, "lost-ack")
 	_, liveGrant := e.acquire(second, "live-ack")
-	proof := executionProof(first)
+	proof := executionExit(first)
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof))
 	uses, err := e.store.Uses(e.ctx)
 	testcheck.NoError(t, err)
@@ -336,9 +313,9 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	if child.OperationID != "child" || child.ParentUseID != parent.ID || child.Execution != parentPlan.Execution || child.ScopeID != parentPlan.ScopeID || len(child.Objects) != 1 || child.Objects[0].Export.InstanceID != providerPlan.Execution.ID {
 		t.Fatalf("child ownership was replaced by provider ownership: %+v", child)
 	}
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, child)))
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(child)))
 	testcheck.ErrorIs(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, parent), nil, "child close revoked parent")
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(parentPlan)))
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(parentPlan)))
 	attempts, err := e.store.Attempts(e.ctx)
 	testcheck.NoError(t, err)
 	for _, record := range attempts {
@@ -361,7 +338,7 @@ func TestParentUseProofClosesUnknownDescendantGrantWithoutClosingExecution(t *te
 	grandchild, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, "unknown-grandchild", binding, child.ID)
 	testcheck.NoError(t, err)
 	_, unrelated := e.acquire(parentPlan, "unrelated-use")
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(parentPlan, parent)), nil, "parent actual exit could not settle the unobserved descendant")
+	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(parent)), nil, "parent actual exit could not settle the unobserved descendant")
 	for _, grant := range []browser.UseGrant{parent, child, grandchild} {
 		use, err := e.store.Use(e.ctx, grant.ID)
 		testcheck.NoError(t, err)
@@ -399,16 +376,7 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 	if snapshot := e.snapshot(e.first.Ref()); len(snapshot.Candidates) != 1 {
 		t.Fatalf("withdrawn candidate remained visible: %+v", snapshot)
 	}
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant)))
-	proof := executionProof(plan)
-	proof.ScopeKind = browser.PublicationScope
-	proof.PublicationOperationID = result.Publication.OperationID
-	proof.CloseID = "publication-close"
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof))
-	attempts, err := e.store.Attempts(e.ctx)
-	if err != nil || attempts[0].ExitProven() {
-		t.Fatalf("subordinate proof released execution: %+v %v", attempts, err)
-	}
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(grant)))
 }
 
 func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *testing.T) {
@@ -423,12 +391,7 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 	if len(grant.Objects) != 3 {
 		t.Fatalf("dynamic object was not retained by its original Use: %+v", grant)
 	}
-	leaf := executionProof(plan)
-	leaf.ScopeKind = browser.PublicationScope
-	leaf.PublicationOperationID = publication.Publication.OperationID
-	leaf.CloseID = "publication-close"
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, leaf), framehost.ErrStaleBinding, "an independent publication exit bypassed Host withdrawal")
-	proof := executionProof(plan)
+	proof := executionExit(plan)
 	for range 2 {
 		if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
 			t.Fatalf("original execution exit: %v", err)
@@ -467,10 +430,7 @@ func TestControlHTTPAuthenticationAndStrictInput(t *testing.T) {
 	if response := call(e.credentials.Token, `{"method":"poll","input":{"unknown":true}}`); response.Code != http.StatusBadRequest {
 		t.Fatalf("unknown member accepted: %d", response.Code)
 	}
-	encoded, _ := json.Marshal(map[string]any{"method": "admitPlan", "input": plan})
-	response := call(e.credentials.Token, string(encoded))
-	var admission browser.PlanAdmissionDecision
-	if err := json.Unmarshal(response.Body.Bytes(), &admission); err != nil || response.Code != http.StatusOK || admission != browser.PlanAdmitted {
+	if response := controlReply(t, e.bridge, e.credentials.Token, "admitPlan", plan.Execution.ID); response.Code != http.StatusOK {
 		t.Fatalf("actual HTTP plan admission: %d %s", response.Code, response.Body.String())
 	}
 }
@@ -493,17 +453,6 @@ func TestBridgeRecoveryHelper(t *testing.T) {
 		// The host observed its dedicated child exit, then crashed before its
 		// in-memory resources could finish retiring.
 		testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, plan.Realm))
-	} else {
-		publish := browser.PublicationRequest{OperationID: "old-publication", Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution,
-			Object:       browser.ObjectRef{ObjectID: "dynamic-object", Export: browser.LocalExport{InstanceID: plan.Execution.ID, Name: "dynamic", Contract: e.first.Ref()}},
-			MetadataJSON: `{"label":"dynamic"}`,
-		}
-		if result, err := e.bridge.Publish(e.ctx, e.credentials.Token, publish); err != nil || result.Decision != browser.Accepted {
-			t.Fatalf("publish before restart: %+v, %v", result, err)
-		}
-		if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: plan.Authority, OperationID: publish.OperationID}); err != nil || result.Decision != browser.Accepted {
-			t.Fatalf("withdraw before restart: %+v, %v", result, err)
-		}
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan, Grant: grant}); err != nil {
 		os.Exit(4)
@@ -544,17 +493,7 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 		}
 		delete(want, row.UseID)
 	}
-	leaf := executionProof(fixture.Plan)
-	leaf.ScopeKind, leaf.PublicationOperationID, leaf.CloseID = browser.PublicationScope, "old-publication", "publication-close"
-	for range 2 {
-		if err := e.bridge.Prove(e.ctx, credentials.Token, leaf); err != nil {
-			t.Fatalf("recovered original publication exit: %v", err)
-		}
-	}
-	if original, err := e.store.Attempt(e.ctx, fixture.Plan.Execution.ID); err != nil || original.ExitProven() {
-		t.Fatalf("publication exit released its enclosing attempt: %+v, %v", original, err)
-	}
-	proof := executionProof(fixture.Plan)
+	proof := executionExit(fixture.Plan)
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, credentials.Token, proof))
 	projection, err := e.bridge.Poll(e.ctx, credentials.Token, browser.PollRequest{})
 	if err != nil || !projection.Sealed || len(projection.Plans) != 0 || len(projection.Fences) != 0 {
@@ -766,12 +705,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 	credentials, err := e.bridge.OpenRealm(e.ctx, "http-shape", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	e.credentials = credentials
-	authority, err := json.Marshal(credentials.Authority)
-	testcheck.NoError(t, err)
-	realm, err := json.Marshal(credentials.Realm)
-	testcheck.NoError(t, err)
 	acquire := `{"operationId":"acquire","execution":{"id":"unavailable","generation":"1"},"reads":[]`
-	proof := `{"closeId":"close","authority":` + string(authority) + `,"realm":` + string(realm) + `,"execution":{"id":"unavailable","generation":"1"},"scopeKind":"invented"}`
 	cases := []struct {
 		name string
 		body string
@@ -790,7 +724,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 		{"wrong selections type", `{"method":"acquire","input":` + acquire + `,"selections":{}}}`},
 		{"null selection", `{"method":"acquire","input":` + acquire + `,"selections":[null]}}`},
 		{"missing execution generation", `{"method":"acquire","input":{"operationId":"acquire","execution":{"id":"unavailable"},"reads":[],"selections":[]}}`},
-		{"unknown proof scope", `{"method":"prove","input":` + proof + `}`},
+		{"unknown exit scope", `{"method":"prove","input":{"executionId":"unavailable","publicationId":"invented"}}`},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -859,7 +793,7 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	}
 	plan, activated := e.beginActivation("component")
 	capture("poll", browser.PollRequest{})
-	capture("admitPlan", plan)
+	capture("admitPlan", plan.Execution.ID)
 	capture("ready", e.readyReport(plan))
 	testcheck.NoError(t, <-activated)
 	capture("poll", browser.PollRequest{})
@@ -873,7 +807,7 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(capture("publish", publicationRequest), &publication))
 	capture("publication", publicationRequest.OperationID)
 	capture("withdraw", browser.Withdrawal{Authority: plan.Authority, OperationID: publication.Publication.OperationID})
-	capture("prove", useProof(plan, grant))
+	capture("prove", useExit(grant))
 
 	var err error
 	e.plugin, err = frame.Define(frame.Definition{Revision: value.Hash([]byte("no-export-unit")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.BrowserJS}}}})
@@ -886,7 +820,6 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	}
 	plan = received.Plans[0]
 	e.admit(plan)
-	capture("admitPlan", plan)
 	capture("ready", e.readyReport(plan))
 	testcheck.NoError(t, <-activated)
 

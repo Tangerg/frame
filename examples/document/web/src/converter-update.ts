@@ -56,7 +56,6 @@ function instanceDetails(instance: Instance): string[] {
 function executionDetails(execution: Execution): string[] {
   return [
     `Execution ${execution.id} · SQLite ${execution.state}`,
-    ...(execution.recordedProofs ?? []).map((proof) => `Recorded ${proof.scope} proof ${proof.id}`),
     execution.exit
       ? `Execution exit ${execution.exit.id} · ${execution.exit.kind}`
       : `Execution ${execution.id} · awaiting exit confirmation`,

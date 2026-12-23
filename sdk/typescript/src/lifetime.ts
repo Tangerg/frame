@@ -21,7 +21,6 @@ export interface Release {
 }
 
 export interface CloseOutcome {
-  readonly closeId: string;
   readonly status: ReleaseState;
   readonly pending: readonly string[];
   readonly failures: readonly Failure[];
@@ -72,7 +71,6 @@ function abortReason(signal: AbortSignal): unknown {
 }
 
 export interface Exit {
-  readonly id: string;
   readonly outcome: CloseOutcome;
   settled(signal?: AbortSignal): Promise<CloseOutcome>;
   wait(signal?: AbortSignal): Promise<CloseOutcome>;
@@ -112,26 +110,23 @@ class ExitObservers {
   }
 }
 
+const UNSETTLED: CloseOutcome = Object.freeze({
+  status: "unconfirmed",
+  pending: Object.freeze([]),
+  failures: Object.freeze([]),
+  omittedFailures: 0,
+});
+
 /** An exit observation has no reference back to the resource owner. */
 class ExitRecord {
   readonly view: Exit;
-  readonly id: string;
-  #outcome: CloseOutcome;
+  #outcome = UNSETTLED;
   #published = false;
   readonly #observers = new ExitObservers();
 
-  constructor(id: string) {
-    this.id = boundedLifetimeText(id, "close identity");
-    this.#outcome = Object.freeze({
-      closeId: id,
-      status: "unconfirmed",
-      pending: Object.freeze([]),
-      failures: Object.freeze([]),
-      omittedFailures: 0,
-    });
+  constructor() {
     const current = () => this.outcome;
     this.view = Object.freeze({
-      id: this.id,
       get outcome() {
         return current();
       },
@@ -402,7 +397,7 @@ export class Lifetime {
     for (let index = 0; index < pending.length; index++) {
       const owner = pending[index]!;
       if (owner.#exit) continue;
-      owner.#exit = new ExitRecord(crypto.randomUUID());
+      owner.#exit = new ExitRecord();
       sealed.push(owner);
       pending.push(...owner.#children);
     }
@@ -449,7 +444,6 @@ export class Lifetime {
     pending.push(...[...this.#dependents].map((dependent) => `dependent:${dependent.label}`));
     pending.push(...this.#resources.map((resource) => resource.label));
     const outcome: CloseOutcome = Object.freeze({
-      closeId: this.#exit!.id,
       status: pending.length ? "unconfirmed" : "released",
       pending: Object.freeze(pending),
       failures: Object.freeze([...this.#failures]),

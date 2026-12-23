@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { FrameError, Lifetime } from "@frame/sdk";
 import { isControlRefusal } from "./control.js";
-import { PROTOCOL, type LocalPlan, type ReadyReport } from "../protocol.generated.js";
+import type { ReadyReport } from "../protocol.generated.js";
 import { HTTPControl } from "./http";
-import { idle, unit } from "./runtime.test.fixture.js";
+import { idle } from "./runtime.test.fixture.js";
 
 const ready: ReadyReport = {
   operationId: "ready",
@@ -111,18 +111,9 @@ describe("authenticated control transport", () => {
       throw new Error("response lost");
     });
     const f = control(fetch);
-    const plan: LocalPlan = {
-      protocol: PROTOCOL,
-      approvalToken: "original-approval",
-      authority: ready.authority,
-      realm: ready.realm,
-      execution: ready.execution,
-      scopeId: "original-scope",
-      scopeGeneration: "1",
-      unit: unit("source", "reader", []),
-    };
-    await expect(f.control.admitPlan(plan)).rejects.toMatchObject({ code: "outcome_unknown" });
-    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ method: "admitPlan", input: plan });
+    const input = ready.execution.id;
+    await expect(f.control.admitPlan(input)).rejects.toMatchObject({ code: "outcome_unknown" });
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ method: "admitPlan", input });
     await f.lifetime.close();
   });
 

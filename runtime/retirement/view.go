@@ -10,7 +10,6 @@ import (
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
-	"github.com/samber/lo"
 )
 
 // View is one installation's retirement diagnostics.
@@ -52,19 +51,13 @@ type ImportFailure struct {
 }
 
 type Execution struct {
-	ID             string                 `json:"id"`
-	Generation     uint64                 `json:"generation"`
-	Source         frame.UnitRef          `json:"source"`
-	Realm          string                 `json:"realm"`
-	Profile        frame.Profile          `json:"profile"`
-	State          framehost.AttemptState `json:"state"`
-	RecordedProofs []RecordedProof        `json:"recordedProofs,omitempty"`
-	Exit           *Exit                  `json:"exit,omitempty"`
-}
-
-type RecordedProof struct {
-	Scope string `json:"scope"`
-	ID    string `json:"id"`
+	ID         string                 `json:"id"`
+	Generation uint64                 `json:"generation"`
+	Source     frame.UnitRef          `json:"source"`
+	Realm      string                 `json:"realm"`
+	Profile    frame.Profile          `json:"profile"`
+	State      framehost.AttemptState `json:"state"`
+	Exit       *Exit                  `json:"exit,omitempty"`
 }
 
 type Exit struct {
@@ -134,7 +127,7 @@ func Observe(ctx context.Context, h framehost.Host, subject Subject) View {
 	if err != nil {
 		view.Errors = append(view.Errors, ObservationError{ProtectionSource, frame.Diagnostic(err)})
 	}
-	view.observeExecutions(protection)
+	view.observeExecutions(protection.Attempts)
 	view.observeUses(h, protection.Uses, uses)
 	return view
 }
@@ -195,15 +188,12 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 	return slices.Collect(maps.Keys(ids))
 }
 
-func (s *View) observeExecutions(observation sqlite.ProtectionObservation) {
-	proofs := lo.GroupByMap(observation.Proofs, func(proof sqlite.RecordedExitProof) (string, RecordedProof) {
-		return proof.AttemptID, RecordedProof{Scope: proof.Scope, ID: proof.ProofID}
-	})
-	for _, record := range observation.Attempts {
+func (s *View) observeExecutions(records []framehost.AttemptRecord) {
+	for _, record := range records {
 		attempt := record.Attempt
 		s.Executions = append(s.Executions, Execution{
 			ID: attempt.ID, Generation: attempt.Generation, Source: attempt.Source, Realm: attempt.Realm,
-			Profile: attempt.Profile, State: record.State(), RecordedProofs: proofs[attempt.ID], Exit: executionExit(record.Proof),
+			Profile: attempt.Profile, State: record.State(), Exit: executionExit(record.Proof),
 		})
 	}
 }

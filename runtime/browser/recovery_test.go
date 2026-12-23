@@ -172,23 +172,24 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	replacement, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []frame.Unit{{Declaration: e.plugin.Units()[0].Declaration}}})
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil, nil), framehost.ErrRecoveryRequired, "replacement crossed unresolved original child protection")
-	prove := func(proof browser.CloseProof) {
+	prove := func(exited browser.ExitScope) {
 		t.Helper()
-		if err := e.bridge.Prove(e.ctx, credentials.Token, proof); err != nil {
+		if err := e.bridge.Prove(e.ctx, credentials.Token, exited); err != nil {
 			t.Fatalf("original exit was not durably acknowledged: %v", err)
 		}
 	}
 	first := fixture.Providers[0]
 	second := fixture.Providers[1]
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, useProof(first.Plan, first.Grant)), framehost.ErrStaleBinding, "an execution released a Use that another one acquired")
-	prove(useProof(fixture.Parent.Plan, first.Grant))
+	foreign := browser.ExitScope{ExecutionID: first.Plan.Execution.ID, UseID: first.Grant.ID}
+	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, foreign), framehost.ErrStaleBinding, "an execution released a Use that another one acquired")
+	prove(useExit(first.Grant))
 	uses = readUses()
 	if !uses[first.Grant.ID].Released() || uses[second.Grant.ID].Released() || uses[fixture.Parent.Grant.ID].Released() || uses[fixture.Unrelated.Grant.ID].Released() {
 		t.Fatalf("child proof released another owner: %+v", uses)
 	}
-	prove(executionProof(first.Plan))
+	prove(executionExit(first.Plan))
 	assertDependencies("parent", "provider-b", "unrelated")
-	parentProof := useProof(fixture.Parent.Plan, fixture.Parent.Grant)
+	parentProof := useExit(fixture.Parent.Grant)
 	prove(parentProof)
 	prove(parentProof) // Lost acknowledgement reuses the same original evidence.
 	uses = readUses()
@@ -202,11 +203,11 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 			t.Fatalf("a subordinate Use proof released an independent execution: %+v", record)
 		}
 	}
-	prove(executionProof(second.Plan))
-	prove(executionProof(fixture.Parent.Plan))
+	prove(executionExit(second.Plan))
+	prove(executionExit(fixture.Parent.Plan))
 	assertDependencies("unrelated")
 	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil, nil), framehost.ErrRecoveryRequired, "partial cleanup reopened global recovery before all owners settled")
-	prove(executionProof(fixture.Unrelated.Plan))
+	prove(executionExit(fixture.Unrelated.Plan))
 	assertDependencies()
 	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(ctx context.Context) error {
 		dependencies, err := e.store.ExecutionDependencies(ctx)
@@ -233,7 +234,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 		t.Fatalf("ready execution was already fenced: %+v %v", before, err)
 	}
 	_, use := e.acquire(plan, "last-use")
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, use)))
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(use)))
 	fault, err := sql.Open("sqlite", path)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
@@ -243,7 +244,7 @@ func TestFailedExecutionProofRemainsInCompletePoll(t *testing.T) {
 	})
 	_, err = fault.Exec(`CREATE TRIGGER refuse_release BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT, 'injected release failure'); END`)
 	testcheck.NoError(t, err)
-	proof := executionProof(plan)
+	proof := executionExit(plan)
 	testcheck.Error(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof), "fault did not reach durable release")
 	for range 2 {
 		pending, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
@@ -380,12 +381,8 @@ func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
 	}
 	_, err = e.store.RecordAttempt(e.ctx, attempt)
 	testcheck.NoError(t, err)
-	proof := browser.CloseProof{
-		CloseID: "foreign-close", Authority: credentials.Authority, Realm: foreign,
-		Execution: browser.Execution{ID: attempt.ID, Generation: "1"},
-		ScopeKind: browser.ExecutionScope,
-	}
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, proof), framehost.ErrStaleBinding, "another Realm settled the original execution")
+	exited := browser.ExitScope{ExecutionID: attempt.ID}
+	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, credentials.Token, exited), framehost.ErrStaleBinding, "another Realm settled the original execution")
 	if record, err := e.store.Attempt(e.ctx, attempt.ID); err != nil || record.State() != framehost.AttemptApproved {
 		t.Fatalf("foreign proof changed original protection: %+v, %v", record, err)
 	}
@@ -393,8 +390,7 @@ func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
 	testcheck.NoError(t, err)
 	owner, err := e.bridge.ResumeRealm(e.ctx, original, resumeToken)
 	testcheck.NoError(t, err)
-	proof.Realm, proof.CloseID = original, "original-close"
-	if err := e.bridge.Prove(e.ctx, owner.Token, proof); err != nil {
+	if err := e.bridge.Prove(e.ctx, owner.Token, exited); err != nil {
 		t.Fatalf("original Realm cannot settle its execution: %v", err)
 	}
 }

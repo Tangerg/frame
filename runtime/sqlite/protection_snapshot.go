@@ -9,16 +9,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-type RecordedExitProof struct {
-	AttemptID string
-	Scope     string
-	ProofID   string
-}
-
 type ProtectionObservation struct {
 	Attempts []framehost.AttemptRecord
 	Uses     []UseRecord
-	Proofs   []RecordedExitProof
 }
 
 // ProtectionScope names the original participants and the release whose
@@ -49,8 +42,8 @@ var observedUses = useRecords + ` WHERE frame_use_approvals.id IN (
 		WHERE proof IS NULL AND ` + observedRelease + `
 ) ORDER BY frame_use_approvals.id`
 
-// ObserveProtection reads the selected executions, Uses and recorded proofs in
-// one committed view. Exact participants retain their original exit evidence.
+// ObserveProtection reads the selected executions and Uses in one committed
+// view. Exact participants retain their original exit evidence.
 func (s *storeAuthority) ObserveProtection(ctx context.Context, scope ProtectionScope) (ProtectionObservation, error) {
 	instances, err := json.Marshal(scope.Instances)
 	if err != nil {
@@ -78,32 +71,9 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context, scope Protection
 		if err != nil {
 			return err
 		}
-		if err := visitRecords(ctx, tx, observedUses, (*protectedRecord).use, func(record UseRecord) {
+		return visitRecords(ctx, tx, observedUses, (*protectedRecord).use, func(record UseRecord) {
 			result.Uses = append(result.Uses, record)
-		}, string(uses), string(related), installation, release); err != nil {
-			return err
-		}
-		if len(matched) == 0 {
-			return nil
-		}
-		owners, err := json.Marshal(matched)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT attempt_id,scope,proof_id FROM frame_exit_proofs
-			WHERE attempt_id IN (SELECT value FROM json_each(?)) ORDER BY attempt_id,scope`, string(owners))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var proof RecordedExitProof
-			if err := rows.Scan(&proof.AttemptID, &proof.Scope, &proof.ProofID); err != nil {
-				return err
-			}
-			result.Proofs = append(result.Proofs, proof)
-		}
-		return rows.Err()
+		}, string(uses), string(related), installation, release)
 	})
 	if err != nil {
 		return ProtectionObservation{}, err

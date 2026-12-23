@@ -45,10 +45,9 @@ function fixture(t, application, control) {
           // The Host holds an observed projection until it changes.
           if (input.after !== undefined) await heldPoll(options.signal);
           return json({ realm, revision: "0", sealed: false, plans: [], fences: [] });
-        case "admitPlan":
-          return json("admitted");
         case "ready":
           return json({ decision: "accepted" });
+        case "admitPlan":
         case "prove":
           return json(null);
         default:
@@ -262,8 +261,7 @@ test("close keeps proof transport alive until the original execution is acknowle
     closed = true;
   });
   const observed = await proving.promise;
-  assert.equal(observed.proof.execution.id, "empty-execution");
-  assert.equal(observed.proof.scopeKind, "execution");
+  assert.deepEqual(observed.proof, { executionId: "empty-execution" });
   assert.equal(observed.signal.aborted, false);
   await setImmediate();
   assert.equal(closed, false);

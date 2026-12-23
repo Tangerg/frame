@@ -79,19 +79,8 @@ func (p LocalPlan) clone() LocalPlan {
 	return p
 }
 
-// PlanAdmissionDecision answers whether the Runtime owes an execution proof. A
-// Runtime that never received it keeps its preparation and asks again.
-type PlanAdmissionDecision string
-
-const (
-	PlanAdmitted        PlanAdmissionDecision = "admitted"
-	PlanCleanupRequired PlanAdmissionDecision = "cleanupRequired"
-	PlanNotAdmitted     PlanAdmissionDecision = "notAdmitted"
-	PlanSettled         PlanAdmissionDecision = "settled"
-)
-
-// ScopeRef names one scope generation. Plans, grants and proofs carry the
-// generation that admitted them; a poll lists the generations now fenced.
+// ScopeRef names one scope generation. Plans and grants carry the generation
+// that admitted them; a poll lists the generations now fenced.
 type ScopeRef struct {
 	ScopeID         string `json:"scopeId"`
 	ScopeGeneration string `json:"scopeGeneration"`
@@ -228,32 +217,14 @@ type RouteGrant struct {
 	Use UseGrant `json:"use"`
 }
 
-// CloseProof states that one original scope of an execution has exited. It names
-// that scope and no more: the Host already owns what the scope retained.
-type CloseProof struct {
-	CloseID                string            `json:"closeId"`
-	Authority              Authority         `json:"authority"`
-	Realm                  framehost.RealmID `json:"realm"`
-	Execution              Execution         `json:"execution"`
-	ScopeKind              CloseScopeKind    `json:"scopeKind"`
-	UseID                  string            `json:"useId,omitempty"`
-	PublicationOperationID string            `json:"publicationOperationId,omitempty"`
+// ExitScope names one execution, or one Use of it. A scope exits once, so its
+// name is all a Runtime states to prove that. The exit of an execution covers
+// its Uses, and the exit of a Use covers the Uses delegated through it.
+type ExitScope struct {
+	ExecutionID string `json:"executionId"`
+	UseID       string `json:"useId,omitempty"`
 }
-
-type CloseScopeKind string
-
-const (
-	ExecutionScope   CloseScopeKind = "execution"
-	UseScope         CloseScopeKind = "use"
-	PublicationScope CloseScopeKind = "publication"
-)
 
 func (Decision) JSONSchemaEnum() []string {
 	return []string{string(Accepted), string(Rejected), string(Unknown)}
-}
-func (PlanAdmissionDecision) JSONSchemaEnum() []string {
-	return []string{string(PlanAdmitted), string(PlanCleanupRequired), string(PlanNotAdmitted), string(PlanSettled)}
-}
-func (CloseScopeKind) JSONSchemaEnum() []string {
-	return []string{string(ExecutionScope), string(UseScope), string(PublicationScope)}
 }

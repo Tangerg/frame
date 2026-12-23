@@ -25,7 +25,17 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
+func (e *bridgeEnvironment) exitKind(plan browser.LocalPlan) string {
+	e.t.Helper()
+	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
+	testcheck.NoError(e.t, err)
+	if !record.ExitProven() {
+		return ""
+	}
+	return record.Proof.Kind
+}
+
+func TestPollLeavesTheExitWithTheHost(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan, done := e.pendingUnit("pending")
 	for range 2 {
@@ -34,22 +44,23 @@ func TestPollKeepsUnadmittedExitWithHost(t *testing.T) {
 			t.Fatalf("lost or deferred poll changed the pending plan: %+v %v", poll, err)
 		}
 	}
-	proof := executionProof(plan)
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof), framehost.ErrStaleBinding, "unadmitted plan acquired a browser proof owner")
-	_, err := e.store.ExitProof(e.ctx, plan.Execution.ID, proof.CloseID)
-	testcheck.ErrorIs(t, err, sql.ErrNoRows, "refused proof changed durable evidence")
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
-	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	if err != nil || admission != browser.PlanNotAdmitted {
-		t.Fatalf("original non-admission was not recoverable: %+v %v", admission, err)
-	}
-	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
-	if err != nil || !record.ExitProven() || record.Proof.Kind != "not-admitted" {
-		t.Fatalf("poll transferred the Host's exit ownership: %+v %v", record, err)
-	}
-	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof), framehost.ErrStaleBinding, "settled non-admission accepted a competing proof")
+	testcheck.ErrorIs(t, e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan.Execution.ID), framehost.ErrStaleBinding, "a settled plan was admitted")
+	// A Runtime whose admission went unanswered states the exit in either case.
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
+	testcheck.Equal(t, e.exitKind(plan), "not-admitted", "the Host's own exit")
+}
+
+func TestExitStatedBeforeAdmissionForbidsALateOne(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
+	plan, done := e.pendingUnit("pending")
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
+	testcheck.ErrorIs(t, e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan.Execution.ID), framehost.ErrStaleBinding, "a delayed admission started an exited execution")
+	testcheck.Error(t, <-done, "exited preparation succeeded")
+	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
+	testcheck.Equal(t, e.exitKind(plan), "not-admitted", "exit of an execution that never ran")
 }
 
 func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
@@ -58,41 +69,28 @@ func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 	e.admit(plan)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	testcheck.Error(t, <-done, "sealed preparation succeeded")
-	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
-	if err != nil || record.ExitProven() {
-		t.Fatalf("Host replaced the admitted browser's proof: %+v %v", record, err)
-	}
-	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	if err != nil || admission != browser.PlanCleanupRequired {
-		t.Fatalf("lost admission reply lost the original obligation: %+v %v", admission, err)
-	}
+	testcheck.Equal(t, e.exitKind(plan), "", "the Host's claim on an admitted execution")
+	testcheck.ErrorIs(t, e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan.Execution.ID), framehost.ErrStaleBinding, "a sealed Realm started an execution")
 	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 1 {
 		t.Fatalf("admitted preparation did not retain its fence: %+v %v", poll, err)
 	}
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)))
-	admission, err = e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	if err != nil || admission != browser.PlanSettled {
-		t.Fatalf("settled execution was relabeled never admitted: %+v %v", admission, err)
-	}
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
+	testcheck.Equal(t, e.exitKind(plan), "browser-execution", "exit of an admitted execution")
 }
 
-func TestAdmissionPreservesValidationFailureAndOriginalExitOwner(t *testing.T) {
+func TestAdmissionCanRepeatAfterItsValidationFailed(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan, done := e.pendingUnit("pending")
 	failure := errors.New("recover the original authority")
 	e.host.Admission().RequireRecovery(failure)
-	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	if !errors.Is(err, failure) || admission != "" {
-		t.Fatalf("validation failure was replaced with a successful decision: %+v %v", admission, err)
+	testcheck.ErrorIs(t, e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan.Execution.ID), failure, "validation failure was reported as an admission")
+	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
+	e.admit(plan)
+	if result, err := e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(plan)); err != nil || result.Decision != browser.Accepted {
+		t.Fatalf("recovered preparation: %+v %v", result, err)
 	}
-	admission, err = e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	if err != nil || admission != browser.PlanCleanupRequired {
-		t.Fatalf("failed validation lost the already reserved browser owner: %+v %v", admission, err)
-	}
-	e.plans = append(e.plans, plan)
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)))
-	testcheck.Error(t, <-done, "failed preparation succeeded")
+	testcheck.NoError(t, <-done)
 }
 
 func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
@@ -105,19 +103,12 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	_, err = db.Exec("CREATE TRIGGER refuse_admission_exit BEFORE UPDATE OF proof ON frame_attempts BEGIN SELECT RAISE(ABORT,'injected'); END")
 	testcheck.NoError(t, err)
 	testcheck.Error(t, e.bridge.SealRealm(e.ctx, e.credentials.Token), "uncommitted non-admission was acknowledged")
-	if admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan); err == nil || admission != "" {
-		t.Fatalf("storage failure discarded the pending local owner: %+v %v", admission, err)
-	}
-	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
-	if err != nil || record.ExitProven() {
-		t.Fatalf("failed settlement changed original protection: %+v %v", record, err)
-	}
+	testcheck.Error(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)), "uncommitted exit was acknowledged")
+	testcheck.Equal(t, e.exitKind(plan), "", "failed settlement")
 	_, err = db.Exec("DROP TRIGGER refuse_admission_exit")
 	testcheck.NoError(t, err)
-	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	if err != nil || admission != browser.PlanNotAdmitted {
-		t.Fatalf("original non-admission did not settle after recovery: %+v %v", admission, err)
-	}
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
+	testcheck.Equal(t, e.exitKind(plan), "not-admitted", "recovered settlement")
 	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 }
@@ -129,22 +120,12 @@ func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
 	plan, done := e.pendingUnit("pending")
 	sealed := make(chan error, 1)
 	go func() { sealed <- e.bridge.SealRealm(e.ctx, e.credentials.Token) }()
-	admission, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan)
-	testcheck.NoError(t, err)
+	admission := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, plan.Execution.ID)
 	testcheck.NoError(t, <-sealed)
-	record, err := e.store.Attempt(e.ctx, plan.Execution.ID)
-	testcheck.NoError(t, err)
-	if record.ExitProven() {
-		if admission != browser.PlanNotAdmitted || record.Proof.Kind != "not-admitted" {
-			t.Fatalf("Host and browser both acquired exit ownership: %+v %+v", admission, record)
-		}
-	} else {
-		if admission != browser.PlanAdmitted && admission != browser.PlanCleanupRequired {
-			t.Fatalf("unsettled attempt lost its browser owner: %+v %+v", admission, record)
-		}
-		e.plans = append(e.plans, plan)
-		testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)))
+	if kind := e.exitKind(plan); kind != "" && (admission == nil || kind != "not-admitted") {
+		t.Fatalf("Host and browser both acquired exit ownership: %q %v", kind, admission)
 	}
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
 	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
 }
@@ -156,18 +137,15 @@ func TestPendingAdmissionRecoveryHelper(t *testing.T) {
 	}
 	e := openBridge(t, path, false)
 	plan, _ := e.pendingUnit("pending")
-	switch os.Getenv("FRAME_ADMISSION_CRASH_STATE") {
-	case "admitted":
-		e.admit(plan)
-	case "notAdmitted":
+	if os.Getenv("FRAME_ADMISSION_CRASH_STATE") == "settled" {
 		testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	}
 	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan}))
 	os.Exit(0)
 }
 
-func TestReconstructedHostResolvesOriginalPendingAdmission(t *testing.T) {
-	for _, state := range []string{"unresolved", "admitted", "notAdmitted"} {
+func TestReconstructedHostSettlesAPlanItNeverStarts(t *testing.T) {
+	for state, kind := range map[string]string{"pending": "browser-execution", "settled": "not-admitted"} {
 		t.Run(state, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "state.sqlite")
 			command := exec.Command(os.Args[0], "-test.run=^TestPendingAdmissionRecoveryHelper$")
@@ -181,31 +159,9 @@ func TestReconstructedHostResolvesOriginalPendingAdmission(t *testing.T) {
 			e := openBridge(t, path, true)
 			credentials, err := e.bridge.ResumeRealm(e.ctx, fixture.Credentials.Realm, fixture.Credentials.ResumeToken)
 			testcheck.NoError(t, err)
-			admission, err := e.bridge.AdmitPlan(e.ctx, credentials.Token, fixture.Plan)
-			want := browser.PlanCleanupRequired
-			if state == "notAdmitted" {
-				want = browser.PlanNotAdmitted
-			}
-			if err != nil || admission != want {
-				t.Fatalf("old attempt was recreated or relabeled: %+v %v", admission, err)
-			}
-			for _, change := range []func(*browser.LocalPlan){
-				func(plan *browser.LocalPlan) { plan.Execution.Generation += "0" },
-				func(plan *browser.LocalPlan) { plan.ScopeGeneration += "0" },
-				func(plan *browser.LocalPlan) { plan.Authority.Epoch = credentials.Authority.Epoch },
-			} {
-				forged := fixture.Plan
-				change(&forged)
-				_, err := e.bridge.AdmitPlan(e.ctx, credentials.Token, forged)
-				testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "recovery accepted another original identity")
-			}
-			if want == browser.PlanCleanupRequired {
-				testcheck.NoError(t, e.bridge.Prove(e.ctx, credentials.Token, executionProof(fixture.Plan)))
-				admission, err = e.bridge.AdmitPlan(e.ctx, credentials.Token, fixture.Plan)
-				if err != nil || admission != browser.PlanSettled {
-					t.Fatalf("original proof did not settle pending admission: %+v %v", admission, err)
-				}
-			}
+			testcheck.ErrorIs(t, e.bridge.AdmitPlan(e.ctx, credentials.Token, fixture.Plan.Execution.ID), framehost.ErrStaleBinding, "an earlier Host's plan was started")
+			testcheck.NoError(t, e.bridge.Prove(e.ctx, credentials.Token, executionExit(fixture.Plan)))
+			testcheck.Equal(t, e.exitKind(fixture.Plan), kind, "original exit")
 			dependencies, err := e.store.ExecutionDependencies(e.ctx)
 			if err != nil || len(dependencies) != 0 {
 				t.Fatalf("resolved original attempt retained protection: %+v %v", dependencies, err)
@@ -273,30 +229,6 @@ func TestPlanCapacityIsRefusedBeforeExposure(t *testing.T) {
 	}
 }
 
-// The exit proof is bounded by its own evidence limit, so a request budget
-// that once refused this plan neither refuses it nor blocks its release.
-func TestAdmittedExecutionCanPersistMaximumExitIdentity(t *testing.T) {
-	const requestBytes = 4096
-	for _, spelling := range []struct{ name, character string }{
-		{"HTML", "<"}, {"quote", `"`}, {"backslash", `\`},
-	} {
-		t.Run(spelling.name, func(t *testing.T) {
-			e := openBridgeEnvironment(t, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), MaxRequestBytes: requestBytes}, true, nil)
-			plan := e.start("component")
-			proof := executionProof(plan)
-			proof.CloseID = strings.Repeat(spelling.character, frame.MaxNameBytes)
-			if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-				t.Fatalf("admitted execution cannot settle original proof: %v", err)
-			}
-			if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-				t.Fatalf("original proof cannot be observed: %v", err)
-			}
-			testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.Execution.ID))
-			e.plans = nil
-		})
-	}
-}
-
 func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnRelease(t *testing.T) {
 	const messageBytes = 16 << 10
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) {
@@ -332,14 +264,14 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 			testcheck.NoError(t, err)
 			limit = messageBytes/len(encoded) + 1
 		}
-		if response := controlReply(t, e.bridge, e.credentials.Token, "admitPlan", plan); response.Code != http.StatusOK {
+		if response := controlReply(t, e.bridge, e.credentials.Token, "admitPlan", plan.Execution.ID); response.Code != http.StatusOK {
 			t.Fatalf("pending plan cannot be admitted: %d %s", response.Code, response.Body.String())
 		}
 	}
 	if len(last.Plans) < 2 || len(last.Plans) != len(e.plans) {
 		t.Fatalf("incomplete pending projection: plans=%d admitted=%d", len(last.Plans), len(e.plans))
 	}
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(last.Plans[0])))
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(last.Plans[0])))
 	replacement, _ := e.pendingUnit("replacement")
 	e.admit(replacement)
 }
@@ -414,13 +346,7 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("accepted publication could not withdraw at capacity: %+v, %v", result, err)
 	}
-	proof := executionProof(plan)
-	proof.ScopeKind, proof.PublicationOperationID = browser.PublicationScope, published.Publication.OperationID
-	proof.CloseID = "publication-close"
-	if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-		t.Fatalf("accepted publication could not release at capacity: %v", err)
-	}
-	if err := e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant)); err != nil {
+	if err := e.bridge.Prove(e.ctx, e.credentials.Token, useExit(grant)); err != nil {
 		t.Fatalf("accepted Use could not release at capacity: %v", err)
 	}
 	if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
@@ -446,7 +372,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 		cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
 		defer stop()
 		for _, plan := range e.plans {
-			err := bridge.Prove(cleanup, credentials.Token, executionProof(plan))
+			err := bridge.Prove(cleanup, credentials.Token, executionExit(plan))
 			testcheck.Check(t, err)
 			testcheck.Check(t, host.WaitInstanceRetired(cleanup, plan.Execution.ID))
 		}
@@ -505,7 +431,7 @@ func TestRefusedRouteDoesNotConsumeHostCapacity(t *testing.T) {
 	mixed.Use = large
 	_, err = bridge.ValidateRoute(ctx, credentials.Token, mixed)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a different accepted Use validated the route")
-	for index, grant := range []browser.UseGrant{large, small} {
-		testcheck.NoError(t, bridge.Prove(ctx, credentials.Token, useProof(e.plans[index], grant)))
+	for _, grant := range []browser.UseGrant{large, small} {
+		testcheck.NoError(t, bridge.Prove(ctx, credentials.Token, useExit(grant)))
 	}
 }

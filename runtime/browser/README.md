@@ -58,9 +58,9 @@ remote source and token, or explicit absence.
   the Realm admits only cleanup. A reconnecting Runtime needs nothing else. A
   definite refusal frees the reservation; an uncertain one settles through
   `SettleAttempt`.
-- **`AdmitPlan`.** Only `admitted` permits loading; `cleanupRequired` permits the
-  proof; `notAdmitted` and `settled` release the reservation. A lost reply
-  resolves against the same plan.
+- **`AdmitPlan`.** Makes the Runtime the owner of the execution's exit before it
+  runs anything. Only an acknowledgement permits loading. A lost reply can be
+  asked again; a refused Runtime states the exit of what it prepared.
 - **`Ready`.** The Host verifies identities and declarations before decoding
   metadata (`metadataJson` on Points, including `"null"`), revalidates the
   execution and publishes. An accepted report replays after retirement.
@@ -94,11 +94,11 @@ refuse contradictory results, foreign identities and stored tokens.
 
 `SealRealm` fences one Realm. Caller cancellation leaves the session retryable.
 An admitted execution needs its owner's proof or witnessed destruction of its
-document; the Host settles unadmitted plans itself. The Lifetime allocates one
-`closeId`, which the Bridge acknowledges after durable release. A Use proof
-fences its live descendants; an execution proof covers its Uses; a publication
-proof names its operation and membership. Reusing a close identity for another
-scope conflicts.
+document; the Host settles unadmitted plans itself. `Prove` names the execution
+or Use that has exited. A scope exits once, so its name identifies the proof and
+stating it again changes nothing. A Use's exit covers the Uses delegated through
+it, and an execution's exit covers all its Uses and published objects. The Bridge
+acknowledges after durable release.
 
 A host owning the environment can use `OpenDocument` and call
 `Document.Destroyed` after witnessing its destruction. The handle settles its

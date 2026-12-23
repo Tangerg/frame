@@ -15,8 +15,8 @@ import { parseJSON } from "@frame/sdk/json";
 import type {
   AcquireRequest,
   Authority,
-  CloseProof,
   Execution,
+  ExitScope,
   LocalExport,
   LocalPlan,
   PreparedObject,
@@ -109,7 +109,7 @@ export class Runtime {
   get connection(): ConnectionState {
     return this.#connection;
   }
-  get pendingProofs(): readonly CloseProof[] {
+  get pendingProofs(): readonly ExitScope[] {
     return this.#outbox.pending;
   }
 
@@ -148,9 +148,8 @@ export class Runtime {
 
   #resumePreparation(entry: ExecutionResources, channel: ControlChannel): Promise<ExecutionHandle> {
     return entry.prepare(channel, async () => {
-      // A closing execution prepares nothing more; it only settles an admission.
-      if (!entry.lifetime.closing) this.#assertCurrent(channel);
-      else if (!entry.admission.pending) throw new RealmError("stale_binding", "original execution is closing");
+      if (entry.lifetime.closing) throw new RealmError("stale_binding", "original execution is closing");
+      this.#assertCurrent(channel);
       if (!entry.prepared) await this.#prepare(entry, channel);
       this.#assertCurrent(channel);
       const view = await entry.submitReady(channel);
@@ -160,15 +159,10 @@ export class Runtime {
   }
 
   async #prepare(entry: ExecutionResources, channel: ControlChannel): Promise<void> {
-    const admit = () => entry.admission.resolve(channel);
-    const decision = await (entry.lifetime.closing ? admit() : entry.lifetime.run(admit));
-    if (decision !== "admitted") {
-      await entry.lifetime.close();
-      throw new RealmError("stale_binding", "host admission does not authorize preparation");
-    }
+    await entry.admit(channel);
+    // Nothing has run yet, so a replacement channel can still start this execution.
+    this.#assertCurrent(channel);
     try {
-      this.#assertCurrent(channel);
-      entry.lifetime.assertOpen();
       const instance = entry.ownInstance();
       const objects = await entry.lifetime.run(() => this.#prepareUnit(entry, instance, channel));
       this.#assertCurrent(channel);
@@ -365,7 +359,7 @@ export class Runtime {
     this.#uses.set(grant.id, admission);
     owner.observeExit((outcome) => {
       if (outcome.status !== "released") return;
-      admission.reservation.record(entry.exitProof(outcome.closeId, { scopeKind: "use", useId: grant.id }));
+      admission.reservation.record({ executionId: entry.plan.execution.id, useId: grant.id });
       objects.clear();
     });
     try {
@@ -396,7 +390,7 @@ export class Runtime {
     const entry = this.#executions.get(execution.id);
     if (!entry || !sameExecution(entry.plan.execution, execution))
       throw new RealmError("stale_binding", "publication execution is unavailable");
-    return Publication.start(entry, { point, key, metadata, value }, this.#outbox, () => this.#publicationChannel());
+    return Publication.start(entry, { point, key, metadata, value }, () => this.#publicationChannel());
   }
 
   #publicationChannel(): PublicationChannel {
@@ -503,8 +497,8 @@ export class Runtime {
     schedule(plans);
   }
 
-  // Stale observations cannot create executions, but already reserved admissions remain owned.
-  // A stale projection was not scheduled from, so the next poll must read it again.
+  // Stale observations cannot create executions, but an unanswered plan stays with its Runtime until the Host
+  // answers it. A stale projection was not scheduled from, so the next poll must read it again.
   #adoptProjection(channel: ControlChannel, pending: Poll, projectionRevision: number): LocalPlan[] {
     const current = projectionRevision === this.#executionProjectionRevision;
     channel.projection = current ? pending.revision : undefined;
@@ -516,13 +510,12 @@ export class Runtime {
         : [];
     const observed = new Set(plans.map((plan) => plan.execution.id));
     for (const entry of this.#executions.values())
-      if (entry.admission.pending && !observed.has(entry.plan.execution.id)) plans.push(entry.plan);
+      if (entry.unanswered && !observed.has(entry.plan.execution.id)) plans.push(entry.plan);
     return plans;
   }
 
   #admissible(plan: LocalPlan): boolean {
-    const entry = this.#executions.get(plan.execution.id);
-    return !entry || entry.admission.pending || !entry.lifetime.closing;
+    return !this.#executions.get(plan.execution.id)?.lifetime.closing;
   }
 
   fence(scopeId: string, scopeGeneration: string): void {
@@ -550,16 +543,8 @@ export class Runtime {
     this.#connection = "closed";
     this.#replacement?.retire();
     this.disconnect();
-    const entries = [...this.#executions.values()];
-    const unresolved = new Set(entries.filter((entry) => entry.admission.pending));
-    const exits = entries.map((entry) => entry.lifetime.beginClose());
-    await Promise.allSettled(entries.map((entry) => entry.admission.resolve(this.#channel)));
-    const outcomes = await Promise.all(
-      exits.map((exit, index) => {
-        const entry = entries[index]!;
-        return unresolved.has(entry) && !entry.admission.pending ? exit.wait() : exit.settled();
-      }),
-    );
+    const exits = [...this.#executions.values()].map((entry) => entry.lifetime.beginClose());
+    const outcomes = await Promise.all(exits.map((exit) => exit.settled()));
     await this.flushProofs();
     return Object.freeze(outcomes);
   }

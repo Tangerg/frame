@@ -132,8 +132,10 @@ func (s *storeAuthority) recordRelease(ctx context.Context, proof framehost.Exit
 	})
 }
 
-// attemptRelease advances one attempt by its exact proof. A nil original
-// addresses the attempt by ID alone; otherwise only those request bytes may.
+// attemptRelease advances one attempt by a proof of its exit. An attempt exits
+// once, so the first proof stands and a later one can only complete its handoff.
+// A nil original addresses the attempt by ID alone; otherwise only those
+// request bytes may.
 type attemptRelease struct {
 	proof    framehost.ExitProof
 	encoded  []byte
@@ -156,51 +158,7 @@ func (r attemptRelease) apply(ctx context.Context, tx Executor) error {
 	if !r.proof.Proves(record.Attempt.ID, record.Attempt.Realm) {
 		return ErrConflict
 	}
-	if record.Proof == nil {
-		_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET proof=?,acknowledged=? WHERE id=?`, r.encoded, r.target == framehost.AttemptReleased, r.proof.AttemptID)
-		return err
-	}
-	if !bytes.Equal(row.proof.V, r.encoded) {
-		return ErrConflict
-	}
-	if r.target == framehost.AttemptHandoff || record.Acknowledged {
-		return nil
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET acknowledged=1 WHERE id=?`, r.proof.AttemptID)
+	_, err = tx.ExecContext(ctx, `UPDATE frame_attempts SET proof=coalesce(proof,?),acknowledged=max(acknowledged,?) WHERE id=?`,
+		r.encoded, r.target == framehost.AttemptReleased, r.proof.AttemptID)
 	return err
-}
-
-// RecordExitProof records a verified subordinate exit without releasing the
-// enclosing attempt. The driver owns scope validation; an acknowledgement can
-// be repeated only for these exact original bytes.
-func (s *storeAuthority) RecordExitProof(ctx context.Context, attemptID, scope, proofID string, evidence []byte) error {
-	if !frame.ValidName(attemptID) || !frame.ValidName(scope) || !frame.ValidName(proofID) {
-		return frame.ErrInvalid
-	}
-	if !framehost.ValidExitEvidence(evidence) {
-		return frame.ErrInvalid
-	}
-	evidence = bytes.Clone(evidence)
-	return s.admission.Maintenance(ctx, func(ctx context.Context) error {
-		_, err := s.protectionTransaction(ctx, func(tx Executor) error {
-			return recordOnce(func() (bool, error) {
-				var prior []byte
-				var priorID, priorScope string
-				err := tx.QueryRowContext(ctx, `SELECT scope,proof_id,evidence FROM frame_exit_proofs WHERE attempt_id=? AND (proof_id=? OR scope=?)`, attemptID, proofID, scope).Scan(&priorScope, &priorID, &prior)
-				return priorID == proofID && priorScope == scope && bytes.Equal(prior, evidence), err
-			}, func() error {
-				_, err := tx.ExecContext(ctx, `INSERT INTO frame_exit_proofs VALUES(?,?,?,?)`, attemptID, scope, proofID, evidence)
-				return err
-			})
-		})
-		return err
-	})
-}
-
-func (s *storeAuthority) ExitProof(ctx context.Context, attemptID, proofID string) ([]byte, error) {
-	var evidence []byte
-	err := s.Read(ctx, func(tx Reader) error {
-		return tx.QueryRowContext(ctx, `SELECT evidence FROM frame_exit_proofs WHERE attempt_id=? AND proof_id=?`, attemptID, proofID).Scan(&evidence)
-	})
-	return evidence, err
 }

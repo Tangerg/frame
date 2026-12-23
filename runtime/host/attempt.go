@@ -60,11 +60,6 @@ func (a Attempt) LocalExit(kind, evidence string) ExitProof {
 // independently of the business request budget.
 const MaxExitEvidenceBytes = 1 << 20
 
-// ValidExitEvidence reports whether evidence fits one storable exit proof.
-func ValidExitEvidence(evidence []byte) bool {
-	return len(evidence) != 0 && len(evidence) <= MaxExitEvidenceBytes
-}
-
 // ExitProof is accepted only from a trusted driver after it verifies its actual
 // owner's evidence. Timeout, disconnect, a new epoch or an old PID is not proof.
 type ExitProof struct {
@@ -77,7 +72,8 @@ type ExitProof struct {
 
 // Valid reports whether every address and the original evidence are storable.
 func (p ExitProof) Valid() bool {
-	return frame.ValidName(p.AttemptID) && frame.ValidName(p.Realm) && frame.ValidName(p.ExitID) && frame.ValidName(p.Kind) && ValidExitEvidence(p.Evidence)
+	return frame.ValidName(p.AttemptID) && frame.ValidName(p.Realm) && frame.ValidName(p.ExitID) && frame.ValidName(p.Kind) &&
+		len(p.Evidence) != 0 && len(p.Evidence) <= MaxExitEvidenceBytes
 }
 
 // Proves matches complete evidence to both parts of the execution address.

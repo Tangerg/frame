@@ -15,9 +15,8 @@ import {
   type ContractRef,
 } from "@frame/sdk";
 import {
-  type CloseProof,
+  type ExitScope,
   type LocalPlan,
-  type PlanAdmissionDecision,
   type Poll,
   type PublicationRequest,
   type PublicationResult,
@@ -88,7 +87,7 @@ it("admits only cleanup once the Host reports its Realm sealed", async () => {
   expect(f.runtime.connection).toBe("cleanupOnly");
   await expect(f.runtime.prepare(readerPlan("next", "next-reader"))).rejects.toMatchObject({ code: "unavailable" });
   await f.runtime.flushProofs();
-  expect([...f.proofs.values()]).toMatchObject([{ scopeKind: "execution", execution: live.identity }]);
+  expect([...f.proofs.values()]).toEqual([{ executionId: live.identity.id }]);
   await f.runtime.close();
 });
 
@@ -224,7 +223,7 @@ it("keeps concurrent executions of one installed unit bound to their own objects
     setup: ({ configuration }) => ({ files: { read: () => String(configuration) } }),
   });
   const f = fixture({ provider: definition });
-  const admitted = Promise.withResolvers<PlanAdmissionDecision>();
+  const admitted = Promise.withResolvers<void>();
   const requested = Promise.withResolvers<void>();
   vi.mocked(f.control.admitPlan).mockImplementationOnce(() => {
     requested.resolve();
@@ -239,7 +238,7 @@ it("keeps concurrent executions of one installed unit bound to their own objects
   const original = await f.runtime.prepare(
     plan("original", unit("shared", "provider", [{ name: "files", contract: files.ref }], [], "original")),
   );
-  admitted.resolve("admitted");
+  admitted.resolve();
   const slow = await preparing;
   const slowUse = await f.runtime.accept(f.grant("slow", slow.objects));
   expect(await slowUse.with(slow.objects[0]!, files, (value) => value.read())).toBe("slow");
@@ -446,7 +445,6 @@ describe("approved browser execution", () => {
     let reentered: Promise<unknown> | undefined;
     vi.mocked(f.control.admitPlan).mockImplementationOnce(async () => {
       reentered = f.runtime.prepare(original);
-      return "admitted";
     });
     const execution = await f.runtime.prepare(original);
     expect(await reentered).toBe(execution);
@@ -455,98 +453,83 @@ describe("approved browser execution", () => {
     await f.runtime.close();
   });
 
-  it.each(["notAdmitted", "settled"] as const)(
-    "cancels the unstarted reservation after the Host reports %s",
-    async (decision) => {
-      const { f, setup } = admissionFixture(1);
-      const original = plan("original", unit("original-unit", "owned", []));
-      vi.mocked(f.control.admitPlan).mockResolvedValueOnce(decision);
-      await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "stale_binding" });
-      expect(setup).not.toHaveBeenCalled();
-      expect(f.runtime.pendingProofs).toEqual([]);
-      await f.runtime.prepare(plan("next", unit("next-unit", "owned", [])));
-      expect(setup).toHaveBeenCalledOnce();
-      await f.runtime.close();
-      expect(f.proofs.size).toBe(1);
-      expect([...f.proofs.values()][0]!.execution.id).toBe("next");
-    },
-  );
-
-  it("owns an admission before dispatch and joins its late result during shutdown", async () => {
-    const { f, setup } = admissionFixture();
-    const original = plan("original", unit("original-unit", "owned", []));
-    const admission = Promise.withResolvers<PlanAdmissionDecision>();
-    vi.mocked(f.control.admitPlan).mockImplementationOnce(() => admission.promise);
-    const preparing = f.runtime.prepare(original).catch((error) => error);
-    const closing = f.runtime.close();
-    let settled = false;
-    void closing.then(() => {
-      settled = true;
+  it("states the exit of a plan the Host refuses to admit", async () => {
+    const { f, setup } = admissionFixture(1);
+    vi.mocked(f.control.admitPlan).mockRejectedValueOnce(new RealmError("stale_binding", "plan is no longer current"));
+    await expect(f.runtime.prepare(plan("original", unit("original-unit", "owned", [])))).rejects.toMatchObject({
+      code: "stale_binding",
     });
-    await Promise.resolve();
-    expect(settled).toBe(false);
     expect(setup).not.toHaveBeenCalled();
-    expect(f.proofs.size).toBe(0);
-    admission.resolve("admitted");
-    await preparing;
-    expect((await closing).every((outcome) => outcome.status === "released")).toBe(true);
-    expect(setup).not.toHaveBeenCalled();
-    expect(f.proofs.size).toBe(1);
+    expect(f.runtime.pendingProofs).toEqual([{ executionId: "original" }]);
+    await f.runtime.flushProofs();
+    await f.runtime.prepare(plan("next", unit("next-unit", "owned", [])));
+    expect(setup).toHaveBeenCalledOnce();
+    await f.runtime.close();
   });
 
-  it.each(["notAdmitted", "cleanupRequired"] as const)(
-    "reconciles an unknown admission as %s without starting setup",
-    async (decision) => {
-      const { f, setup } = admissionFixture(1);
-      const original = plan("original", unit("original-unit", "owned", []));
-      vi.mocked(f.control.admitPlan).mockRejectedValueOnce(
-        new RealmError("outcome_unknown", "admission acknowledgement lost"),
-      );
-      await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "outcome_unknown" });
-      await expect(f.runtime.prepare(plan("other", unit("other-unit", "owned", [])))).rejects.toMatchObject({
-        code: "capacity",
-      });
-      expect(f.runtime.pendingProofs).toEqual([]);
-      vi.mocked(f.control.admitPlan).mockResolvedValueOnce(decision);
-      expect((await f.runtime.close()).every((outcome) => outcome.status === "released")).toBe(true);
-      expect(f.proofs.size).toBe(decision === "cleanupRequired" ? 1 : 0);
-      expect(setup).not.toHaveBeenCalled();
-      expect(vi.mocked(f.control.admitPlan).mock.calls.map(([input]) => [input])).toEqual([[original], [original]]);
-    },
-  );
-
-  it("retains an unknown admission after an ordinary refusal and retries original cleanup", async () => {
+  it("states the exit of an execution whose admission is still outstanding", async () => {
     const { f, setup } = admissionFixture();
-    const original = plan("original", unit("original-unit", "owned", []));
-    vi.mocked(f.control.admitPlan).mockRejectedValue(
-      new RealmError("permission_denied", "old credential cannot observe original admission"),
-    );
-    await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "permission_denied" });
-    expect((await f.runtime.close())[0]!.status).toBe("unconfirmed");
-    expect(f.proofs.size).toBe(0);
-    vi.mocked(f.control.admitPlan).mockResolvedValue("cleanupRequired");
+    const admission = Promise.withResolvers<void>();
+    vi.mocked(f.control.admitPlan).mockImplementationOnce(() => admission.promise);
+    const preparing = f.runtime.prepare(plan("original", unit("original-unit", "owned", [])));
+    const uncertain = expect(preparing).rejects.toMatchObject({ code: "outcome_unknown" });
     expect((await f.runtime.close())[0]!.status).toBe("released");
+    await uncertain;
+    expect([...f.proofs.values()]).toEqual([{ executionId: "original" }]);
+    admission.resolve();
+    await admission.promise;
     expect(setup).not.toHaveBeenCalled();
-    expect(f.proofs.size).toBe(1);
   });
 
-  it("replaces a closed Runtime's cleanup channel without reopening admission", async () => {
+  it("asks an uncertain admission again before it starts setup", async () => {
     const { f, setup } = admissionFixture();
     const original = plan("original", unit("original-unit", "owned", []));
-    vi.mocked(f.control.admitPlan).mockRejectedValue(new RealmError("outcome_unknown", "original host unavailable"));
+    vi.mocked(f.control.admitPlan).mockRejectedValueOnce(
+      new RealmError("outcome_unknown", "admission acknowledgement lost"),
+    );
     await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "outcome_unknown" });
-    expect((await f.runtime.close())[0]!.status).toBe("unconfirmed");
+    expect(setup).not.toHaveBeenCalled();
+    const schedule = vi.fn<(plans: readonly LocalPlan[]) => void>();
+    await f.runtime.poll(schedule);
+    expect(schedule).toHaveBeenCalledExactlyOnceWith([original]);
+    await f.runtime.prepare(original);
+    expect(setup).toHaveBeenCalledOnce();
+    expect(vi.mocked(f.control.admitPlan).mock.calls.map(([id]) => id)).toEqual(["original", "original"]);
+    await f.runtime.close();
+  });
+
+  it("starts an admitted execution over the channel that replaced its original one", async () => {
+    const { f, setup } = admissionFixture();
+    const original = plan("original", unit("original-unit", "owned", []));
+    const admission = Promise.withResolvers<void>();
+    vi.mocked(f.control.admitPlan).mockReturnValueOnce(admission.promise);
+    const interrupted = expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "unavailable" });
+    admission.resolve();
+    await admission.promise;
+    f.runtime.disconnect();
+    await interrupted;
+    expect(setup).not.toHaveBeenCalled();
+    await f.runtime.reconnect({ ...f.control });
+    await f.runtime.prepare(original);
+    expect(setup).toHaveBeenCalledOnce();
+    expect(f.control.admitPlan).toHaveBeenCalledOnce();
+    await f.runtime.close();
+  });
+
+  it("delivers a closed Runtime's exit over a replacement channel without reopening admission", async () => {
+    const { f } = admissionFixture();
+    await f.runtime.prepare(plan("original", unit("original-unit", "owned", [])));
+    vi.mocked(f.control.prove).mockRejectedValue(new RealmError("unavailable", "original host unavailable"));
+    await expect(f.runtime.close()).rejects.toMatchObject({ code: "unavailable" });
     const cleanup: HostControl = {
       ...f.control,
       poll: async () => ({ ...idle, sealed: true }),
-      admitPlan: async () => "cleanupRequired",
       prove: vi.fn(async () => {}),
     };
     await f.runtime.reconnect(cleanup);
     expect(f.runtime.connection).toBe("closed");
-    expect((await f.runtime.close())[0]!.status).toBe("released");
-    expect(vi.mocked(cleanup.prove).mock.calls[0]![0].authority).toEqual(authority);
-    expect(setup).not.toHaveBeenCalled();
+    await f.runtime.close();
+    expect(cleanup.prove).toHaveBeenCalledExactlyOnceWith({ executionId: "original" }, expect.any(AbortSignal));
     await expect(f.runtime.prepare(plan("new", unit("new-unit", "owned", [])))).rejects.toMatchObject({
       code: "unavailable",
     });
@@ -568,7 +551,7 @@ describe("approved browser execution", () => {
     const reload = vi.fn();
     await f.runtime.reload(reload);
     expect(reload).toHaveBeenCalledOnce();
-    expect([...f.proofs.values()]).toMatchObject([{ scopeKind: "execution", execution: overflow.execution }]);
+    expect([...f.proofs.values()]).toEqual([{ executionId: "large" }]);
   });
   it("keeps two plans and two same-contract slots exact without per-call RPC", async () => {
     const f = fixture({ reader, viewer });
@@ -642,7 +625,7 @@ describe("approved browser execution", () => {
     const f = fixture({ reader, consumer });
     const source = unit("source", "reader", [{ name: "files", contract: files.ref }]);
     const original = await f.runtime.prepare(plan("original", source));
-    const admission = Promise.withResolvers<PlanAdmissionDecision>();
+    const admission = Promise.withResolvers<void>();
     vi.mocked(f.control.admitPlan).mockReturnValueOnce(admission.promise);
     const approved = plan(
       "waiting",
@@ -656,7 +639,7 @@ describe("approved browser execution", () => {
     const preparing = f.runtime.prepare(approved);
     expect((await original.close()).status).toBe("released");
     const replacement = await f.runtime.prepare(plan("replacement", source));
-    admission.resolve("admitted");
+    admission.resolve();
     await expect(preparing).rejects.toMatchObject({ code: "stale_binding" });
     expect(setup).not.toHaveBeenCalled();
     expect((await replacement.close()).status).toBe("released");
@@ -747,7 +730,7 @@ describe("approved browser execution", () => {
     resolve(grant);
     await rejected;
     await f.runtime.close();
-    expect([...f.proofs.values()]).toMatchObject([{ scopeKind: "execution", execution: live.identity }]);
+    expect([...f.proofs.values()]).toEqual([{ executionId: live.identity.id }]);
     expect(f.control.validateUse).not.toHaveBeenCalled();
   });
 
@@ -914,7 +897,7 @@ describe("approved browser execution", () => {
         expect(f.runtime.connection).toBe("connected");
         expect(f.runtime.hasPendingAcquisition(child.operationId)).toBe(false);
         await f.runtime.flushProofs();
-        expect([...f.proofs.values()]).toEqual([expect.objectContaining({ scopeKind: "use", useId: parent.id })]);
+        expect([...f.proofs.values()]).toEqual([{ executionId: live.identity.id, useId: parent.id }]);
       } finally {
         reply.resolve();
         await closing;
@@ -1117,7 +1100,7 @@ describe("approved browser execution", () => {
     const f = fixture({ reader });
     vi.mocked(f.control.ready).mockRejectedValue(new RealmError("capacity", "ready envelope exceeds capacity"));
     await expect(f.runtime.prepare(readerPlan("a"))).rejects.toMatchObject({ code: "capacity" });
-    expect(f.runtime.pendingProofs).toMatchObject([{ scopeKind: "execution", execution: { id: "a" } }]);
+    expect(f.runtime.pendingProofs).toEqual([{ executionId: "a" }]);
     await f.runtime.close();
   });
 
@@ -1128,12 +1111,12 @@ describe("approved browser execution", () => {
       const use = await f.runtime.accept(f.grant("a", live.objects));
       await use.close();
     }
-    const maximumMessageBytes = 1024;
+    const maximumMessageBytes = 256;
     expect(new TextEncoder().encode(JSON.stringify(f.runtime.pendingProofs)).byteLength).toBeGreaterThan(
       maximumMessageBytes,
     );
     const lifetime = new Lifetime("recovery-control");
-    const delivered: CloseProof[] = [];
+    const delivered: ExitScope[] = [];
     const control = new HTTPControl({
       endpoint: "https://host.example/control",
       credential: "original-realm",
@@ -1143,7 +1126,7 @@ describe("approved browser execution", () => {
         const envelope = JSON.parse(String(options!.body));
         if (envelope.method === "poll") return Response.json(idle);
         expect(envelope.method).toBe("prove");
-        delivered.push(envelope.input as CloseProof);
+        delivered.push(envelope.input as ExitScope);
         return Response.json(null);
       },
     });
@@ -1261,7 +1244,7 @@ describe("approved browser execution", () => {
     expect((await source.close()).status).toBe("unconfirmed");
     expect((await separate.close()).status).toBe("released");
     expect(released).toEqual(["independent"]);
-    expect(f.runtime.pendingProofs.map((proof) => proof.execution.id)).toEqual(["separate"]);
+    expect(f.runtime.pendingProofs).toEqual([{ executionId: "separate" }]);
     proof.confirmReleased("original resource confirmed termination");
     expect((await dependent.wait()).status).toBe("released");
     expect((await source.wait()).status).toBe("released");
@@ -1285,11 +1268,7 @@ describe("approved browser execution", () => {
     });
     const f = fixture({ owned });
     await f.runtime.prepare(plan("a", unit("owned", "owned", [])));
-    const original = f.control.prove;
-    vi.mocked(f.control.prove).mockImplementationOnce(async (proof) => {
-      await original(proof);
-      throw new Error("ack lost");
-    });
+    vi.mocked(f.control.prove).mockRejectedValueOnce(new Error("ack lost"));
     const reload = vi.fn();
     await expect(f.runtime.reload(reload)).rejects.toThrow("ack lost");
     expect(reload).not.toHaveBeenCalled();
@@ -1298,7 +1277,7 @@ describe("approved browser execution", () => {
     await f.runtime.reload(reload);
     expect(reload).toHaveBeenCalledOnce();
     expect(cleanup).toBe(1);
-    expect(f.proofs.get(proof.closeId)).toEqual(proof);
+    expect(vi.mocked(f.control.prove).mock.calls.map(([exited]) => exited)).toEqual([proof, proof]);
   });
 
   it("joins the original proof delivery when its control adapter reenters flushing", async () => {
@@ -1355,29 +1334,6 @@ describe("approved browser execution", () => {
     await f.runtime.close();
   });
 
-  it.each(["notAdmitted", "settled"] as const)(
-    "invalidates an old poll when its original admission is %s",
-    async (decision) => {
-      const { f, setup } = admissionFixture(1);
-      const original = plan("original", unit("original-unit", "owned", []));
-      const reply = Promise.withResolvers<Poll>();
-      vi.mocked(f.control.poll).mockReturnValueOnce(reply.promise);
-      const schedule = vi.fn<(plans: readonly LocalPlan[]) => void>();
-      const polling = f.runtime.poll(schedule);
-      vi.mocked(f.control.admitPlan).mockResolvedValueOnce(decision);
-      await expect(f.runtime.prepare(original)).rejects.toMatchObject({ code: "stale_binding" });
-      expect(setup).not.toHaveBeenCalled();
-      const next = await f.runtime.prepare(plan("next", unit("next-unit", "owned", [])));
-      reply.resolve({ ...idle, plans: [original] });
-      await polling;
-      expect(schedule).toHaveBeenCalledExactlyOnceWith([]);
-      expect(f.control.admitPlan).toHaveBeenCalledTimes(2);
-      expect(f.control.prove).not.toHaveBeenCalled();
-      await next.close();
-      await f.runtime.close();
-    },
-  );
-
   it("still applies fences when an acknowledgement invalidates older pending plans", async () => {
     const f = fixture({ reader }, 2);
     const releasedPlan = readerPlan("released", "released-reader");
@@ -1398,7 +1354,7 @@ describe("approved browser execution", () => {
     await polling;
     expect(schedule).toHaveBeenCalledExactlyOnceWith([]);
     expect((await active.wait()).status).toBe("released");
-    expect(f.runtime.pendingProofs.map((proof) => proof.execution.id)).toEqual(["active"]);
+    expect(f.runtime.pendingProofs).toEqual([{ executionId: "active" }]);
     await f.runtime.close();
   });
 
@@ -1430,9 +1386,7 @@ describe("approved browser execution", () => {
       expect(publication.outcome.decision).toBe("unknown");
       expect((await closing).status).toBe("released");
       await f.runtime.flushProofs();
-      expect([...f.proofs.values()]).toEqual([
-        expect.objectContaining({ scopeKind: "execution", execution: execution.identity }),
-      ]);
+      expect([...f.proofs.values()]).toEqual([{ executionId: execution.identity.id }]);
       reply.resolve();
       await Promise.resolve();
       expect((await publication.observe()).decision).toBe("unknown");
@@ -1446,7 +1400,7 @@ describe("approved browser execution", () => {
 
   it("keeps a dynamic native object after publication ACK loss and rejects disconnected admission", async () => {
     const f = fixture({ contributor });
-    await f.runtime.prepare(contributorPlan("a"));
+    const execution = await f.runtime.prepare(contributorPlan("a"));
     vi.mocked(f.control.publish).mockImplementationOnce(async (request: PublicationRequest) => {
       f.publications.set(request.operationId, {
         decision: "accepted",
@@ -1469,14 +1423,9 @@ describe("approved browser execution", () => {
     await f.runtime.reconnect(f.control);
     expect((await publication.observe()).decision).toBe("accepted");
     expect((await publication.withdraw()).decision).toBe("accepted");
-    expect(f.runtime.pendingProofs.some((proof) => proof.scopeKind === "publication")).toBe(false);
     expect(await use.with(publication.object, additions, (value) => value.value)).toBe("native object");
     await use.close();
-    await vi.waitFor(() =>
-      expect(f.runtime.pendingProofs.some((proof) => proof.publicationOperationId === publication.operationId)).toBe(
-        true,
-      ),
-    );
+    await vi.waitFor(() => expect(execution.objects).not.toContain(publication.object));
     const successor = await f.runtime.publish(
       { id: "a", generation: "1" },
       additions,
@@ -1535,7 +1484,7 @@ describe("approved browser execution", () => {
     expect((await f.runtime.close())[0]!.status).toBe("released");
     expect(cleanup).toHaveBeenCalledOnce();
     expect(f.control.withdraw).not.toHaveBeenCalled();
-    expect([...f.proofs.values()].map((proof) => proof.scopeKind)).toEqual(["execution"]);
+    expect([...f.proofs.values()]).toEqual([{ executionId: live.identity.id }]);
     expect(f.runtime.pendingProofs).toHaveLength(0);
     await f.runtime.reload(() => {});
     expect(cleanup).toHaveBeenCalledOnce();
@@ -1573,7 +1522,7 @@ describe("approved browser execution", () => {
     expect((await live.wait()).status).toBe("released");
     await f.runtime.reload(reload);
     expect(reload).toHaveBeenCalledOnce();
-    expect([...f.proofs.values()].map((proof) => proof.scopeKind)).toEqual(["execution"]);
+    expect([...f.proofs.values()]).toEqual([{ executionId: live.identity.id }]);
   });
 
   it("retains terminal handles without retaining their Runtime or native object payloads", async () => {
@@ -1606,7 +1555,7 @@ async function closedHandles() {
   // Instrumented mocks keep their implementations in Vitest's global registry.
   // This fixture uses ordinary functions so only the public handles retain state.
   const control: HostControl = {
-    admitPlan: async () => "admitted",
+    admitPlan: async () => {},
     ready: async () => ({ decision: "accepted" }),
     acquire: unavailable,
     validateUse: async () => {},
@@ -1806,7 +1755,7 @@ it.each([null, undefined])("rejects a missing Point implementation at every stag
   expect(incomplete.control.ready).not.toHaveBeenCalled();
   await incomplete.runtime.close();
 
-  const f = fixture({ contributor: makeUnit({ value: "base" }) }, 2);
+  const f = fixture({ contributor: makeUnit({ value: "base" }) });
   await f.runtime.prepare(approved);
   await expect(
     f.runtime.publish(
@@ -1863,9 +1812,7 @@ it("retains publication identity and retries the same withdrawal after refusal o
   const calls = vi.mocked(f.control.withdraw).mock.calls;
   expect(calls).toHaveLength(4);
   for (const [request] of calls) expect(request).toEqual({ authority, operationId: publication.operationId });
-  expect(f.runtime.pendingProofs.find((proof) => proof.scopeKind === "publication")?.publicationOperationId).toBe(
-    publication.operationId,
-  );
+  await expect(publication.withdraw()).rejects.toMatchObject({ code: "closed" });
   await f.runtime.close();
 });
 
@@ -1992,7 +1939,7 @@ it("redelivers original proof on a replacement channel before the retired send s
 it("cancels only a Runtime close observer while immutable proof delivery remains owned", async () => {
   const f = fixture({ reader });
   await f.runtime.prepare(readerPlan("close-observation", "reader"));
-  const started = Promise.withResolvers<CloseProof>();
+  const started = Promise.withResolvers<ExitScope>();
   const reply = Promise.withResolvers<void>();
   vi.mocked(f.control.prove).mockImplementation((proof) => {
     started.resolve(proof);
@@ -2002,7 +1949,6 @@ it("cancels only a Runtime close observer while immutable proof delivery remains
   const closing = f.runtime.close(observer.signal);
   const proof = await started.promise;
   expect(Object.isFrozen(proof)).toBe(true);
-  expect(() => Object.assign(proof.authority, { epoch: "forged" })).toThrow(TypeError);
   const remaining = f.runtime.close();
   observer.abort("observer left");
   await expect(closing).rejects.toBe("observer left");

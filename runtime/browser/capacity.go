@@ -53,9 +53,6 @@ func (b *Bridge) checkResponse(output any) error {
 }
 
 func (b *Bridge) checkPlanCapacity(plan LocalPlan) error {
-	if err := b.checkRequest(admitPlanMethod, plan); err != nil {
-		return err
-	}
 	ready := ReadyReport{OperationID: plan.ApprovalToken, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, Objects: []PreparedObject{}}
 	for _, export := range plan.Unit.Exports {
 		object := ObjectRef{ObjectID: plan.ApprovalToken, Export: LocalExport{InstanceID: plan.Execution.ID, ExportDeclaration: export}}
@@ -68,10 +65,9 @@ func (b *Bridge) checkPlanCapacity(plan LocalPlan) error {
 	if err := b.checkRequest(readyMethod, ready); err != nil {
 		return err
 	}
-	// A publication under the longest operation name needs the largest proof of
-	// any scope this execution can own, so every exit it owes stays sendable.
-	identity := maximumEncodedName()
-	return b.checkRequest(proveMethod, CloseProof{CloseID: identity, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeKind: PublicationScope, PublicationOperationID: identity})
+	// A Host names Uses as it names executions, so every exit this one can owe
+	// stays sendable.
+	return b.checkRequest(proveMethod, ExitScope{ExecutionID: plan.Execution.ID, UseID: plan.Execution.ID})
 }
 
 func (b *Bridge) checkPublicationCapacity(request PublicationRequest) error {

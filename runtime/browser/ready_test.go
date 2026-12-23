@@ -425,7 +425,7 @@ func TestBridgeAcquiresDeclarationPlanInItsOriginalRealm(t *testing.T) {
 	if err != nil || repeated.ID != grant.ID || grant.Execution != execution.Execution || len(grant.Objects) != 1 {
 		t.Fatalf("original plan lost its execution or repeated its grant: %+v, %+v, %v", grant, repeated, err)
 	}
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(execution, grant)))
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(grant)))
 }
 
 func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
@@ -578,13 +578,6 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	}
 	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
 	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "acknowledged withdrawal left the publication visible")
-	proof := executionProof(plan)
-	proof.ScopeKind, proof.PublicationOperationID, proof.CloseID = browser.PublicationScope, request.OperationID, "publication-close"
-	for range 2 {
-		if err := e.bridge.Prove(e.ctx, e.credentials.Token, proof); err != nil {
-			t.Fatalf("proof for a maximum-length publication operation: %v", err)
-		}
-	}
 	request.OperationID = "replacement"
 	if next, err := e.bridge.Publish(e.ctx, e.credentials.Token, request); err != nil || next.Decision != browser.Accepted {
 		t.Fatalf("new publication: %+v, %v", next, err)

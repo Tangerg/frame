@@ -29,9 +29,7 @@ func TestReturnedGrantCannotChangeAdmission(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.bridge.ValidateUse(e.ctx, e.credentials.Token, replay))
 	testcheck.NoError(t, e.host.RetireInstance(e.ctx, p.Execution.ID))
-	if decision, err := e.bridge.AdmitPlan(e.ctx, e.credentials.Token, p); err != nil || decision != browser.PlanCleanupRequired {
-		t.Fatalf("retiring instance lost its original cleanup obligation: %s %v", decision, err)
-	}
+	testcheck.ErrorIs(t, e.bridge.AdmitPlan(e.ctx, e.credentials.Token, p.Execution.ID), framehost.ErrStaleBinding, "retiring instance was admitted again")
 }
 
 func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
@@ -98,7 +96,7 @@ func TestApplicationUseRetainsItsRetiringProviderUntilExecutionProof(t *testing.
 	if err != nil || retained.Released() {
 		t.Fatalf("provider retirement substituted for the application's exit: %+v %v", retained, err)
 	}
-	if err := e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(plan)); err != nil {
+	if err := e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)); err != nil {
 		t.Fatalf("original execution proof did not close its application Uses: %v", err)
 	}
 	retained, err = e.store.Use(e.ctx, grant.ID)
@@ -241,37 +239,9 @@ func TestPrepareReservesCapacityBeforeResolvingAModule(t *testing.T) {
 	}
 }
 
-func TestRetiredExecutionCannotProveAnotherPublication(t *testing.T) {
-	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
-	old := e.start("retired")
-	live := e.start("live")
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionProof(old)))
-	request := browser.PublicationRequest{OperationID: "publish", Authority: live.Authority, Realm: live.Realm, Execution: live.Execution, Object: browser.ObjectRef{ObjectID: "new-object", Export: browser.LocalExport{InstanceID: live.Execution.ID, Name: "dynamic", Contract: e.first.Ref()}}, MetadataJSON: `{"label":"dynamic"}`}
-	published, err := e.bridge.Publish(e.ctx, e.credentials.Token, request)
-	if err != nil || published.Decision != browser.Accepted {
-		t.Fatalf("publish: %+v, %v", published, err)
-	}
-	foreign := executionProof(old)
-	foreign.ScopeKind = browser.PublicationScope
-	foreign.PublicationOperationID = published.Publication.OperationID
-	foreign.CloseID = "forged-close"
-	if err = e.bridge.Prove(e.ctx, e.credentials.Token, foreign); !errors.Is(err, framehost.ErrStaleBinding) {
-		t.Fatalf("foreign publication proof: %v", err)
-	}
-	withdrawn, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, browser.Withdrawal{Authority: live.Authority, OperationID: published.Publication.OperationID})
-	if err != nil || withdrawn.Decision != browser.Accepted {
-		t.Fatalf("original publication lost: %+v, %v", withdrawn, err)
-	}
-	proof := executionProof(live)
-	proof.ScopeKind = browser.PublicationScope
-	proof.PublicationOperationID = published.Publication.OperationID
-	proof.CloseID = "real-close"
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof))
-}
-
 func TestUnicodeAcquisitionReceiptDoesNotConsumeCapacity(t *testing.T) {
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(c *browser.BridgeConfig) { c.MaxPending = 1 })
-	plan := e.start("test")
+	e.start("test")
 	root := frame.ExportRef{InstallationID: "test", Release: e.plugin.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	binding, err := e.host.PlanWith(e.ctx, e.credentials.Realm, nil, root)
 	testcheck.NoError(t, err)
@@ -285,7 +255,7 @@ func TestUnicodeAcquisitionReceiptDoesNotConsumeCapacity(t *testing.T) {
 		if id == "操作一" && grant.ID != original.ID {
 			t.Fatal("Unicode replay minted another grant")
 		}
-		testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(plan, grant)))
+		testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(grant)))
 	}
 }
 
@@ -576,7 +546,7 @@ func TestRouteGrantsEventDeliveryWithinItsOriginalUse(t *testing.T) {
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "route admitted a different object")
 	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original)
 	testcheck.ErrorIs(t, err, nil, "caller mutation changed the issued route")
-	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useProof(e.plans[0], grant)))
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, useExit(grant)))
 	_, err = e.bridge.ValidateRoute(e.ctx, e.credentials.Token, original)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "route survived its original Use")
 }

@@ -74,10 +74,10 @@ retry it. A later refusal cannot rule out acceptance of the earlier dispatch.
 
 ## Preparation and imports
 
-`prepare(plan)` reserves an execution and proof slot before `admitPlan`. Only
-`admitted` permits loading code; `cleanupRequired` joins the exit without setup;
-`notAdmitted` and `settled` release the reservation using the Host's settlement.
-An uncertain reply keeps the admission.
+`prepare(plan)` reserves an execution and proof slot before `admitPlan`. Only the
+Host's acknowledgement permits loading code. A refusal closes the execution
+without setup, and an uncertain reply is asked again. Every execution states its
+exit, whether or not the Host had admitted it.
 
 Each import slot is `{slot, local}`, `{slot, remote}` or `{slot, absent}`; only
 `absent` supplies `undefined`. The `remote` adapter receives the selected
@@ -129,8 +129,7 @@ terminal decision or the execution's close settles it.
 the plan's instance for a Point the unit declares. `observe` queries the
 operation and `withdraw` removes the membership idempotently; existing Uses keep
 the object until they release. A complete `rejected` decision proves no change.
-A released publication emits its own proof with `publicationOperationId`;
-closing the execution covers all its objects instead.
+The execution's exit covers every object it published.
 
 Only terminal release enters the bounded proof outbox. Delivery reuses the same
 immutable proof after acknowledgement loss, and the first valid acknowledgement

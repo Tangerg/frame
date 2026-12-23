@@ -1,7 +1,6 @@
 package browser
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,151 +9,49 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
-// Prove acknowledges an actual original exit only after its evidence and every
-// affected durable protection have settled. An exact replay must finish any
-// interrupted projection cleanup without creating another exit.
-func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) error {
+// Prove settles an exit that a Runtime states. The scope alone identifies the
+// exit, so a repeat only finishes what an interrupted call left open. The
+// execution may belong to an earlier Host, but never to another Realm.
+func (b *Bridge) Prove(ctx context.Context, token string, exited ExitScope) error {
 	session, err := b.anySession(token)
 	if err != nil {
 		return err
 	}
-	if !proof.claims(session.realm, b.authority) {
-		return frame.ErrInvalid
-	}
-	encoded, err := marshalControl(proof)
-	if err != nil {
-		return err
-	}
-	attempt, err := b.provenAttempt(ctx, session, proof)
-	if err != nil {
-		return err
-	}
-	prior, err := b.store.ExitProof(ctx, attempt.ID, proof.CloseID)
-	if err == nil && !bytes.Equal(prior, encoded) {
-		return sqlite.ErrConflict
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if err == nil && proof.ScopeKind == PublicationScope {
-		return nil
-	}
-	scope, err := b.bindProofScope(ctx, session, attempt, proof)
-	if err != nil {
-		return err
-	}
-	if err := b.store.RecordExitProof(ctx, attempt.ID, scope, proof.CloseID, encoded); err != nil {
-		return err
-	}
-	switch proof.ScopeKind {
-	case UseScope:
-		return b.releaseUseTree(ctx, proof.UseID, attempt, proof.exitProof(encoded))
-	case ExecutionScope:
-		return b.releaseExecution(ctx, attempt, proof.exitProof(encoded))
-	default:
-		return nil
-	}
-}
-
-// proofKindPrefix qualifies a browser exit proof by the scope it releases.
-const proofKindPrefix = "browser-"
-
-// claims reports whether the proof is addressed to this Realm and authority. The
-// authority epoch may be an earlier one, whose attempt the store still holds.
-func (p CloseProof) claims(realm framehost.RealmID, authority Authority) bool {
-	return p.Realm == realm && p.Authority.ID == authority.ID && frame.ValidName(p.CloseID)
-}
-
-func (p CloseProof) exitKind() string { return proofKindPrefix + string(p.ScopeKind) }
-
-func (p CloseProof) exitProof(encoded []byte) framehost.ExitProof {
-	return framehost.ExitProof{AttemptID: p.Execution.ID, Realm: string(p.Realm), ExitID: p.CloseID, Kind: p.exitKind(), Evidence: encoded}
-}
-
-func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof CloseProof) (framehost.Attempt, error) {
-	b.mu.Lock()
-	entry := session.executions[proof.Execution.ID]
-	unadmitted := entry != nil && !entry.runtimeOwnsExit()
-	b.mu.Unlock()
-	if unadmitted {
-		return framehost.Attempt{}, framehost.ErrStaleBinding
-	}
-	record, err := b.store.Attempt(ctx, proof.Execution.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return framehost.Attempt{}, framehost.ErrUnavailable
-	}
-	if err != nil {
-		return framehost.Attempt{}, err
-	}
-	attempt := record.Attempt
-	if isUnadmittedRecord(record) || !matchesAttempt(attempt, proof.Authority, session.realm, proof.Execution) {
-		return framehost.Attempt{}, framehost.ErrStaleBinding
-	}
-	return attempt, nil
-}
-
-func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, attempt framehost.Attempt, proof CloseProof) (string, error) {
-	scope := string(proof.ScopeKind)
-	switch proof.ScopeKind {
-	case ExecutionScope:
-		if proof.UseID != "" || proof.PublicationOperationID != "" {
-			return "", frame.ErrInvalid
-		}
-		return scope, nil
-	case UseScope:
-		if proof.UseID == "" || proof.PublicationOperationID != "" {
-			return "", frame.ErrInvalid
-		}
-		if err := b.bindProofUse(ctx, attempt, proof.UseID); err != nil {
-			return "", err
-		}
-		return scope + ":" + proof.UseID, nil
-	case PublicationScope:
-		if !frame.ValidName(proof.PublicationOperationID) || proof.UseID != "" {
-			return "", frame.ErrInvalid
-		}
-		// A caller-chosen operation may already occupy the entire name budget.
-		return "publication-operation:" + value.Hash([]byte(proof.PublicationOperationID)).String(), b.bindProofPublication(ctx, session, attempt, proof.PublicationOperationID)
-	default:
-		return "", frame.ErrInvalid
-	}
-}
-
-func (b *Bridge) bindProofUse(ctx context.Context, attempt framehost.Attempt, id string) error {
-	record, err := b.store.Use(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	execution, err := b.store.Attempt(ctx, exited.ExecutionID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && execution.Attempt.Realm != string(session.realm) {
 		return framehost.ErrStaleBinding
 	}
 	if err != nil {
 		return err
 	}
-	if record.Approval.ExecutionID != attempt.ID {
+	attempt := execution.Attempt
+	if exited.UseID == "" {
+		return b.releaseExecution(ctx, attempt, exited.proof(attempt))
+	}
+	use, err := b.store.Use(ctx, exited.UseID)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && use.Approval.ExecutionID != attempt.ID {
 		return framehost.ErrStaleBinding
 	}
-	return nil
-}
-
-func (b *Bridge) bindProofPublication(ctx context.Context, session *realmSession, attempt framehost.Attempt, operationID string) error {
-	// A reconstructed authority has no catalog or publication receipts from the
-	// old epoch. Its observation records evidence only for the original attempt.
-	if attempt.Epoch != b.store.Epoch() {
-		return nil
-	}
-	result, err := b.publicationForCleanup(ctx, session.realm, operationID)
 	if err != nil {
 		return err
 	}
-	if result.Publication == nil || result.Publication.Object.Export.InstanceID != attempt.ID {
-		return framehost.ErrStaleBinding
+	return b.releaseUseTree(ctx, exited.UseID, attempt, exited.proof(attempt))
+}
+
+const (
+	executionExitKind = "browser-execution"
+	useExitKind       = "browser-use"
+)
+
+func (s ExitScope) proof(attempt framehost.Attempt) framehost.ExitProof {
+	proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, ExitID: attempt.ID, Kind: executionExitKind, Evidence: wireBytes(s)}
+	if s.UseID != "" {
+		proof.ExitID, proof.Kind = s.UseID, useExitKind
 	}
-	if _, err := b.config.Host.Publication(attempt.ID, operationID); !errors.Is(err, framehost.ErrUnavailable) {
-		return errors.Join(framehost.ErrStaleBinding, err)
-	}
-	return nil
+	return proof
 }
 
 // A Use's actual exit covers the child range delegated through that original
@@ -285,17 +182,22 @@ func (b *Bridge) releaseUse(ctx context.Context, original *browserUse) error {
 	return nil
 }
 
-// releaseExecution settles an admitted execution from its exit proof: its
-// in-flight operations, its Host instance, every Use it served and finally
-// its durable attempt.
+// releaseExecution settles an execution from its exit proof: its in-flight
+// operations, its Host instance, every Use it served and finally its durable
+// attempt. One that was never admitted ran nothing, so the Host's own exit
+// settles it, and the fence keeps a delayed admission from starting it.
 func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	b.mu.Lock()
 	entry := b.executionForAttemptLocked(attempt)
 	if entry != nil {
 		b.fenceLocked(entry)
 	}
+	unadmitted := entry != nil && !entry.runtimeOwnsExit()
 	pending := b.unfinishedLocked(func(operation *controlOperation) bool { return operation.execution == attempt.ID })
 	b.mu.Unlock()
+	if unadmitted {
+		return b.retireExecution(ctx, entry)
+	}
 	// A request that crossed the boundary before this exact exit may still be
 	// registering its original Use. Join it before settling them.
 	if err := awaitOperations(ctx, pending); err != nil {

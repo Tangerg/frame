@@ -4,8 +4,8 @@ import { defineUnit, Event, Lifetime, Service } from "@frame/sdk";
 import {
   PROTOCOL,
   type AcquireRequest,
-  type CloseProof,
   type ControlInputs,
+  type ExitScope,
   type LocalPlan,
   type Poll,
   type ReadyReport,
@@ -56,7 +56,7 @@ async function fixture(suspended: SuspendedMethod) {
   const disconnected = Promise.withResolvers<void>();
   const dispatches: Dispatch[] = [];
   const reports: ReadyReport[] = [];
-  const proofs: CloseProof[] = [];
+  const proofs: ExitScope[] = [];
   let held = false;
   const grant = (request = acquisition): UseGrant => ({
     id: "use:" + request.operationId,
@@ -77,7 +77,7 @@ async function fixture(suspended: SuspendedMethod) {
       input: unknown;
     };
     if (method === "ready") reports.push(input as ReadyReport);
-    if (method === "prove") proofs.push(input as CloseProof);
+    if (method === "prove") proofs.push(input as ExitScope);
     if (request.url === "/retired" && method === suspended && !held) {
       held = true;
       response.on("close", disconnected.resolve);
@@ -86,15 +86,13 @@ async function fixture(suspended: SuspendedMethod) {
     }
     let result: unknown;
     switch (method) {
-      case "admitPlan":
-        result = "admitted";
-        break;
       case "ready":
         result = { decision: "accepted" };
         break;
       case "acquire":
         result = grant(input as AcquireRequest);
         break;
+      case "admitPlan":
       case "validateUse":
       case "prove":
         result = null;
@@ -202,8 +200,8 @@ describe("authenticated channel attempt lifecycle", () => {
         expect(f.setup).toHaveBeenCalledOnce();
       if (method === "admitPlan")
         expect(f.dispatches.filter((entry) => entry.method === "admitPlan").map((entry) => entry.input)).toEqual([
-          plan,
-          plan,
+          execution.id,
+          execution.id,
         ]);
       if (method === "ready") expect(f.reports).toEqual([f.reports[0], f.reports[0]]);
       if (method === "acquire" || method === "validateUse")
@@ -232,19 +230,14 @@ describe("authenticated channel attempt lifecycle", () => {
       expect(f.runtime.connection).toBe("closed");
       expect(f.runtime.pendingProofs).toEqual([]);
       expect((await f.controls[0]!.close()).status).toBe("released");
-      const uses = f.proofs.filter((proof) => proof.scopeKind === "use");
-      expect(uses).toEqual([]);
       if (["poll", "admitPlan"].includes(method)) expect(f.setup).not.toHaveBeenCalled();
       else {
         expect(f.setup).toHaveBeenCalledOnce();
         expect(f.released).toHaveBeenCalledOnce();
       }
-      const executions = f.proofs.filter((proof) => proof.scopeKind === "execution");
-      if (method === "poll") expect(executions).toEqual([]);
-      else {
-        expect(executions.length).toBe(method === "prove" ? 2 : 1);
-        expect(executions.every((proof) => proof.closeId === executions[0]!.closeId)).toBe(true);
-      }
+      const exit = { executionId: execution.id };
+      if (method === "poll") expect(f.proofs).toEqual([]);
+      else expect(f.proofs).toEqual(method === "prove" ? [exit, exit] : [exit]);
     },
   );
 });

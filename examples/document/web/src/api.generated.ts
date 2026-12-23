@@ -167,7 +167,6 @@ const matchesWireExecution: (value: unknown) => value is Execution = wireObject(
   ["realm", (member) => typeof member === "string"],
   ["profile", (member) => matchesWireProfile(member)],
   ["state", (member) => matchesWireAttemptState(member)],
-  ["recordedProofs", (member) => wireArray(member, (item: unknown) => matchesWireRecordedProof(item)), "optional"],
   ["exit", (member) => matchesWireExit(member), "optional"],
 ]);
 
@@ -261,11 +260,6 @@ const matchesWireQueueRequest: (value: unknown) => value is QueueRequest = wireO
 function matchesWireRealmID(value: unknown): value is RealmID {
   return typeof value === "string";
 }
-
-const matchesWireRecordedProof: (value: unknown) => value is RecordedProof = wireObject([
-  ["scope", (member) => typeof member === "string"],
-  ["id", (member) => typeof member === "string"],
-]);
 
 const matchesWireReleaseProof: (value: unknown) => value is ReleaseProof = wireObject([
   ["closeId", (member) => wireInteger(member, 0n, 18446744073709551615n)],
@@ -567,7 +561,6 @@ const wireValues = {
   ["PublicationView"]: matchesWirePublicationView,
   ["QueueRequest"]: matchesWireQueueRequest,
   ["RealmID"]: matchesWireRealmID,
-  ["RecordedProof"]: matchesWireRecordedProof,
   ["ReleaseProof"]: matchesWireReleaseProof,
   ["ReleaseRef"]: matchesWireReleaseRef,
   ["ResumeRealmRequest"]: matchesWireResumeRealmRequest,
@@ -719,7 +712,6 @@ export interface Execution {
   readonly realm: string;
   readonly profile: Profile;
   readonly state: AttemptState;
-  readonly recordedProofs?: readonly RecordedProof[];
   readonly exit?: Exit;
 }
 
@@ -821,11 +813,6 @@ export interface QueueRequest {
 }
 
 export type RealmID = string;
-
-export interface RecordedProof {
-  readonly scope: string;
-  readonly id: string;
-}
 
 export interface ReleaseProof {
   readonly closeId: import("@frame/sdk/json").JSONNumber;

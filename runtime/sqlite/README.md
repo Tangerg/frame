@@ -109,12 +109,12 @@ Drivers construct the Host vocabulary `host.Attempt`, `host.ExitProof`,
   `ApproveUse` returns the commit state separately from diagnostics; `SettleUse`
   records the Host's `frame.ReleaseProof` after comparing the stored request.
   After reopening, `ReleaseRealmUse` requires the Realm's exit proof.
-- `Attempt`, `Use`, `PendingAttempts`, `ExecutionUses`, `ExecutionDependencies`
+- `Attempt`, `Use`, `PendingAttempts`, `UnsettledUses`, `ExecutionDependencies`
   and `ObserveProtection` read verified records in one committed view. A runner
   crash, lost connection or new epoch never proves exit.
-- Replaying the same proof is idempotent and a different proof conflicts.
-  Releases run under `Admission.Maintenance`. Corruption found while advancing
-  protection raises the recovery barrier.
+- An attempt and a Use each exit once. The first proof stands, and a later one
+  can only complete its handoff. Releases run under `Admission.Maintenance`.
+  Corruption found while advancing protection raises the recovery barrier.
 
 `Config.MaxRequestBytes` (default 1 MiB) bounds submissions, raw installation
 configuration bytes and protection records. Exit proofs use their own

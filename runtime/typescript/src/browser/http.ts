@@ -12,10 +12,8 @@ import {
 } from "../protocol.generated.js";
 import type {
   AcquireRequest,
-  CloseProof,
   DecisionResult,
-  LocalPlan,
-  PlanAdmissionDecision,
+  ExitScope,
   Poll,
   PublicationRequest,
   PublicationResult,
@@ -143,8 +141,8 @@ export class HTTPControl implements HostControl {
     return this.#lifetime.close(signal);
   }
 
-  admitPlan(plan: LocalPlan, signal?: AbortSignal): Promise<PlanAdmissionDecision> {
-    return this.#request("admitPlan", plan, signal);
+  admitPlan(executionId: string, signal?: AbortSignal): Promise<void> {
+    return this.#request("admitPlan", executionId, signal);
   }
   ready(report: ReadyReport, signal?: AbortSignal): Promise<DecisionResult> {
     return this.#request("ready", report, signal);
@@ -170,8 +168,8 @@ export class HTTPControl implements HostControl {
   withdraw(request: Withdrawal, signal?: AbortSignal): Promise<DecisionResult> {
     return this.#request("withdraw", request, signal);
   }
-  prove(proof: CloseProof, signal?: AbortSignal): Promise<void> {
-    return this.#request("prove", proof, signal);
+  prove(exited: ExitScope, signal?: AbortSignal): Promise<void> {
+    return this.#request("prove", exited, signal);
   }
   poll(input: ControlInputs["poll"], signal?: AbortSignal): Promise<Poll> {
     return this.#request("poll", input, signal);

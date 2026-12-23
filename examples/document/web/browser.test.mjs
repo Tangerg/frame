@@ -125,7 +125,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     const originalExit = Promise.withResolvers();
     const observeOriginalExit = async (route) => {
       const request = route.request().postDataJSON();
-      if (request.method !== "prove" || request.input.scopeKind !== "execution") {
+      if (request.method !== "prove" || request.input.useId) {
         await route.continue();
         return;
       }
@@ -157,7 +157,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     const previewRelease = page.waitForResponse((response) => {
       if (!response.url().endsWith("/frame/control")) return false;
       const request = response.request().postDataJSON();
-      return request.method === "prove" && request.input.scopeKind === "use";
+      return request.method === "prove" && !!request.input.useId;
     });
     await page.locator("#task").fill(blocker);
     assert.equal(await page.locator("iframe.document-preview").isVisible(), false);
@@ -232,26 +232,21 @@ test("real browser preview, original proofs, Host recovery and publication", { t
       observer.observe(document.querySelector("#preview"), { childList: true, subtree: true });
       globalThis.previewObserver = observer;
     });
-    let dropped = false,
-      droppedProof,
+    let droppedProof,
       repeated = false;
     let observedDrop;
     const drop = new Promise((resolve) => (observedDrop = resolve));
     await page.route("**/frame/control", async (route) => {
-      const body = route.request().postDataJSON();
-      if (body.method === "prove") {
-        if (!dropped) {
+      const body = route.request().postData();
+      if (JSON.parse(body).method === "prove") {
+        if (!droppedProof) {
           await recordExitProof(route);
-          dropped = true;
           droppedProof = body;
           await route.abort("failed");
           observedDrop();
           return;
         }
-        if (body.input.closeId === droppedProof.input.closeId) {
-          assert.deepEqual(body, droppedProof);
-          repeated = true;
-        }
+        if (body === droppedProof) repeated = true;
       }
       await route.continue();
     });

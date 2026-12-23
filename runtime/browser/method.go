@@ -68,7 +68,7 @@ func acknowledgement[I any](name methodName, effect methodEffect, call func(*Bri
 }
 
 var controlMethods = []controlMethod{
-	requestMethod(admitPlanMethod, mutates, (*Bridge).AdmitPlan),
+	acknowledgement(admitPlanMethod, mutates, (*Bridge).AdmitPlan),
 	requestMethod(readyMethod, mutates, (*Bridge).Ready),
 	requestMethod(acquireMethod, mutates, (*Bridge).Acquire),
 	acknowledgement(validateUseMethod, observes, (*Bridge).ValidateUse),

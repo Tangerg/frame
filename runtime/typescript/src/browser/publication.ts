@@ -7,7 +7,6 @@ import type { DecisionResult, PublicationRequest, ObjectRef, PublicationResult }
 import { sameObject } from "./identity.js";
 import { isControlRefusal, type ConnectionState, type ControlChannel } from "./control.js";
 import type { ExecutionResources } from "./execution.js";
-import type { ProofOutbox, ProofReservation } from "./outbox.js";
 
 export interface PublicationHandle {
   readonly operationId: string;
@@ -19,7 +18,6 @@ export interface PublicationHandle {
 
 export class PublicationReceipt {
   #outcome: PublicationResult = Object.freeze({ decision: "unknown" });
-  #withdrawalConfirmed = false;
 
   constructor(
     readonly operationId: string,
@@ -65,16 +63,6 @@ export class PublicationReceipt {
     if (this.#outcome.decision !== "unknown") return;
     this.#outcome = Object.freeze({ decision: "unknown", problem: "invalid publication acknowledgement" });
   }
-
-  acknowledgeWithdrawal(): void {
-    if (this.#outcome.decision !== "accepted")
-      throw new RealmError("invalid_plan", "publication must be accepted before withdrawal");
-    this.#withdrawalConfirmed = true;
-  }
-
-  get withdrawalConfirmed(): boolean {
-    return this.#withdrawalConfirmed;
-  }
 }
 
 export interface PublicationChannel {
@@ -93,7 +81,6 @@ interface ActivePublication {
   readonly request: PublicationRequest;
   readonly lifetime: Lifetime;
   readonly execution: ExecutionResources;
-  readonly reservation: ProofReservation;
   readonly channel: () => PublicationChannel;
 }
 
@@ -105,21 +92,17 @@ export class Publication<M, V> {
   private constructor(
     execution: ExecutionResources,
     content: PublicationContent<M, V>,
-    outbox: ProofOutbox,
     channel: () => PublicationChannel,
   ) {
     const owner = execution.instance.lifetime;
     const operationId = crypto.randomUUID();
     const metadataJson = canonicalJSON(content.metadata);
-    const reservation = outbox.reserve();
-    let lifetime: Lifetime | undefined;
+    const lifetime = owner.branch(`publication:${operationId}`);
     let object: ObjectRef;
     try {
-      lifetime = owner.branch(`publication:${operationId}`);
       object = execution.stageContribution(content.point, content.key, content.value, lifetime);
     } catch (error) {
-      lifetime?.beginClose();
-      reservation.cancel();
+      lifetime.beginClose();
       throw error;
     }
     const request: PublicationRequest = captureProtocol("PublicationRequest", {
@@ -131,7 +114,7 @@ export class Publication<M, V> {
       metadataJson,
     });
     this.#receipt = new PublicationReceipt(operationId, object);
-    this.#active = { request, lifetime, execution, reservation, channel };
+    this.#active = { request, lifetime, execution, channel };
     this.view = publicationView(this.#receipt, this);
     lifetime.observeExit((outcome) => this.#release(outcome));
   }
@@ -139,10 +122,9 @@ export class Publication<M, V> {
   static start<M, V>(
     execution: ExecutionResources,
     content: PublicationContent<M, V>,
-    outbox: ProofOutbox,
     channel: () => PublicationChannel,
   ): Promise<PublicationHandle> {
-    return new Publication(execution, content, outbox, channel).#publish();
+    return new Publication(execution, content, channel).#publish();
   }
 
   async #publish(): Promise<PublicationHandle> {
@@ -200,10 +182,7 @@ export class Publication<M, V> {
     const result = await channel.channel.observe((control, signal) =>
       control.withdraw({ authority: active.request.authority, operationId: accepted.operationId }, signal),
     );
-    if (result.decision === "accepted") {
-      this.#receipt.acknowledgeWithdrawal();
-      await active.lifetime.close();
-    }
+    if (result.decision === "accepted") await active.lifetime.close();
     return result;
   }
 
@@ -215,22 +194,9 @@ export class Publication<M, V> {
   }
 
   #release(outcome: CloseOutcome): void {
-    if (outcome.status !== "released" || !this.#active) return;
-    const { execution, reservation } = this.#active;
-    execution.forgetReleasedObject(this.#receipt.object);
+    if (outcome.status !== "released") return;
+    this.#active?.execution.forgetReleasedObject(this.#receipt.object);
     this.#active = undefined;
-    if (this.#receipt.withdrawalConfirmed) {
-      reservation.record(
-        execution.exitProof(outcome.closeId, {
-          scopeKind: "publication",
-          publicationOperationId: this.#receipt.operationId,
-        }),
-      );
-    } else {
-      // Only an acknowledged withdrawal has an independent publication exit.
-      // Execution retirement covers accepted or uncertain objects not withdrawn.
-      reservation.cancel();
-    }
   }
 }
 

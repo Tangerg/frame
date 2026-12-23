@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { callbackFailures } from "../../../../scripts/testdata/callback-observation.test.fixture.js";
 import { defineUnit, type Lifetime, type Unit } from "@frame/sdk";
-import { PROTOCOL, type CloseProof, type ScopeRef, type LocalPlan, type Poll } from "../protocol.generated.js";
+import { PROTOCOL, type ExitScope, type ScopeRef, type LocalPlan, type Poll } from "../protocol.generated.js";
 import type { HostControl } from "./control.js";
 import { ControlPump, type PumpOptions } from "./pump.js";
 import { Runtime } from "./runtime.js";
@@ -36,7 +36,7 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
     throw new Error("unexpected control operation");
   };
   const control: HostControl = {
-    admitPlan: vi.fn<HostControl["admitPlan"]>(async () => "admitted"),
+    admitPlan: vi.fn<HostControl["admitPlan"]>(async () => {}),
     ready: vi.fn<HostControl["ready"]>(async (report) => {
       pending.plans = pending.plans.filter((plan) => plan.execution.id !== report.execution.id);
       return { decision: "accepted" };
@@ -49,9 +49,8 @@ function fixture(units: readonly Unit[], preparationCapacity = 2) {
         );
       return { ...idle, ...pending };
     }),
-    prove: vi.fn<HostControl["prove"]>(async (proof) => {
-      if (proof.scopeKind === "execution")
-        pending.plans = pending.plans.filter((plan) => plan.execution.id !== proof.execution.id);
+    prove: vi.fn<HostControl["prove"]>(async (exited) => {
+      pending.plans = pending.plans.filter((plan) => plan.execution.id !== exited.executionId);
     }),
     acquire: unexpected,
     validateUse: unexpected,
@@ -254,7 +253,7 @@ describe("control pump ownership", () => {
       polling.resolve();
       return held.promise;
     });
-    const recorded = Promise.withResolvers<CloseProof>();
+    const recorded = Promise.withResolvers<ExitScope>();
     const prove = vi.mocked(f.control.prove).getMockImplementation()!;
     vi.mocked(f.control.prove).mockImplementationOnce(async (proof) => {
       await prove(proof);
@@ -264,7 +263,7 @@ describe("control pump ownership", () => {
     try {
       await polling.promise;
       await execution.close();
-      expect((await recorded.promise).execution).toEqual(execution.identity);
+      expect(await recorded.promise).toEqual({ executionId: execution.identity.id });
       expect(f.control.poll).toHaveBeenCalledOnce();
     } finally {
       held.resolve(idle);

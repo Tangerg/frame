@@ -209,14 +209,6 @@ CREATE TABLE frame_realms (
     length(CAST(id AS BLOB))+length(CAST(operation_id AS BLOB))+length(CAST(resume_verifier AS BLOB))
   ) VIRTUAL
 );
-CREATE TABLE frame_exit_proofs (
-  attempt_id TEXT NOT NULL REFERENCES frame_attempts(id),
-  scope TEXT NOT NULL,
-  proof_id TEXT NOT NULL,
-  evidence BLOB NOT NULL,
-  PRIMARY KEY(attempt_id,proof_id),
-  UNIQUE(attempt_id,scope)
-);
 ` + realmReceiptSchema + realmHistoryTriggers("frame_realms") + realmHistoryTriggers("frame_realm_receipts")
 
 // sqlStrings renders closed state values as an SQL list; the values are

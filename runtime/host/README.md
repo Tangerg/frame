@@ -142,9 +142,9 @@ Catalog membership alone decides visibility. Each Point publication captures its
 metadata as immutable JSON; typed reads decode their own Go values and wire
 consumers use `CandidateRef.MetadataJSON()`. Withdrawing a publication drops the
 catalog reference and frees its publication slot. An accepted Use keeps the
-value until release. Each instance remembers its publication operation IDs
-until retirement, so replay cannot resurrect withdrawn membership. Watches
-keep their owner's cancellation cause after the stream closes.
+value until release. `Publish` returns only after it changed the catalog or
+failed, so a caller never has to repeat it to learn its outcome. Watches keep
+their owner's cancellation cause after the stream closes.
 
 `Capture` records the contract, rule and number of ordered roots for each
 selection, including empty groups. Changing the grouping changes the binding

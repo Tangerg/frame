@@ -164,33 +164,6 @@ func (c *catalog) bound(instance *unitInstance, source frame.ExportRef) (*public
 	return value, nil
 }
 
-func (i *unitInstance) publish(operationID string, request *preparedExport) (*publication, error) {
-	catalog := &i.host.catalog
-	if id, used := i.publicationOperations[operationID]; used {
-		original := catalog.live[id]
-		if original == nil || original.prepared != request {
-			return nil, ErrStaleBinding
-		}
-		return original, nil
-	}
-	if len(i.publicationOperations) >= i.host.limits.MaxPublicationOperations {
-		return nil, fmt.Errorf("%w: publication operations", frame.ErrCapacity)
-	}
-	if err := catalog.reserve(1); err != nil {
-		return nil, err
-	}
-	if catalog.byInstance[i][request.source.Export] != nil {
-		return nil, fmt.Errorf("%w: export is already published", frame.ErrInvalid)
-	}
-	value := newPublication(request, false)
-	if i.publicationOperations == nil {
-		i.publicationOperations = make(map[string]string)
-	}
-	i.publicationOperations[operationID] = value.id
-	catalog.publish(value)
-	return value, nil
-}
-
 // Portable calls may cross Realms, but a binding has no per-provider Realm
 // override. Recovery must realize the same affinity throughout the held graph.
 func (m *catalogMember) reconstructionErrorIn(realm RealmID) error {
@@ -203,15 +176,11 @@ func (m *catalogMember) reconstructionErrorIn(realm RealmID) error {
 	return nil
 }
 
+// Publication is one membership of a prepared export and the Point revision
+// that it joined.
 type Publication struct {
-	ID         string
-	Source     frame.ExportRef
-	InstanceID string
-	Revision   uint64
-}
-
-func (m *catalogMember) view() Publication {
-	return Publication{ID: m.id, Source: m.source, InstanceID: m.instanceID, Revision: m.revision}
+	ID       string
+	Revision uint64
 }
 
 func (h *hostState) prepareSetupExports(ctx context.Context, instance *unitInstance, exports []frame.ExportValue) ([]*publication, error) {
@@ -266,9 +235,8 @@ func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, e
 	return &preparedExport{source: instance.binding.Source.Export(export.Name, export.Contract), metadata: metadata, value: export.Value, instance: instance}, nil
 }
 
-// PublicationRequest fixes one native implementation and metadata snapshot. A
-// replay must retain this request because arbitrary Go values have no structural
-// identity that can safely distinguish implementations, closures or pointers.
+// PublicationRequest is an admitted native value with a detached metadata
+// snapshot. The value it was prepared from can change without changing it.
 type PublicationRequest struct{ *preparedExport }
 
 // Valid reports whether the request fixes a prepared export; the zero request does not.
@@ -309,14 +277,11 @@ func (h *hostState) PreparePublication(ctx context.Context, instanceID string, v
 	return PublicationRequest{preparedExport: prepared}, nil
 }
 
-// A returned error proves this call did not publish. An earlier successful
-// operation remains authoritative and can only be replayed with its request.
-func (h *hostState) Publish(ctx context.Context, operationID string, request PublicationRequest) (Publication, error) {
+// Publish adds a prepared export to its Point until it is withdrawn. A returned
+// error proves that this call published nothing.
+func (h *hostState) Publish(ctx context.Context, request PublicationRequest) (Publication, error) {
 	if request.preparedExport == nil || request.instance.host != h {
 		return Publication{}, frame.ErrInvalid
-	}
-	if err := frame.ValidateName("publication operation", operationID); err != nil {
-		return Publication{}, err
 	}
 	var result Publication
 	err := h.admission.Admit(ctx, func(context.Context) error {
@@ -329,28 +294,18 @@ func (h *hostState) Publish(ctx context.Context, operationID string, request Pub
 		if err := instance.validateServingLocked(); err != nil {
 			return err
 		}
-		value, err := instance.publish(operationID, request.preparedExport)
-		if err != nil {
+		if err := h.catalog.reserve(1); err != nil {
 			return err
 		}
-		result = value.view()
+		if h.catalog.byInstance[instance][request.source.Export] != nil {
+			return fmt.Errorf("%w: export is already published", frame.ErrInvalid)
+		}
+		value := newPublication(request.preparedExport, false)
+		h.catalog.publish(value)
+		result = Publication{ID: value.id, Revision: value.revision}
 		return nil
 	})
 	return result, err
-}
-
-func (h *hostState) Publication(instanceID, operationID string) (Publication, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	instance := h.resident.byID[instanceID]
-	if instance == nil {
-		return Publication{}, ErrUnavailable
-	}
-	value := h.catalog.live[instance.publicationOperations[operationID]]
-	if value == nil {
-		return Publication{}, ErrUnavailable
-	}
-	return value.view(), nil
 }
 
 func (h *hostState) Withdraw(ctx context.Context, id string) error {

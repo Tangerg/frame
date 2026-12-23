@@ -86,7 +86,7 @@ func (b *Bridge) publishObject(ctx context.Context, request PublicationRequest) 
 	if err != nil {
 		return framehost.Publication{}, err
 	}
-	return b.config.Host.Publish(ctx, request.OperationID, prepared)
+	return b.config.Host.Publish(ctx, prepared)
 }
 
 func (b *Bridge) Publication(ctx context.Context, token, operationID string) (PublicationResult, error) {
@@ -126,15 +126,7 @@ func (b *Bridge) Withdraw(ctx context.Context, token string, request Withdrawal)
 	if result.Publication == nil {
 		return DecisionResult{Decision: result.Decision, Problem: result.Problem}, nil
 	}
-	original := result.Publication
-	live, err := b.config.Host.Publication(original.Object.Export.InstanceID, original.OperationID)
-	if errors.Is(err, framehost.ErrUnavailable) {
-		return DecisionResult{Decision: Accepted}, nil
-	}
-	if err != nil || live.ID != original.ID {
-		return DecisionResult{}, errors.Join(framehost.ErrStaleBinding, err)
-	}
-	err = b.config.Host.Withdraw(ctx, live.ID)
+	err = b.config.Host.Withdraw(ctx, result.Publication.ID)
 	if err != nil && !errors.Is(err, framehost.ErrUnavailable) {
 		return rejectedDecision(classifyProblem(err).message), nil
 	}

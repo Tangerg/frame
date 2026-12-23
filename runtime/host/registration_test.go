@@ -406,14 +406,14 @@ func TestMultiPointCaptureValidatesItsWholeReadSet(t *testing.T) {
 			case "unselected member":
 				err = host.Withdraw(ctx, firstCandidates[1].ID())
 			case "empty point":
-				_, err = host.Publish(ctx, "empty-added", preparePublication(t, host, instanceID, frame.Offer("new-empty-member", empty).Value("new", "new-value")))
+				_, err = host.Publish(ctx, preparePublication(t, host, instanceID, frame.Offer("new-empty-member", empty).Value("new", "new-value")))
 			case "metadata":
 				// Membership metadata is immutable. A revision publishes a new
 				// member under the same logical source after withdrawing the old.
 				testcheck.NoError(t, host.Withdraw(ctx, firstCandidates[1].ID()))
-				_, err = host.Publish(ctx, "metadata-revised", preparePublication(t, host, instanceID, frame.Offer("other", first).Value("now preferred", "unused-value")))
+				_, err = host.Publish(ctx, preparePublication(t, host, instanceID, frame.Offer("other", first).Value("now preferred", "unused-value")))
 			case "unrelated point":
-				_, err = host.Publish(ctx, "unrelated-added", preparePublication(t, host, instanceID, frame.Offer("another-unrelated", unrelated).Value("new", "new-value")))
+				_, err = host.Publish(ctx, preparePublication(t, host, instanceID, frame.Offer("another-unrelated", unrelated).Value("new", "new-value")))
 			}
 			testcheck.NoError(t, err)
 			committed := false

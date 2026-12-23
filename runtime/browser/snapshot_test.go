@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -19,6 +20,15 @@ func (e *bridgeEnvironment) snapshot(points ...frame.ContractRef) browser.Snapsh
 	snapshot, err := e.bridge.Snapshot(e.ctx, e.credentials.Token, points)
 	testcheck.NoError(e.t, err)
 	return snapshot
+}
+
+func (e *bridgeEnvironment) published(point frame.ContractRef, export string) bool {
+	e.t.Helper()
+	snapshot, err := e.host.SnapshotIn(e.ctx, e.credentials.Realm, point)
+	testcheck.NoError(e.t, err)
+	members, err := snapshot.Candidates(point)
+	testcheck.NoError(e.t, err)
+	return slices.ContainsFunc(members, func(member framehost.CandidateRef) bool { return member.Source().Export == export })
 }
 
 func TestSnapshotReadsConfiguredPointsForALiveRealm(t *testing.T) {

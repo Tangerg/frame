@@ -334,8 +334,6 @@ func TestFullRealmHistoryRefusesNewEffectsAndPreservesOriginalCleanup(t *testing
 	publication.OperationID = "unadmitted-publication"
 	_, err = e.bridge.Publish(e.ctx, e.credentials.Token, publication)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new publication escaped history capacity")
-	_, err = e.host.Publication(plan.Execution.ID, publication.OperationID)
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "capacity rejection followed a publication effect")
 	_, err = e.bridge.OpenRealm(e.ctx, "another-realm", "abcdef0123456789abcdef0123456789")
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "new Realm escaped history capacity")
 	resumed, err := e.bridge.OpenRealm(e.ctx, "open-test", "0123456789abcdef0123456789abcdef")

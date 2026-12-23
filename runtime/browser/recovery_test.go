@@ -334,8 +334,7 @@ func TestPublicationInterruptionRetainsOriginalFailure(t *testing.T) {
 	changed.MetadataJSON = `"safe"`
 	_, err = e.bridge.Publish(e.ctx, e.credentials.Token, changed)
 	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "interrupted operation admitted another request")
-	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "interrupted operation published")
+	testcheck.Equal(t, e.published(point.Ref(), "dynamic"), false, "interrupted operation published")
 	_, err = e.store.RealmReceipt(e.ctx, request.OperationID)
 	testcheck.ErrorIs(t, err, nil, "receipt not archived")
 }

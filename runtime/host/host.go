@@ -30,23 +30,21 @@ type Config struct {
 // Limits bound every record a Host retains on behalf of its callers. A
 // zero limit selects its default.
 type Limits struct {
-	MaxInstallations         int
-	MaxPublications          int
-	MaxPublicationOperations int
-	MaxWatches               int
-	WatchBuffer              int
-	MaxUses                  int
-	MaxEventRoutes           int
+	MaxInstallations int
+	MaxPublications  int
+	MaxWatches       int
+	WatchBuffer      int
+	MaxUses          int
+	MaxEventRoutes   int
 }
 
 const (
-	defaultMaxInstallations         = 4096
-	defaultMaxPublications          = 4096
-	defaultMaxPublicationOperations = 8192
-	defaultMaxWatches               = 1024
-	defaultWatchBuffer              = 64
-	defaultMaxUses                  = 4096
-	defaultMaxEventRoutes           = 4096
+	defaultMaxInstallations = 4096
+	defaultMaxPublications  = 4096
+	defaultMaxWatches       = 1024
+	defaultWatchBuffer      = 64
+	defaultMaxUses          = 4096
+	defaultMaxEventRoutes   = 4096
 )
 
 func (l Limits) resolve() (Limits, error) {
@@ -58,7 +56,6 @@ func (l Limits) resolve() (Limits, error) {
 	}{
 		{"installations", &l.MaxInstallations, defaultMaxInstallations},
 		{"publications", &l.MaxPublications, defaultMaxPublications},
-		{"publication operations", &l.MaxPublicationOperations, defaultMaxPublicationOperations},
 		{"watches", &l.MaxWatches, defaultMaxWatches},
 		{"watch buffer", &l.WatchBuffer, defaultWatchBuffer},
 		{"uses", &l.MaxUses, defaultMaxUses},

@@ -109,7 +109,7 @@ func TestSameContributionKeyKeepsOldAndNewUsesDistinct(t *testing.T) {
 	oldUse, err := host.Acquire(ctx, oldPlan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Withdraw(ctx, oldCandidate.ID()))
-	publication, err := host.Publish(ctx, "replace-original-key", preparePublication(t, host, instanceID, frame.Offer("value", point).Value("new", func() string { return "new implementation" })))
+	publication, err := host.Publish(ctx, preparePublication(t, host, instanceID, frame.Offer("value", point).Value("new", func() string { return "new implementation" })))
 	testcheck.NoError(t, err)
 	newCandidate, newSelection, newPlan := capture()
 	if oldCandidate.Source() != newCandidate.Source() || oldCandidate.ID() == newCandidate.ID() || publication.ID != newCandidate.ID() {

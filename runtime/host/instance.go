@@ -135,9 +135,6 @@ type unitInstance struct {
 	startGrant  ScopeGrant
 	startClaims map[*startClaim]struct{}
 
-	// Receipts retain the original ID after withdrawal, without retaining payloads.
-	publicationOperations map[string]string
-
 	preparation unitPreparation
 
 	// Only this worker drains preparation and consumers. The barrier admits
@@ -391,7 +388,6 @@ func (i *unitInstance) withdrawLocked() {
 		_ = i.resource.ConfirmReleased(causes.Join(outcome.Err()))
 		h.mu.Lock()
 		h.resident.remove(i)
-		i.publicationOperations = nil
 		i.plugin = frame.Plugin{}
 		i.native = nil
 		i.configuration = nil

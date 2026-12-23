@@ -311,7 +311,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	testcheck.NoError(t, e.Host().Withdraw(ctx, originalID))
 	request, err := e.Host().PreparePublication(ctx, instanceID, frame.Offer("tail", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "tail", Order: 20}, marked("new remainder")))
 	testcheck.NoError(t, err)
-	_, err = e.Host().Publish(ctx, "replace-tail", request)
+	_, err = e.Host().Publish(ctx, request)
 	testcheck.NoError(t, err)
 	release()
 	firstResult := <-finished

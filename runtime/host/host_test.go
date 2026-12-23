@@ -184,7 +184,7 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 	use, err := host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
 	request := preparePublication(t, host, setup.InstanceID(), frame.Offer("dynamic", point).Value(map[string]string{"label": "two"}, func() string { return "two" }))
-	_, err = host.Publish(ctx, "publish-2", request)
+	_, err = host.Publish(ctx, request)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "the live setup export occupies the only catalog slot")
 	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
 	_, err = host.Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
@@ -193,11 +193,13 @@ func TestPointReadSetMetadataAndWithdrawal(t *testing.T) {
 		testcheck.Equal(t, values[0](), "one", "old use value changed")
 		return nil
 	}))
-	dynamic, err := host.Publish(ctx, "publish-2", request)
+	dynamic, err := host.Publish(ctx, request)
 	testcheck.NoError(t, err)
-	testcheck.Equal(t, dynamic.Source.Export, "dynamic", "wrong dynamic identity")
 	next, _ := host.Snapshot(ctx, point.Ref())
 	dynamicCandidates, _ := framehost.Candidates(next, point)
+	if len(dynamicCandidates) != 1 || dynamicCandidates[0].ID() != dynamic.ID || dynamicCandidates[0].Source().Export != "dynamic" {
+		t.Fatalf("publication did not become the only member: %+v, %+v", dynamic, dynamicCandidates)
+	}
 	nextSelection, _ := framehost.Select(next, point, "all@1", dynamicCandidates...)
 	nextPlan, err := framehost.Capture(next, nextSelection.Ref())
 	testcheck.NoError(t, err)

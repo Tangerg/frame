@@ -534,8 +534,7 @@ func TestPublicationRefusalRemainsObservableAfterAdmissionRecovers(t *testing.T)
 	if err != nil || retried.Decision != browser.Rejected {
 		t.Fatalf("original identity did not preserve its refusal: %+v %v", retried, err)
 	}
-	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "refused publication changed the catalog")
+	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), false, "refused publication changed the catalog")
 	request.OperationID = "new-intent"
 	if result, err := e.bridge.Publish(e.ctx, e.credentials.Token, request); err != nil || result.Decision != browser.Accepted {
 		t.Fatalf("new publication after recovery: %+v %v", result, err)
@@ -569,21 +568,18 @@ func TestWithdrawalRetriesTheOriginalPublicationAfterCancellation(t *testing.T) 
 	if result, err := e.bridge.Withdraw(cancelled, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Rejected {
 		t.Fatalf("cancelled withdrawal became uncertain: %+v %v", result, err)
 	}
-	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
-	testcheck.ErrorIs(t, err, nil, "cancelled withdrawal removed the publication")
+	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), true, "cancelled withdrawal removed the publication")
 	for range 2 {
 		if result, err := e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal); err != nil || result.Decision != browser.Accepted {
 			t.Fatalf("original publication did not converge after cancellation: %+v %v", result, err)
 		}
 	}
-	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "acknowledged withdrawal left the publication visible")
+	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), false, "acknowledged withdrawal left the publication visible")
 	request.OperationID = "replacement"
 	if next, err := e.bridge.Publish(e.ctx, e.credentials.Token, request); err != nil || next.Decision != browser.Accepted {
 		t.Fatalf("new publication: %+v, %v", next, err)
 	}
 	_, err = e.bridge.Withdraw(e.ctx, e.credentials.Token, withdrawal)
 	testcheck.NoError(t, err)
-	_, err = e.host.Publication(plan.Execution.ID, request.OperationID)
-	testcheck.ErrorIs(t, err, nil, "old withdrawal removed the replacement")
+	testcheck.Equal(t, e.published(e.first.Ref(), "dynamic"), true, "old withdrawal removed the replacement")
 }

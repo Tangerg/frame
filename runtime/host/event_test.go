@@ -76,7 +76,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 		t.Fatalf("opening watch: revision=%d, err=%v, watch=%v", revision, err, watch.Err())
 	}
 	for _, name := range []string{"one", "two"} {
-		_, err := host.Publish(ctx, name, preparePublication(t, host, setup.InstanceID(), frame.Offer(name, point).Value(name, name)))
+		_, err := host.Publish(ctx, preparePublication(t, host, setup.InstanceID(), frame.Offer(name, point).Value(name, name)))
 		testcheck.NoError(t, err)
 	}
 	testcheck.ErrorIs(t, watch.Err(), framehost.ErrResyncRequired, "overflow reason unavailable before draining")
@@ -90,7 +90,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 	testcheck.ErrorIs(t, watch.Err(), framehost.ErrResyncRequired, "revision gap silently dropped")
 	_, replacement, err := host.Watch(ctx, other.Ref())
 	testcheck.NoError(t, err)
-	result, err := host.Publish(ctx, "other-change", preparePublication(t, host, setup.InstanceID(), frame.Offer("changed", other).Value("changed", "changed")))
+	result, err := host.Publish(ctx, preparePublication(t, host, setup.InstanceID(), frame.Offer("changed", other).Value("changed", "changed")))
 	testcheck.NoError(t, err)
 	for _, subscriber := range []framehost.Watch{unrelated, replacement} {
 		change := testcheck.Await(t, ctx, subscriber.Changes(), "other contract change")
@@ -543,7 +543,7 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 				t.Fatalf("original candidate: %v, %v", candidates, err)
 			}
 			testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
-			_, err = host.Publish(ctx, "replacement", preparePublication(t, host, providerID, frame.Offer("input", point).Value("dynamic", "dynamic-value")))
+			_, err = host.Publish(ctx, preparePublication(t, host, providerID, frame.Offer("input", point).Value("dynamic", "dynamic-value")))
 			testcheck.NoError(t, err)
 			err = host.Admission().Admit(ctx, func(admitted context.Context) error {
 				_, err := host.ValidatePlanUnder(admitted, plan)
@@ -645,7 +645,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 		t.Fatalf("original candidate: %v, %v", candidates, err)
 	}
 	testcheck.NoError(t, host.Withdraw(ctx, candidates[0].ID()))
-	_, err = host.Publish(ctx, "replacement", preparePublication(t, host, providerID, frame.Offer("input", point).Value("dynamic", "dynamic-value")))
+	_, err = host.Publish(ctx, preparePublication(t, host, providerID, frame.Offer("input", point).Value("dynamic", "dynamic-value")))
 	testcheck.NoError(t, err)
 	unblock()
 	testcheck.ErrorIs(t, <-finished, framehost.ErrUnavailable, "slow setup outlived its original export admission")
@@ -810,7 +810,7 @@ func TestWithdrawnPayloadsLiveOnlyThroughTheirAcceptedUse(t *testing.T) {
 	running, err := host.StartUnit(ctx, scope, frame.UnitRef{InstallationID: "publisher", Release: plugin.Revision(), UnitID: "main"})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, running.Stop(testContext(t))) })
-	_, err = host.Publish(ctx, "publish", preparePublication(t, host, running.ID(), offer("dynamic")))
+	_, err = host.Publish(ctx, preparePublication(t, host, running.ID(), offer("dynamic")))
 	testcheck.NoError(t, err)
 	snapshot, err := host.Snapshot(ctx, point.Ref())
 	testcheck.NoError(t, err)
@@ -896,8 +896,6 @@ func TestPublicationRejectsFencedGrantBeforeMetadataPreparation(t *testing.T) {
 	if err == nil || prepared {
 		t.Fatalf("revoked publisher reached metadata preparation: prepared=%v error=%v", prepared, err)
 	}
-	_, err = host.Publication(running.ID(), "revoked-publication")
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "revoked publisher retained a publication")
 }
 
 func TestPublicationRechecksOriginalGrantAfterMetadataPreparation(t *testing.T) {
@@ -914,8 +912,6 @@ func TestPublicationRechecksOriginalGrantAfterMetadataPreparation(t *testing.T) 
 	if err == nil || !prepared || request.Valid() {
 		t.Fatalf("revoked preparation produced publication authority: prepared=%v request=%v error=%v", prepared, request, err)
 	}
-	_, err = host.Publication(running.ID(), "revoked-during-preparation")
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "late publication entered the catalog")
 }
 
 func preparePublication(t *testing.T, host framehost.Host, instanceID string, value frame.ExportValue) framehost.PublicationRequest {
@@ -925,36 +921,17 @@ func preparePublication(t *testing.T, host framehost.Host, instanceID string, va
 	return request
 }
 
-func TestPublicationReplayRetainsItsOriginalIdentity(t *testing.T) {
+func TestExportNameIsPublicOnceAtATime(t *testing.T) {
 	host, _, running, point := scopedPublisher(t)
-	value := frame.Offer("dynamic", point).Value("metadata", "value")
-	request := preparePublication(t, host, running.ID(), value)
-	first, err := host.Publish(t.Context(), "original", request)
+	request := preparePublication(t, host, running.ID(), frame.Offer("dynamic", point).Value("metadata", "value"))
+	first, err := host.Publish(t.Context(), request)
 	testcheck.NoError(t, err)
-	if replayed, err := host.Publish(t.Context(), "original", request); err != nil || replayed != first {
-		t.Fatalf("replayed request replaced its original prepared value: %+v, %v", replayed, err)
-	}
-	value.Value = "mutated after preparation"
-	value.Metadata = "mutated after preparation"
-	replayed, err := host.Publish(t.Context(), "original", request)
-	if err != nil || replayed != first {
-		t.Fatalf("replay replaced its original publication: first=%+v replay=%+v error=%v", first, replayed, err)
-	}
-	for _, replacement := range []frame.ExportValue{
-		frame.Offer("dynamic", point).Value("different", "value"),
-		frame.Offer("dynamic", point).Value("metadata", "another implementation"),
-		frame.Offer("dynamic", point).Value("metadata", "value"),
-	} {
-		other := preparePublication(t, host, running.ID(), replacement)
-		_, err := host.Publish(t.Context(), "original", other)
-		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "publication identity accepted a different request")
-	}
+	_, err = host.Publish(t.Context(), request)
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "one export name joined its Point twice")
 	testcheck.NoError(t, host.Withdraw(t.Context(), first.ID))
-	_, err = host.Publish(t.Context(), "original", request)
-	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "withdrawn original was republished by replay")
-	next, err := host.Publish(t.Context(), "new-membership", request)
+	next, err := host.Publish(t.Context(), request)
 	if err != nil || next.ID == first.ID {
-		t.Fatalf("new operation reused a withdrawn membership: %+v, %v", next, err)
+		t.Fatalf("republishing did not create a new membership: %+v, %+v, %v", first, next, err)
 	}
 }
 
@@ -962,6 +939,6 @@ func TestPublicationRequestCannotCrossHosts(t *testing.T) {
 	host, _, running, point := scopedPublisher(t)
 	request := preparePublication(t, host, running.ID(), frame.Offer("dynamic", point).Value("metadata", "value"))
 	other := testHost(t, framehost.Config{})
-	_, err := other.Publish(t.Context(), "foreign", request)
+	_, err := other.Publish(t.Context(), request)
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "another host accepted publication authority")
 }

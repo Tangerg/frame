@@ -298,45 +298,19 @@ func TestSubmissionSchemaRejectsImpossibleStates(t *testing.T) {
 	testcheck.Equal(t, next.Sequence, uint64(4), "refused write changed issuance")
 }
 
-func TestPrepareFencesWrongEndpointsAtTheOriginalCount(t *testing.T) {
-	store, owner, admission := testStore(t)
-	for range 3 {
-		_, err := owner.Prepare(t.Context(), []byte("original intent"))
-		testcheck.NoError(t, err)
-	}
-	err := store.transaction(t.Context(), func(tx Executor) error {
-		_, err := tx.ExecContext(t.Context(), `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state)
-			SELECT owner_id,4,digest,request,state FROM frame_submissions WHERE owner_id=? AND sequence=2`, owner.ID())
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(t.Context(), `DELETE FROM frame_submissions WHERE owner_id=? AND sequence=2`, owner.ID())
-		return err
-	})
-	testcheck.NoError(t, err)
-	next, err := owner.Prepare(t.Context(), []byte("later intent"))
-	testcheck.ErrorIs(t, err, ErrIndeterminate, "a retained receipt moved outside its issuance interval")
-	testcheck.Equal(t, next, SubmissionID{}, "a damaged interval issued a submission")
-	testcheck.ErrorIs(t, admission.RecoveryError(), ErrIndeterminate, "a damaged interval left admission open")
-}
-
 func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 	const (
-		corruptEvidence = `UPDATE frame_submissions SET evidence=x'01'`
-		corruptRequest  = `UPDATE frame_submissions SET request=x'01'`
-		missingRow      = `DELETE FROM frame_submissions`
+		changedRequest = `UPDATE frame_submissions SET request=x'01'`
+		missingRow     = `DELETE FROM frame_submissions`
 	)
-	// Each operation reaches the single-row or the ledger scan; together the
-	// rows give both scans every corruption the record validation refuses.
+	// The first three operations read one submission and the others the ledger;
+	// each kind of read meets every corruption the schema cannot refuse.
 	for _, test := range []struct{ operation, corruption string }{
-		{"commit", corruptEvidence},
-		{"commit", corruptRequest},
-		{"settlement", `UPDATE frame_submissions SET state='invalid'`},
+		{"commit", changedRequest},
 		{"settlement", missingRow},
-		{"retain", `UPDATE frame_submissions SET digest='invalid'`},
-		{"recover", corruptRequest},
+		{"retain", changedRequest},
+		{"recover", changedRequest},
 		{"compact", missingRow},
-		{"compact-settled", `UPDATE frame_submissions SET state='not_committed', evidence=x'01'`},
 	} {
 		operation, corruption := test.operation, test.corruption
 		t.Run(operation+"/"+corruption, func(t *testing.T) {
@@ -344,10 +318,8 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 			request := []byte("original intent")
 			id, err := owner.Prepare(t.Context(), request)
 			testcheck.NoError(t, err)
-			for _, query := range []string{`PRAGMA ignore_check_constraints=ON`, corruption, `PRAGMA ignore_check_constraints=OFF`} {
-				_, err := store.db.ExecContext(t.Context(), query)
-				testcheck.NoError(t, err)
-			}
+			_, err = store.db.ExecContext(t.Context(), corruption)
+			testcheck.NoError(t, err)
 			switch operation {
 			case "commit":
 				_, err = owner.Commit(t.Context(), id, request, func(context.Context, Executor) ([]byte, error) {
@@ -362,8 +334,6 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 				err = owner.RetainEvidence(t.Context(), id, "business-recovery")
 			case "compact":
 				err = owner.Compact(t.Context(), id.Sequence)
-			case "compact-settled":
-				err = owner.CompactSettled(t.Context())
 			}
 			if !errors.Is(err, ErrIndeterminate) || admission.RecoveryError() == nil {
 				t.Fatalf("corrupt submission admitted at %s: error=%v recovery=%v", operation, err, admission.RecoveryError())
@@ -372,17 +342,12 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 	}
 }
 
-func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
-	// A maintained count exposes any missing row the same way, so each entry
-	// point needs one position. Only a stale count leaves the scanned
-	// endpoints and row count to find the first, middle and last gap.
+func TestLedgerScanFindsAGapAnywhereInTheRetainedInterval(t *testing.T) {
+	// Each operation scans the whole ledger, so each needs one position of the gap.
 	for _, row := range []struct {
 		operation string
 		sequence  uint64
-	}{
-		{"prepare", 2}, {"recover", 1}, {"compact-settled", 3}, {"reopen", 2},
-		{"reopen-stale-count", 1}, {"reopen-stale-count", 2}, {"reopen-stale-count", 3},
-	} {
+	}{{"recover", 1}, {"reopen", 2}, {"compact-settled", 3}} {
 		operation, sequence := row.operation, row.sequence
 		t.Run(operation+"/"+strconv.FormatUint(sequence, 10), func(t *testing.T) {
 			admission := framehost.NewAdmission()
@@ -399,17 +364,11 @@ func TestMissingIssuedEvidenceFencesTheWholeRetainedInterval(t *testing.T) {
 			_, err = store.db.ExecContext(t.Context(), `DELETE FROM frame_submissions WHERE owner_id=? AND sequence=?`, owner.id, sequence)
 			testcheck.NoError(t, err)
 			switch operation {
-			case "prepare":
-				_, err = owner.Prepare(t.Context(), []byte("later intent"))
 			case "recover":
 				err = owner.RecoverPrepared(t.Context())
 			case "compact-settled":
 				err = owner.CompactSettled(t.Context())
-			case "reopen", "reopen-stale-count":
-				if operation == "reopen-stale-count" {
-					_, err = store.db.ExecContext(t.Context(), `UPDATE frame_owners SET retained_submissions=3 WHERE id=?`, owner.id)
-					testcheck.NoError(t, err)
-				}
+			case "reopen":
 				testcheck.NoError(t, store.Close())
 				admission = framehost.NewAdmission()
 				config.Admission = admission

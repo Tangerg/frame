@@ -58,14 +58,10 @@ func (s *storeAuthority) Attempt(ctx context.Context, id string) (framehost.Atte
 
 // attempt decodes this row as an attempt; any inconsistency is corruption.
 func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecord, err error) {
-	var acknowledged int
-	if err := r.scan(row, &acknowledged); err != nil {
+	if err := r.scan(row, &record.Acknowledged); err != nil {
 		return record, err
 	}
 	defer func() { err = corruptProtection(err) }()
-	if acknowledged != 0 && (acknowledged != 1 || !r.proof.Valid) {
-		return record, errors.New("sqlite: invalid stored exit acknowledgement")
-	}
 	if err := json.Unmarshal(r.request, &record.Attempt, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}
@@ -78,7 +74,6 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 	if !r.proof.Valid {
 		return record, nil
 	}
-	record.Acknowledged = acknowledged == 1
 	if err := json.Unmarshal(r.proof.V, &record.Proof, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}

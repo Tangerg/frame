@@ -125,9 +125,8 @@ CREATE TABLE frame_meta (
 CREATE TABLE frame_owners (
   id TEXT PRIMARY KEY,
   write_set BLOB NOT NULL,
-  next_sequence INTEGER NOT NULL DEFAULT 0 CHECK(next_sequence>=0),
-  compacted_through INTEGER NOT NULL DEFAULT 0 CHECK(compacted_through BETWEEN 0 AND next_sequence),
-  retained_submissions INTEGER NOT NULL DEFAULT 0 CHECK(retained_submissions>=0)
+  issued_through INTEGER NOT NULL DEFAULT 0,
+  compacted_through INTEGER NOT NULL DEFAULT 0 CHECK(compacted_through BETWEEN 0 AND issued_through)
 ) STRICT;
 CREATE TABLE frame_submissions (
   owner_id TEXT NOT NULL REFERENCES frame_owners(id),
@@ -139,16 +138,6 @@ CREATE TABLE frame_submissions (
   CHECK(state='` + string(submissionCommitted) + `' OR evidence IS NULL),
   PRIMARY KEY(owner_id,sequence)
 ) STRICT;
-CREATE TRIGGER frame_submission_insert AFTER INSERT ON frame_submissions BEGIN
-  UPDATE frame_owners SET retained_submissions=retained_submissions+1 WHERE id=NEW.owner_id;
-END;
-CREATE TRIGGER frame_submission_delete AFTER DELETE ON frame_submissions BEGIN
-  UPDATE frame_owners SET retained_submissions=retained_submissions-1 WHERE id=OLD.owner_id;
-END;
-CREATE TRIGGER frame_submission_address BEFORE UPDATE OF owner_id,sequence ON frame_submissions
-WHEN OLD.owner_id<>NEW.owner_id OR OLD.sequence<>NEW.sequence BEGIN
-  SELECT RAISE(ABORT,'submission address is immutable');
-END;
 CREATE TABLE frame_evidence_references (
   owner_id TEXT NOT NULL,
   sequence INTEGER NOT NULL,
@@ -191,10 +180,6 @@ CREATE TABLE frame_use_instances (
 CREATE TRIGGER frame_use_instances_insert AFTER INSERT ON frame_use_approvals BEGIN
   INSERT INTO frame_use_instances(instance_id,use_id)
   SELECT value,NEW.id FROM json_each(CAST(NEW.request AS TEXT),'` + useInstancesPath + `');
-END;
-CREATE TRIGGER frame_use_original BEFORE UPDATE OF id,request ON frame_use_approvals
-WHEN OLD.id<>NEW.id OR OLD.request<>NEW.request BEGIN
-  SELECT RAISE(ABORT,'use approval is immutable');
 END;
 CREATE TABLE frame_realms (
   id TEXT NOT NULL PRIMARY KEY,

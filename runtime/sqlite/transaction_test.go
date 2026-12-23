@@ -379,28 +379,59 @@ func TestFailedRollbackJoinsOriginalConnectionDisposal(t *testing.T) {
 	testcheck.NoError(t, err)
 }
 
-func TestPrepareResponseLossPreservesOneIssuedIntent(t *testing.T) {
-	store, owner, _ := testStore(t)
-	var lost atomic.Bool
-	installTransactionFault(t, store, transactionFault{afterExec: func(query string) error {
-		if query == "COMMIT" && lost.CompareAndSwap(false, true) {
-			return errors.New("intent allocation acknowledgement lost")
-		}
-		return nil
-	}})
-	request := []byte("prepared-not-dispatched")
-	id, err := owner.Prepare(t.Context(), request)
-	if err != nil || !lost.Load() || id.Sequence != 1 {
-		t.Fatalf("original allocated intent: %+v error=%v injected=%t", id, err, lost.Load())
-	}
-	pending, err := owner.Settlement(t.Context(), id, request)
-	if err != nil || pending.ID != id || pending.State != framehost.CommitIndeterminate {
-		t.Fatalf("issued intent lost or duplicated: %+v error=%v", pending, err)
-	}
-	assertFaultDocumentCount(t, store, 0)
-	next, err := owner.Prepare(t.Context(), []byte("next"))
-	if err != nil || next.Sequence != id.Sequence+1 {
-		t.Fatalf("allocation acknowledgement created a sequence hole: %+v error=%v", next, err)
+func TestUnacknowledgedPreparationIsDecidedByItsDurableRecord(t *testing.T) {
+	lost := errors.New("intent allocation acknowledgement lost")
+	for _, test := range []struct {
+		name           string
+		executed       bool // whether SQLite received the COMMIT
+		unreadable     bool
+		sequence, next uint64
+	}{
+		{name: "committed", executed: true, sequence: 1, next: 2},
+		{name: "rolled back", next: 1},
+		{name: "unreadable", executed: true, unreadable: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store, owner, admission := testStore(t)
+			var committing, rolledBack atomic.Bool
+			installTransactionFault(t, store, transactionFault{
+				beforeExec: func(query string) error {
+					if query == "COMMIT" && !test.executed && committing.CompareAndSwap(false, true) ||
+						query == "ROLLBACK" && rolledBack.CompareAndSwap(false, true) ||
+						query == "BEGIN" && test.unreadable {
+						return lost
+					}
+					return nil
+				},
+				afterExec: func(query string) error {
+					if query == "COMMIT" && committing.CompareAndSwap(false, true) {
+						return lost
+					}
+					return nil
+				},
+			})
+			request := []byte("prepared-not-dispatched")
+			id, err := owner.Prepare(t.Context(), request)
+			if id.Sequence != test.sequence || (err == nil) != (test.sequence != 0) || err != nil && !errors.Is(err, lost) {
+				t.Fatalf("unacknowledged preparation: %+v, %v", id, err)
+			}
+			if fenced := admission.RecoveryError() != nil; fenced != test.unreadable || errors.Is(err, ErrIndeterminate) != test.unreadable {
+				t.Fatalf("known conclusion was reported as unknown: fenced=%t error=%v", fenced, err)
+			}
+			if test.unreadable {
+				return
+			}
+			if err == nil {
+				pending, err := owner.Settlement(t.Context(), id, request)
+				if err != nil || pending.ID != id || pending.State != framehost.CommitIndeterminate {
+					t.Fatalf("issued intent lost: %+v error=%v", pending, err)
+				}
+			}
+			next, err := owner.Prepare(t.Context(), []byte("next"))
+			if err != nil || next.Sequence != test.next {
+				t.Fatalf("following preparation: %+v error=%v", next, err)
+			}
+		})
 	}
 }
 

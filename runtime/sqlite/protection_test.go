@@ -285,19 +285,15 @@ func TestRetirementObservationReadsExactParticipants(t *testing.T) {
 func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 	for _, test := range []struct {
 		name         string
-		acknowledged int
+		acknowledged bool
 		use          bool
-		proofJSON    string
-		withProof    bool
-		foreignRealm bool
+		evidence     *string // replaces the foreign proof
 	}{
-		{name: "acknowledgement without proof", acknowledged: 1},
-		{name: "unknown acknowledgement", acknowledged: 2, withProof: true},
-		{name: "handoff with foreign proof", withProof: true, foreignRealm: true},
-		{name: "released attempt with foreign proof", acknowledged: 1, withProof: true, foreignRealm: true},
-		{name: "empty use evidence", use: true},
-		{name: "null use evidence", use: true, proofJSON: "null"},
-		{name: "released use with foreign proof", use: true, withProof: true, foreignRealm: true},
+		{name: "handoff with foreign proof"},
+		{name: "released attempt with foreign proof", acknowledged: true},
+		{name: "released use with foreign proof", use: true},
+		{name: "empty use evidence", use: true, evidence: new("")},
+		{name: "null use evidence", use: true, evidence: new("null")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "store.db")
@@ -306,29 +302,22 @@ func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 			t.Cleanup(func() { _ = store.Close() })
 			attempt := protectedAttempt(t, store)
 			proof := attempt.LocalExit("not-started", "original execution never started")
-			if test.foreignRealm {
-				proof.Realm = "foreign-realm"
-			}
-			var encoded []byte
+			foreign := proof
+			foreign.Realm = "foreign-realm"
 			if test.use {
 				approval := protectedUse(t, store, attempt)
-				testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, attempt.LocalExit("not-started", "original execution never started")))
-				encoded = []byte(test.proofJSON)
-				if test.withProof {
-					encoded, err = json.Marshal(UseProof{Realm: &proof})
-					testcheck.NoError(t, err)
+				testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, proof))
+				encoded, err := json.Marshal(UseProof{Realm: &foreign})
+				testcheck.NoError(t, err)
+				if test.evidence != nil {
+					encoded = []byte(*test.evidence)
 				}
-				_, err := store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID)
+				_, err = store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID)
 				testcheck.NoError(t, err)
 				_, err = store.Use(t.Context(), approval.ID)
 				testcheck.Error(t, err, "individual use lookup accepted invalid evidence")
 			} else {
-				if test.withProof {
-					encoded, err = json.Marshal(proof)
-					testcheck.NoError(t, err)
-				}
-				// Simulate on-disk corruption that bypassed the schema constraint.
-				_, err := store.db.ExecContext(t.Context(), `PRAGMA ignore_check_constraints=ON`)
+				encoded, err := json.Marshal(foreign)
 				testcheck.NoError(t, err)
 				_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET acknowledged=?,proof=? WHERE id=?`, test.acknowledged, encoded, attempt.ID)
 				testcheck.NoError(t, err)

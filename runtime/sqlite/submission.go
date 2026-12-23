@@ -3,7 +3,6 @@ package sqlite
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 
@@ -50,14 +49,13 @@ func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, 
 	if err := o.validateRequest(request); err != nil {
 		return SubmissionID{}, err
 	}
-	request = bytes.Clone(request)
-	var sequence uint64
-	err := o.store.transaction(ctx, func(tx Executor) error {
-		retained, err := o.retainedSubmissions(ctx, tx)
+	id := SubmissionID{Store: o.store.id, Owner: o.id}
+	state, err := o.store.transact(ctx, writeTransaction, func(tx Executor) error {
+		submissions, err := o.readSubmissionRange(ctx, tx)
 		if err != nil {
 			return err
 		}
-		limit := uint64(o.store.maxSubmissions)
+		retained, limit := submissions.retained(), uint64(o.store.maxSubmissions)
 		if retained >= limit && o.reclaimOnCapacity {
 			reclaimed, err := o.compactIn(ctx, tx, nil)
 			if err != nil {
@@ -68,40 +66,35 @@ func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, 
 		if retained >= limit {
 			return frame.ErrCapacity
 		}
-		if err := tx.QueryRowContext(ctx, `UPDATE frame_owners SET next_sequence=next_sequence+1 WHERE id=? RETURNING next_sequence`, o.id).Scan(&sequence); err != nil {
+		if err := tx.QueryRowContext(ctx, `UPDATE frame_owners SET issued_through=issued_through+1 WHERE id=? RETURNING issued_through`, o.id).Scan(&id.Sequence); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state) VALUES(?,?,?,?,?)`, o.id, sequence, value.Hash(request), request, submissionPrepared)
+		_, err = tx.ExecContext(ctx, `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state) VALUES(?,?,?,?,?)`, o.id, id.Sequence, value.Hash(request), request, submissionPrepared)
 		return err
-	})
-	if err != nil {
-		if err := o.resolvePreparation(sequence, request, err); err != nil {
-			return SubmissionID{}, err
-		}
+	}, nil)
+	if state == framehost.CommitIndeterminate {
+		state, err = o.observePreparation(id, request, err)
 	}
-	return SubmissionID{Store: o.store.id, Owner: o.id, Sequence: sequence}, nil
+	if state != framehost.Committed {
+		return SubmissionID{}, err
+	}
+	return id, nil
 }
 
-// resolvePreparation decides a failed preparation from durable state: only the
-// original request stored under the reserved sequence proves it was prepared.
-func (o Owner) resolvePreparation(sequence uint64, request []byte, failure error) error {
-	if errors.Is(failure, ErrIndeterminate) {
-		o.store.admission.RequireRecovery(failure)
-		return failure
+// observePreparation reads what became of a preparation whose COMMIT was not
+// acknowledged. Its admission still excludes every other preparation, so a
+// submission under this sequence can only be this one.
+func (o Owner) observePreparation(id SubmissionID, request []byte, lost error) (framehost.CommitState, error) {
+	_, err := o.Settlement(context.Background(), id, request)
+	if err == nil {
+		return framehost.Committed, nil
 	}
-	if sequence == 0 {
-		return failure
+	if errors.Is(err, ErrUnknownSubmission) {
+		return framehost.NotCommitted, lost
 	}
-	var stored []byte
-	queryErr := o.store.db.QueryRowContext(context.Background(), `SELECT request FROM frame_submissions WHERE owner_id=? AND sequence=?`, o.id, sequence).Scan(&stored)
-	if errors.Is(queryErr, sql.ErrNoRows) {
-		return failure
-	}
-	if queryErr != nil || !bytes.Equal(stored, request) {
-		o.store.admission.RequireRecovery(errors.Join(failure, queryErr))
-		return errors.Join(ErrIndeterminate, failure, queryErr)
-	}
-	return nil
+	err = errors.Join(ErrIndeterminate, lost, err)
+	o.store.admission.RequireRecovery(err)
+	return framehost.CommitIndeterminate, err
 }
 
 // Commit never retries the mutation, including when the original response was
@@ -184,7 +177,7 @@ func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Co
 		if len(evidence) > m.owner.store.maxRequestBytes {
 			return errors.New("sqlite: settlement evidence exceeds its byte limit")
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=?,evidence=? WHERE owner_id=? AND sequence=? AND digest=? AND state=?`, submissionCommitted, evidence, m.owner.id, m.id.Sequence, original.Digest, submissionPrepared)
+		_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=?,evidence=? WHERE owner_id=? AND sequence=?`, submissionCommitted, evidence, m.owner.id, m.id.Sequence)
 		if err == nil {
 			m.settlement.State = framehost.Committed
 			m.settlement.Evidence = bytes.Clone(evidence)
@@ -333,7 +326,7 @@ func (o Owner) settlePrepared(ctx context.Context, id SubmissionID, request []by
 		if err != nil || result.State != framehost.CommitIndeterminate {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND sequence=? AND digest=? AND state=?`, submissionNotCommitted, o.id, id.Sequence, result.Digest, submissionPrepared)
+		_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=? WHERE owner_id=? AND sequence=?`, submissionNotCommitted, o.id, id.Sequence)
 		if err == nil {
 			result.State = framehost.NotCommitted
 		}

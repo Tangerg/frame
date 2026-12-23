@@ -9,52 +9,40 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-type submissionScanner interface{ Scan(...any) error }
+var errIncompleteRetainedEvidence = errors.New("sqlite: incomplete retained submission evidence")
 
-type submissionRecord struct {
-	sequence uint64
-	digest   value.Digest
-	request  []byte
-	state    submissionState
-	evidence []byte
-}
-
-func (r submissionRecord) settlement(id SubmissionID) (Settlement, error) {
-	state, err := r.state.settlement()
-	if r.sequence == 0 || len(r.request) == 0 || r.digest != value.Hash(r.request) || state != framehost.Committed && r.evidence != nil {
-		err = errors.Join(err, ErrIndeterminate, errors.New("sqlite: invalid stored submission evidence"))
+// scanSubmission reads one retained submission and its original request. The
+// schema refuses a record that no transition can write; only the digest tells
+// whether the request is still the one that was prepared.
+func (o Owner) scanSubmission(row rowScanner) (Settlement, []byte, error) {
+	settlement := Settlement{ID: SubmissionID{Store: o.store.id, Owner: o.id}}
+	var digest string
+	var request []byte
+	var state submissionState
+	err := row.Scan(&settlement.ID.Sequence, &digest, &request, &state, &settlement.Evidence)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Settlement{}, nil, o.corruptSubmission(errIncompleteRetainedEvidence)
 	}
 	if err != nil {
-		return Settlement{}, err
-	}
-	id.Sequence = r.sequence
-	return Settlement{ID: id, State: state, Digest: r.digest, Evidence: r.evidence}, nil
-}
-
-func (o Owner) scanSubmission(row submissionScanner) (Settlement, []byte, error) {
-	var record submissionRecord
-	if err := row.Scan(&record.sequence, &record.digest, &record.request, &record.state, &record.evidence); err != nil {
-		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, value.ErrInvalidDigest) {
-			err = o.corruptSubmission(err)
-		}
 		return Settlement{}, nil, err
 	}
-	result, err := record.settlement(SubmissionID{Store: o.store.id, Owner: o.id})
-	if err != nil {
-		err = o.corruptSubmission(err)
+	settlement.Digest = value.Hash(request)
+	if digest != settlement.Digest.String() {
+		return Settlement{}, nil, o.corruptSubmission(errors.New("sqlite: stored submission request differs from its digest"))
 	}
-	return result, record.request, err
+	settlement.State = state.settlement()
+	return settlement, request, nil
 }
 
+// Submissions are issued in sequence and compacted from the front. The two
+// watermarks therefore name every retained one, and a matching number of rows
+// proves that none is lost.
 type submissionRange struct {
 	issued    uint64
 	compacted uint64
-	count     uint64
 }
 
-var errIncompleteRetainedEvidence = errors.New("sqlite: incomplete retained submission evidence")
-
-const submissionWatermarks = `next_sequence,compacted_through,retained_submissions`
+func (r submissionRange) retained() uint64 { return r.issued - r.compacted }
 
 func (r submissionRange) require(sequence uint64) error {
 	if sequence <= r.compacted {
@@ -66,63 +54,21 @@ func (r submissionRange) require(sequence uint64) error {
 	return nil
 }
 
-func (r submissionRange) matchesEndpoints(first, last uint64) bool {
-	// Unique integer keys fill the retained interval when its count and both
-	// endpoints agree with the original issuance and compaction watermarks.
-	if r.count == 0 {
-		return first == 0 && last == 0
-	}
-	return first == r.compacted+1 && last == r.issued
-}
-
 func (o Owner) readSubmissionRange(ctx context.Context, tx Reader) (submissionRange, error) {
-	var issued, compacted, count int64
-	err := tx.QueryRowContext(ctx, `SELECT `+submissionWatermarks+` FROM frame_owners WHERE id=?`, o.id).Scan(&issued, &compacted, &count)
-	return o.checkSubmissionRange(issued, compacted, count, err)
-}
-
-func (o Owner) checkSubmissionRange(issued, compacted, count int64, err error) (submissionRange, error) {
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			err = o.corruptSubmission(err)
-		}
-		return submissionRange{}, err
-	}
-	if compacted < 0 || issued < compacted {
-		return submissionRange{}, o.corruptSubmission(errors.New("sqlite: invalid submission watermarks"))
-	}
-	if count != issued-compacted {
-		return submissionRange{}, o.corruptSubmission(errIncompleteRetainedEvidence)
-	}
-	return submissionRange{issued: uint64(issued), compacted: uint64(compacted), count: uint64(count)}, nil
+	var submissions submissionRange
+	err := tx.QueryRowContext(ctx, `SELECT issued_through,compacted_through FROM frame_owners WHERE id=?`, o.id).Scan(&submissions.issued, &submissions.compacted)
+	return submissions, err
 }
 
 func (o Owner) readSubmission(ctx context.Context, tx Reader, id SubmissionID) (Settlement, []byte, error) {
-	retained, err := o.readSubmissionRange(ctx, tx)
+	submissions, err := o.readSubmissionRange(ctx, tx)
 	if err != nil {
 		return Settlement{}, nil, err
 	}
-	if err := retained.require(id.Sequence); err != nil {
+	if err := submissions.require(id.Sequence); err != nil {
 		return Settlement{}, nil, err
 	}
 	return o.scanSubmission(tx.QueryRowContext(ctx, `SELECT sequence,digest,request,state,evidence FROM frame_submissions WHERE owner_id=? AND sequence=?`, o.id, id.Sequence))
-}
-
-func (o Owner) retainedSubmissions(ctx context.Context, tx Reader) (uint64, error) {
-	var issued, compacted, count int64
-	var first, last uint64
-	err := tx.QueryRowContext(ctx, `SELECT `+submissionWatermarks+`,
-		COALESCE((SELECT sequence FROM frame_submissions WHERE owner_id=frame_owners.id ORDER BY sequence LIMIT 1),0),
-		COALESCE((SELECT sequence FROM frame_submissions WHERE owner_id=frame_owners.id ORDER BY sequence DESC LIMIT 1),0)
-		FROM frame_owners WHERE id=?`, o.id).Scan(&issued, &compacted, &count, &first, &last)
-	retained, err := o.checkSubmissionRange(issued, compacted, count, err)
-	if err != nil {
-		return 0, err
-	}
-	if !retained.matchesEndpoints(first, last) {
-		return 0, o.corruptSubmission(errIncompleteRetainedEvidence)
-	}
-	return retained.count, nil
 }
 
 type submissionLedger struct {
@@ -130,48 +76,41 @@ type submissionLedger struct {
 	settledThrough uint64
 }
 
-// All rows prove the retained sequence and the original request digests.
+// scanLedger proves that every retained submission is present with its original
+// request. It leaves their evidence unread, which can be as large.
 func (o Owner) scanLedger(ctx context.Context, tx Reader) (submissionLedger, error) {
-	retained, err := o.readSubmissionRange(ctx, tx)
+	submissions, err := o.readSubmissionRange(ctx, tx)
 	if err != nil {
 		return submissionLedger{}, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT sequence,digest,request,state,
-		CASE WHEN state=? THEN NULL ELSE evidence END
-		FROM frame_submissions WHERE owner_id=? ORDER BY sequence`, submissionCommitted, o.id)
+	rows, err := tx.QueryContext(ctx, `SELECT sequence,digest,request,state,NULL FROM frame_submissions WHERE owner_id=?`, o.id)
 	if err != nil {
 		return submissionLedger{}, err
 	}
 	defer rows.Close()
-	ledger := submissionLedger{submissionRange: retained, settledThrough: retained.issued}
-	var count, first, last uint64
+	ledger := submissionLedger{submissionRange: submissions, settledThrough: submissions.issued}
+	var present uint64
 	for rows.Next() {
-		record, _, err := o.scanSubmission(rows)
+		settlement, _, err := o.scanSubmission(rows)
 		if err != nil {
 			return submissionLedger{}, err
 		}
-		last = record.ID.Sequence
-		if count == 0 {
-			first = last
-		}
-		count++
-		if record.State == framehost.CommitIndeterminate {
-			ledger.settledThrough = min(ledger.settledThrough, last-1)
+		present++
+		if settlement.State == framehost.CommitIndeterminate {
+			ledger.settledThrough = min(ledger.settledThrough, settlement.ID.Sequence-1)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return submissionLedger{}, err
 	}
-	if count != retained.count || !retained.matchesEndpoints(first, last) {
+	if present != submissions.retained() {
 		return submissionLedger{}, o.corruptSubmission(errIncompleteRetainedEvidence)
 	}
 	return ledger, nil
 }
 
-func (o Owner) corruptSubmission(err error) error {
-	if !errors.Is(err, ErrIndeterminate) {
-		err = errors.Join(ErrIndeterminate, err)
-	}
+func (o Owner) corruptSubmission(cause error) error {
+	err := errors.Join(ErrIndeterminate, cause)
 	o.store.admission.RequireRecovery(err)
 	return err
 }

@@ -7,7 +7,7 @@ import type { DecisionResult, PublicationRequest, ObjectRef, PublicationResult }
 import { sameObject } from "./identity.js";
 import { isControlRefusal, type ConnectionState, type ControlChannel } from "./control.js";
 import type { ExecutionResources } from "./execution.js";
-import type { ProofOutbox } from "./outbox.js";
+import type { ProofOutbox, ProofReservation } from "./outbox.js";
 
 export interface PublicationHandle {
   readonly operationId: string;
@@ -93,8 +93,7 @@ interface ActivePublication {
   readonly request: PublicationRequest;
   readonly lifetime: Lifetime;
   readonly execution: ExecutionResources;
-  readonly outbox: ProofOutbox;
-  readonly reservation: string;
+  readonly reservation: ProofReservation;
   readonly channel: () => PublicationChannel;
 }
 
@@ -111,17 +110,16 @@ export class Publication<M, V> {
   ) {
     const owner = execution.instance.lifetime;
     const operationId = crypto.randomUUID();
-    const reservation = `publication:${operationId}`;
     const metadataJson = canonicalJSON(content.metadata);
-    outbox.reserve(reservation);
+    const reservation = outbox.reserve();
     let lifetime: Lifetime | undefined;
     let object: ObjectRef;
     try {
-      lifetime = owner.branch(reservation);
+      lifetime = owner.branch(`publication:${operationId}`);
       object = execution.stageContribution(content.point, content.key, content.value, lifetime);
     } catch (error) {
       lifetime?.beginClose();
-      outbox.cancelReservation(reservation);
+      reservation.cancel();
       throw error;
     }
     const request: PublicationRequest = captureProtocol("PublicationRequest", {
@@ -133,7 +131,7 @@ export class Publication<M, V> {
       metadataJson,
     });
     this.#receipt = new PublicationReceipt(operationId, object);
-    this.#active = { request, lifetime, execution, outbox, reservation, channel };
+    this.#active = { request, lifetime, execution, reservation, channel };
     this.view = publicationView(this.#receipt, this);
     lifetime.observeExit((outcome) => this.#release(outcome));
   }
@@ -219,29 +217,20 @@ export class Publication<M, V> {
 
   #release(outcome: CloseOutcome): void {
     if (outcome.status !== "released" || !this.#active) return;
-    const { execution, outbox, reservation } = this.#active;
+    const { execution, reservation } = this.#active;
     execution.forgetReleasedObject(this.#receipt.object);
     this.#active = undefined;
     if (this.#receipt.withdrawalConfirmed) {
-      outbox.record(
-        reservation,
-        captureProtocol("CloseProof", {
-          closeId: outcome.closeId,
-          authority: execution.plan.authority,
-          realm: execution.plan.realm,
-          execution: execution.plan.execution,
-          scopeId: execution.plan.scopeId,
-          scopeGeneration: execution.plan.scopeGeneration,
+      reservation.record(
+        execution.exitProof(outcome.closeId, {
           scopeKind: "publication",
           publicationOperationId: this.#receipt.operationId,
-          instances: [this.#receipt.object.export.instanceId],
-          status: "released",
         }),
       );
     } else {
       // Only an acknowledged withdrawal has an independent publication exit.
       // Execution retirement covers accepted or uncertain objects not withdrawn.
-      outbox.cancelReservation(reservation);
+      reservation.cancel();
     }
   }
 }

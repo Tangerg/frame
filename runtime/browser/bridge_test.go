@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -229,19 +228,13 @@ func (e *bridgeEnvironment) acquire(plan browser.LocalPlan, operation string) (b
 }
 
 func executionProof(plan browser.LocalPlan) browser.CloseProof {
-	return browser.CloseProof{CloseID: "close:" + plan.Execution.ID, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeID: plan.ScopeID, ScopeGeneration: plan.ScopeGeneration, ScopeKind: browser.ExecutionScope, Instances: []string{plan.Execution.ID}, Status: frame.ResourceReleased}
+	return browser.CloseProof{CloseID: "close:" + plan.Execution.ID, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeKind: browser.ExecutionScope}
 }
 func useProof(plan browser.LocalPlan, grant browser.UseGrant) browser.CloseProof {
 	proof := executionProof(plan)
 	proof.CloseID = "close:" + grant.ID
 	proof.ScopeKind = browser.UseScope
 	proof.UseID = grant.ID
-	proof.Instances = []string{}
-	for _, object := range grant.Objects {
-		if !slices.Contains(proof.Instances, object.Export.InstanceID) {
-			proof.Instances = append(proof.Instances, object.Export.InstanceID)
-		}
-	}
 	return proof
 }
 
@@ -281,7 +274,7 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "other Realm observed original grant")
 	proof := useProof(plan, grant)
 	wrong := proof
-	wrong.ScopeGeneration = "999"
+	wrong.Execution.Generation = "999"
 	_, err = e.bridge.Prove(e.ctx, e.credentials.Token, wrong)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "wrong generation released Use")
 	ack, err := e.bridge.Prove(e.ctx, e.credentials.Token, proof)
@@ -808,7 +801,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 	realm, err := json.Marshal(credentials.Realm)
 	testcheck.NoError(t, err)
 	reconnect := `{"authority":` + string(authority) + `,"realm":` + string(realm)
-	proof := `{"closeId":"close","authority":` + string(authority) + `,"realm":` + string(realm) + `,"execution":{"id":"unavailable","generation":"1"},"scopeId":"scope","scopeGeneration":"1","scopeKind":"invented","instances":[],"status":"released"}`
+	proof := `{"closeId":"close","authority":` + string(authority) + `,"realm":` + string(realm) + `,"execution":{"id":"unavailable","generation":"1"},"scopeKind":"invented"}`
 	cases := []struct {
 		name string
 		body string

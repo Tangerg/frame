@@ -98,12 +98,7 @@ export class ControlPump {
   }
 
   #flushProofs(): void {
-    if (
-      this.#stopping.signal.aborted ||
-      this.#runtime.connection === "paused" ||
-      this.#runtime.pendingProofs.length === 0
-    )
-      return;
+    if (this.#stopping.signal.aborted || this.#runtime.connection === "paused") return;
     const work = this.#runtime.flushProofs();
     if (this.#proofs === work) return;
     this.#proofs = work;

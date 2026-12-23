@@ -3,6 +3,7 @@ import { captureProtocol } from "../protocol-capture.js";
 import { Lifetime, Point, sameContract, type CloseOutcome, type ContractRef, type Unit } from "@frame/sdk";
 import { canonicalJSON } from "@frame/sdk/json";
 import type {
+  CloseProof,
   Execution,
   Import,
   LocalExport,
@@ -15,7 +16,7 @@ import type {
 } from "../protocol.generated.js";
 import { ControlOperation, type ControlChannel } from "./control.js";
 import { PreparationAdmission, ReadySubmission } from "./preparation.js";
-import { ProofOutbox } from "./outbox.js";
+import type { ProofOutbox, ProofReservation } from "./outbox.js";
 
 interface OwnedObject {
   readonly reference: ObjectRef;
@@ -107,6 +108,8 @@ function pointExport(exported: unknown): { metadata: unknown; value: unknown } {
   return exported as { metadata: unknown; value: unknown };
 }
 
+type ExitScope = Pick<CloseProof, "scopeKind" | "useId" | "publicationOperationId">;
+
 // Prepared values live under their original execution until their own lifetime releases.
 export class ExecutionResources {
   readonly plan: LocalPlan;
@@ -116,29 +119,24 @@ export class ExecutionResources {
   readonly unit: AdmittedUnit;
   readonly #providers = new Set<Lifetime>();
   readonly #fingerprint: string;
-  readonly #reservation: string;
-  readonly #outbox: ProofOutbox;
+  readonly #reservation: ProofReservation;
   #owned?: UnitResource;
   readonly #objects = new Map<string, OwnedObject>();
   readonly #preparation = new ControlOperation<ExecutionHandle>();
   #ready?: ReadySubmission;
-  #forget?: (execution: ExecutionResources) => void;
 
   constructor(
     plan: LocalPlan,
     executions: ReadonlyMap<string, ExecutionResources>,
     outbox: ProofOutbox,
-    forget: (execution: ExecutionResources) => void,
+    settled: () => void,
   ) {
     this.plan = plan;
     this.#fingerprint = canonicalJSON(plan);
     this.#inspectImports(plan.unit, executions);
     this.unit = plan.unit;
-    this.#reservation = `execution:${plan.execution.id}`;
-    outbox.reserve(this.#reservation);
-    this.#outbox = outbox;
-    this.#forget = forget;
-    this.lifetime = new Lifetime(this.#reservation);
+    this.#reservation = outbox.reserve(settled);
+    this.lifetime = new Lifetime(`execution:${plan.execution.id}`);
     this.view = executionView(plan.execution, this.#objects, this.lifetime);
     this.admission = new PreparationAdmission(plan, this.lifetime, (decision) => this.#settleAdmission(decision));
   }
@@ -287,18 +285,20 @@ export class ExecutionResources {
     this.#objects.delete(reference.export.name);
   }
 
+  exitProof(closeId: string, scope: ExitScope): CloseProof {
+    const { authority, realm, execution } = this.plan;
+    return { closeId, authority, realm, execution, ...scope };
+  }
+
   #settleAdmission(decision: PlanAdmissionDecision): void {
     switch (decision) {
       case "notAdmitted":
       case "settled":
-        this.#outbox.cancelReservation(this.#reservation);
-        this.#forget?.(this);
-        this.#forget = undefined;
+        this.#reservation.cancel();
         this.lifetime.beginClose();
         return;
       case "admitted":
       case "cleanupRequired":
-        this.#forget = undefined;
         this.#observeExit();
         if (decision === "cleanupRequired") this.lifetime.beginClose();
         return;
@@ -310,20 +310,7 @@ export class ExecutionResources {
   #observeExit(): void {
     this.lifetime.observeExit((outcome) => {
       if (outcome.status !== "released") return;
-      this.#outbox.record(
-        this.#reservation,
-        captureProtocol("CloseProof", {
-          closeId: outcome.closeId,
-          authority: this.plan.authority,
-          realm: this.plan.realm,
-          execution: this.plan.execution,
-          scopeId: this.plan.scopeId,
-          scopeGeneration: this.plan.scopeGeneration,
-          scopeKind: "execution",
-          instances: [this.plan.execution.id],
-          status: "released",
-        }),
-      );
+      this.#reservation.record(this.exitProof(outcome.closeId, { scopeKind: "execution" }));
       for (const object of this.#objects.values()) this.forgetReleasedObject(object.reference);
       this.#owned = undefined;
       this.#providers.clear();

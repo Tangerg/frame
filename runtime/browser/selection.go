@@ -5,7 +5,6 @@ import (
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/samber/lo"
 )
 
 func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireRequest) (grant UseGrant, returned error) {
@@ -105,11 +104,6 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, entry *b
 		}
 	}
 	if err := b.checkRequest(validateUseMethod, grant); err != nil {
-		use.Lifetime().BeginClose(err)
-		return UseGrant{}, err
-	}
-	instances := lo.Uniq(lo.Map(grant.Objects, func(object ObjectRef, _ int) string { return object.Export.InstanceID }))
-	if err := b.checkExitCapacity(entry.plan, UseScope, grant.ID, instances); err != nil {
 		use.Lifetime().BeginClose(err)
 		return UseGrant{}, err
 	}

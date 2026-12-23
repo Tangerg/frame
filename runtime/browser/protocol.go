@@ -244,17 +244,16 @@ type RouteGrant struct {
 	Use UseGrant `json:"use"`
 }
 
+// CloseProof states that one original scope of an execution has exited. It names
+// that scope and no more: the Host already owns what the scope retained.
 type CloseProof struct {
-	CloseID   string            `json:"closeId"`
-	Authority Authority         `json:"authority"`
-	Realm     framehost.RealmID `json:"realm"`
-	Execution Execution         `json:"execution"`
-	ScopeRef
-	ScopeKind              CloseScopeKind     `json:"scopeKind"`
-	UseID                  string             `json:"useId,omitempty"`
-	PublicationOperationID string             `json:"publicationOperationId,omitempty"`
-	Instances              []string           `json:"instances"`
-	Status                 frame.ReleaseState `json:"status"`
+	CloseID                string            `json:"closeId"`
+	Authority              Authority         `json:"authority"`
+	Realm                  framehost.RealmID `json:"realm"`
+	Execution              Execution         `json:"execution"`
+	ScopeKind              CloseScopeKind    `json:"scopeKind"`
+	UseID                  string            `json:"useId,omitempty"`
+	PublicationOperationID string            `json:"publicationOperationId,omitempty"`
 }
 
 type ProofAcknowledgement struct {

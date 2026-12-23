@@ -181,10 +181,8 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	first := fixture.Providers[0]
 	second := fixture.Providers[1]
-	wrong := useProof(fixture.Parent.Plan, first.Grant)
-	wrong.UseID = second.Grant.ID
-	_, err = e.bridge.Prove(e.ctx, credentials.Token, wrong)
-	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "another child's object range released the original child")
+	_, err = e.bridge.Prove(e.ctx, credentials.Token, useProof(first.Plan, first.Grant))
+	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "an execution released a Use that another one acquired")
 	prove(useProof(fixture.Parent.Plan, first.Grant))
 	uses = readUses()
 	if !uses[first.Grant.ID].Released() || uses[second.Grant.ID].Released() || uses[fixture.Parent.Grant.ID].Released() || uses[fixture.Unrelated.Grant.ID].Released() {
@@ -389,8 +387,8 @@ func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
 	testcheck.NoError(t, err)
 	proof := browser.CloseProof{
 		CloseID: "foreign-close", Authority: credentials.Authority, Realm: foreign,
-		Execution: browser.Execution{ID: attempt.ID, Generation: "1"}, ScopeID: string(attempt.Scope), ScopeGeneration: "1",
-		ScopeKind: browser.ExecutionScope, Instances: []string{attempt.ID}, Status: frame.ResourceReleased,
+		Execution: browser.Execution{ID: attempt.ID, Generation: "1"},
+		ScopeKind: browser.ExecutionScope,
 	}
 	if ack, err := e.bridge.Prove(e.ctx, credentials.Token, proof); !errors.Is(err, framehost.ErrStaleBinding) || ack.Recorded {
 		t.Fatalf("another Realm settled the original execution: %+v, %v", ack, err)

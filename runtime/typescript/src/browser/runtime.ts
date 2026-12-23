@@ -156,8 +156,8 @@ export class Runtime {
       throw new RealmError("contract_mismatch", "plan uses an unsupported browser control protocol");
     if (!sameAuthority(plan.authority, this.#authority) || plan.realm !== this.#realm)
       throw new RealmError("permission_denied", "execution belongs to another authority or realm");
-    const entry = new ExecutionResources(plan, this.#executions, this.#outbox, (settled) =>
-      this.#forgetExecution(settled),
+    const entry = new ExecutionResources(plan, this.#executions, this.#outbox, () =>
+      this.#forgetExecution(plan.execution.id),
     );
     this.#executions.set(plan.execution.id, entry);
     return this.#resumePreparation(entry, this.#channel, this.#connectionRevision);
@@ -332,13 +332,12 @@ export class Runtime {
         throw new RealmError("stale_binding", "delegated use requires its original local parent");
       parent = delegated.lifetime;
     }
-    const reservation = `admission:${identity.operationId}`;
-    this.#outbox.reserve(reservation);
+    const reservation = this.#outbox.reserve(() => this.#forgetAdmission(identity.operationId));
     let lifetime: Lifetime;
     try {
-      lifetime = parent.branch(reservation);
+      lifetime = parent.branch(`admission:${identity.operationId}`);
     } catch (error) {
-      this.#outbox.cancelReservation(reservation);
+      reservation.cancel();
       throw error;
     }
     const admission = new UseAdmission(identity, lifetime, reservation);
@@ -347,8 +346,7 @@ export class Runtime {
       if (outcome.status !== "released" || admission.use) return;
       // No callable object was materialized. Its original parent or execution
       // proof covers any Host acceptance that did not become a local Use.
-      this.#outbox.cancelReservation(reservation);
-      this.#admissions.delete(identity.operationId);
+      reservation.cancel();
     });
     return admission;
   }
@@ -386,9 +384,10 @@ export class Runtime {
     const objects = new Map<string, ObjectResource>();
     const use = admission.materialize(grant, objects, () => this.#assertConnected());
     this.#uses.set(grant.id, admission);
-    this.#observeUseExit(entry, owner, admission.reservation, grant);
     owner.observeExit((outcome) => {
-      if (outcome.status === "released") objects.clear();
+      if (outcome.status !== "released") return;
+      admission.reservation.record(entry.exitProof(outcome.closeId, { scopeKind: "use", useId: grant.id }));
+      objects.clear();
     });
     try {
       if (closing) throw new RealmError("unavailable", "use admission arrived after its owner stopped accepting work");
@@ -442,30 +441,14 @@ export class Runtime {
     return eventRouteView(use, { listener, admit: () => this.#assertConnected() });
   }
 
-  #observeUseExit(entry: ExecutionResources, lifetime: Lifetime, reservation: string, grant: UseGrant): void {
-    lifetime.observeExit((outcome) => {
-      if (outcome.status !== "released") return;
-      this.#outbox.record(
-        reservation,
-        captureProtocol("CloseProof", {
-          closeId: outcome.closeId,
-          authority: entry.plan.authority,
-          realm: entry.plan.realm,
-          execution: entry.plan.execution,
-          scopeId: entry.plan.scopeId,
-          scopeGeneration: entry.plan.scopeGeneration,
-          scopeKind: "use",
-          useId: grant.id,
-          instances: [...new Set(grant.objects.map((reference) => reference.export.instanceId))].sort(),
-          status: "released",
-        }),
-      );
-    });
+  #forgetAdmission(operationId: string): void {
+    const use = this.#admissions.get(operationId)?.use;
+    if (use) this.#uses.delete(use.id);
+    this.#admissions.delete(operationId);
   }
 
-  #forgetExecution(entry: ExecutionResources): void {
-    if (this.#executions.get(entry.plan.execution.id) !== entry) return;
-    this.#executions.delete(entry.plan.execution.id);
+  #forgetExecution(id: string): void {
+    this.#executions.delete(id);
     // Poll creates no execution obligation. Invalidating its older projection
     // avoids retaining an unbounded history of acknowledged execution IDs.
     this.#executionProjectionRevision++;
@@ -617,17 +600,7 @@ export class Runtime {
   }
 
   flushProofs(): Promise<void> {
-    return this.#outbox.flush(this.#channel, (proof) => {
-      if (proof.scopeKind === "execution") {
-        const entry = this.#executions.get(proof.execution.id);
-        if (entry && sameExecution(entry.plan.execution, proof.execution)) this.#forgetExecution(entry);
-      } else if (proof.scopeKind === "use" && proof.useId) {
-        const admission = this.#uses.get(proof.useId);
-        if (!admission) return;
-        this.#admissions.delete(admission.operationId);
-        this.#uses.delete(proof.useId);
-      }
-    });
+    return this.#outbox.flush(this.#channel);
   }
 
   close(signal?: AbortSignal): Promise<readonly CloseOutcome[]> {

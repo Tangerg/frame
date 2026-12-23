@@ -34,7 +34,7 @@ func (b *Bridge) Publish(ctx context.Context, token string, request PublicationR
 		if !request.Object.membershipOf(entry.plan) {
 			return frame.ErrContractMismatch
 		}
-		if err := b.checkPublicationCapacity(entry.plan, request); err != nil {
+		if err := b.checkPublicationCapacity(request); err != nil {
 			return err
 		}
 		operation.execution = request.Execution.ID

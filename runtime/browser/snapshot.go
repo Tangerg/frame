@@ -241,3 +241,14 @@ func (b *Bridge) CloseSnapshot(ctx context.Context, token, snapshotID string) er
 		}
 	}
 }
+
+func hasDuplicate(values []string) bool {
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		if value == "" || seen[value] {
+			return true
+		}
+		seen[value] = true
+	}
+	return false
+}

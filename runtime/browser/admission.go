@@ -104,7 +104,8 @@ func (b *Bridge) recordedPlanAdmission(ctx context.Context, plan LocalPlan, resu
 	if err != nil {
 		return PlanAdmission{}, err
 	}
-	if !matchesAttempt(record.Attempt, plan.Authority, plan.Realm, plan.Execution, plan.ScopeRef) {
+	attempt := record.Attempt
+	if !matchesAttempt(attempt, plan.Authority, plan.Realm, plan.Execution) || plan.ScopeRef != scopeRef(attempt.Scope, attempt.ScopeGeneration) {
 		return PlanAdmission{}, framehost.ErrStaleBinding
 	}
 	switch {
@@ -118,10 +119,10 @@ func (b *Bridge) recordedPlanAdmission(ctx context.Context, plan LocalPlan, resu
 	return result, nil
 }
 
-func matchesAttempt(attempt framehost.Attempt, authority Authority, realm framehost.RealmID, execution Execution, scope ScopeRef) bool {
+func matchesAttempt(attempt framehost.Attempt, authority Authority, realm framehost.RealmID, execution Execution) bool {
 	return attempt.Profile == frame.BrowserJS && attempt.ID == execution.ID &&
 		attempt.Realm == string(realm) && authority.Epoch == strconv.FormatUint(attempt.Epoch, 10) &&
-		execution.Generation == strconv.FormatUint(attempt.Generation, 10) && scope == scopeRef(attempt.Scope, attempt.ScopeGeneration)
+		execution.Generation == strconv.FormatUint(attempt.Generation, 10)
 }
 
 func scopeRef(id framehost.ScopeID, generation uint64) ScopeRef {

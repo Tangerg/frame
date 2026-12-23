@@ -66,11 +66,10 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 // proofKindPrefix qualifies a browser exit proof by the scope it releases.
 const proofKindPrefix = "browser-"
 
-// claims reports whether the proof is a well-formed confirmed exit addressed to
-// this Realm and authority epoch. Only released evidence may settle protection.
+// claims reports whether the proof is addressed to this Realm and authority. The
+// authority epoch may be an earlier one, whose attempt the store still holds.
 func (p CloseProof) claims(realm framehost.RealmID, authority Authority) bool {
-	return p.Realm == realm && p.Authority.ID == authority.ID && frame.ValidName(p.CloseID) &&
-		p.Status == frame.ResourceReleased && !hasDuplicate(p.Instances)
+	return p.Realm == realm && p.Authority.ID == authority.ID && frame.ValidName(p.CloseID)
 }
 
 func (p CloseProof) exitKind() string { return proofKindPrefix + string(p.ScopeKind) }
@@ -95,7 +94,7 @@ func (b *Bridge) provenAttempt(ctx context.Context, session *realmSession, proof
 		return framehost.Attempt{}, err
 	}
 	attempt := record.Attempt
-	if isUnadmittedRecord(record) || !matchesAttempt(attempt, proof.Authority, session.realm, proof.Execution, proof.ScopeRef) {
+	if isUnadmittedRecord(record) || !matchesAttempt(attempt, proof.Authority, session.realm, proof.Execution) {
 		return framehost.Attempt{}, framehost.ErrStaleBinding
 	}
 	return attempt, nil
@@ -105,7 +104,7 @@ func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, atte
 	scope := string(proof.ScopeKind)
 	switch proof.ScopeKind {
 	case ExecutionScope:
-		if proof.UseID != "" || proof.PublicationOperationID != "" || len(proof.Instances) != 1 || proof.Instances[0] != attempt.ID {
+		if proof.UseID != "" || proof.PublicationOperationID != "" {
 			return "", frame.ErrInvalid
 		}
 		return scope, nil
@@ -113,12 +112,12 @@ func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, atte
 		if proof.UseID == "" || proof.PublicationOperationID != "" {
 			return "", frame.ErrInvalid
 		}
-		if err := b.bindProofUse(ctx, session, attempt, proof); err != nil {
+		if err := b.bindProofUse(ctx, attempt, proof.UseID); err != nil {
 			return "", err
 		}
 		return scope + ":" + proof.UseID, nil
 	case PublicationScope:
-		if !frame.ValidName(proof.PublicationOperationID) || proof.UseID != "" || len(proof.Instances) != 1 || proof.Instances[0] != attempt.ID {
+		if !frame.ValidName(proof.PublicationOperationID) || proof.UseID != "" {
 			return "", frame.ErrInvalid
 		}
 		// A caller-chosen operation may already occupy the entire name budget.
@@ -128,16 +127,15 @@ func (b *Bridge) bindProofScope(ctx context.Context, session *realmSession, atte
 	}
 }
 
-func (b *Bridge) bindProofUse(ctx context.Context, session *realmSession, attempt framehost.Attempt, proof CloseProof) error {
-	record, err := b.store.Use(ctx, proof.UseID)
+func (b *Bridge) bindProofUse(ctx context.Context, attempt framehost.Attempt, id string) error {
+	record, err := b.store.Use(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return framehost.ErrStaleBinding
 	}
 	if err != nil {
 		return err
 	}
-	approval := record.Approval
-	if approval.ExecutionID != attempt.ID || approval.Realm != session.realm || approval.Epoch != attempt.Epoch || approval.Scope != attempt.Scope || approval.ScopeGeneration != attempt.ScopeGeneration || !lo.ElementsMatch(approval.Instances, proof.Instances) {
+	if record.Approval.ExecutionID != attempt.ID {
 		return framehost.ErrStaleBinding
 	}
 	return nil
@@ -402,15 +400,4 @@ func (b *Bridge) Reconnect(ctx context.Context, token string, request ReconnectR
 		return RevalidatedExecution{Execution: entry.plan.Execution, ScopeRef: entry.plan.ScopeRef}
 	})
 	return result, nil
-}
-
-func hasDuplicate(values []string) bool {
-	seen := make(map[string]bool, len(values))
-	for _, value := range values {
-		if value == "" || seen[value] {
-			return true
-		}
-		seen[value] = true
-	}
-	return false
 }

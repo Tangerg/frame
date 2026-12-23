@@ -632,8 +632,7 @@ describe("approved browser execution", () => {
     const reload = vi.fn();
     await f.runtime.reload(reload);
     expect(reload).toHaveBeenCalledOnce();
-    expect(f.proofs.size).toBe(1);
-    expect([...f.proofs.values()][0]!.instances).toEqual([overflow.execution.id]);
+    expect([...f.proofs.values()]).toMatchObject([{ scopeKind: "execution", execution: overflow.execution }]);
   });
   it("keeps two plans and two same-contract slots exact without per-call RPC", async () => {
     const f = fixture({ reader, viewer });
@@ -817,14 +816,7 @@ describe("approved browser execution", () => {
     resolve(grant);
     await rejected;
     await f.runtime.close();
-    expect([...f.proofs.values()]).toEqual([
-      expect.objectContaining({
-        scopeKind: "execution",
-        status: "released",
-        instances: [live.identity.id],
-        scopeGeneration: "1",
-      }),
-    ]);
+    expect([...f.proofs.values()]).toMatchObject([{ scopeKind: "execution", execution: live.identity }]);
     expect(f.control.validateUse).not.toHaveBeenCalled();
   });
 
@@ -1209,9 +1201,7 @@ describe("approved browser execution", () => {
     const f = fixture({ reader });
     vi.mocked(f.control.ready).mockRejectedValue(new RealmError("capacity", "ready envelope exceeds capacity"));
     await expect(f.runtime.prepare(readerPlan("a"))).rejects.toMatchObject({ code: "capacity" });
-    expect(f.runtime.pendingProofs).toMatchObject([
-      { scopeKind: "execution", execution: { id: "a" }, status: "released" },
-    ]);
+    expect(f.runtime.pendingProofs).toMatchObject([{ scopeKind: "execution", execution: { id: "a" } }]);
     await f.runtime.close();
   });
 
@@ -1609,9 +1599,6 @@ describe("approved browser execution", () => {
         true,
       ),
     );
-    expect(
-      f.runtime.pendingProofs.find((proof) => proof.publicationOperationId === publication.operationId)?.instances,
-    ).toEqual(["a"]);
     const successor = await f.runtime.publish(
       { id: "a", generation: "1" },
       additions,
@@ -2148,7 +2135,6 @@ it("cancels only a Runtime close observer while immutable proof delivery remains
   const closing = f.runtime.close(observer.signal);
   const proof = await started.promise;
   expect(Object.isFrozen(proof)).toBe(true);
-  expect(Object.isFrozen(proof.instances)).toBe(true);
   expect(() => Object.assign(proof.authority, { epoch: "forged" })).toThrow(TypeError);
   const remaining = f.runtime.close();
   observer.abort("observer left");

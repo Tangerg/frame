@@ -3,6 +3,7 @@ import { sameContract, type Awaitable, type CloseOutcome, type Contract, type Li
 import { canonicalJSON } from "@frame/sdk/json";
 import type { AcquireRequest, Execution, ObjectRef, UseGrant } from "../protocol.generated.js";
 import type { ObjectResource } from "./execution.js";
+import type { ProofReservation } from "./outbox.js";
 import { exportKey, sameExecution, sameObject } from "./identity.js";
 import { ControlOperation, isControlRefusal, type ControlChannel } from "./control.js";
 
@@ -62,7 +63,7 @@ export class UseAdmission {
   readonly parentUseId: string | undefined;
   readonly execution: Execution;
   readonly lifetime: Lifetime;
-  readonly reservation: string;
+  readonly reservation: ProofReservation;
   #request?: AcquireRequest;
   #requestDispatched = false;
   #grant?: UseGrant;
@@ -72,7 +73,7 @@ export class UseAdmission {
   constructor(
     identity: Pick<AcquireRequest, "operationId" | "parentUseId" | "execution">,
     lifetime: Lifetime,
-    reservation: string,
+    reservation: ProofReservation,
   ) {
     this.operationId = identity.operationId;
     this.parentUseId = identity.parentUseId;
@@ -125,7 +126,7 @@ export class UseAdmission {
 
   verifyGrant(grant: UseGrant): void {
     this.verifyIdentity(grant);
-    if (this.#grant && canonicalJSON(this.#grant) !== canonicalJSON(grant))
+    if (this.#grant && this.#grant !== grant && canonicalJSON(this.#grant) !== canonicalJSON(grant))
       throw new RealmError("permission_denied", "use identity cannot be relabeled");
   }
 

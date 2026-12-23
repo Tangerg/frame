@@ -1,7 +1,6 @@
 package browser
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -69,16 +68,16 @@ func (b *Bridge) checkPlanCapacity(plan LocalPlan) error {
 	if err := b.checkRequest(readyMethod, ready); err != nil {
 		return err
 	}
-	return b.checkExitCapacity(plan, ExecutionScope, "", []string{plan.Execution.ID})
+	// A publication under the longest operation name needs the largest proof of
+	// any scope this execution can own, so every exit it owes stays sendable.
+	identity := maximumEncodedName()
+	return b.checkRequest(proveMethod, CloseProof{CloseID: identity, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeKind: PublicationScope, PublicationOperationID: identity})
 }
 
-func (b *Bridge) checkPublicationCapacity(plan LocalPlan, request PublicationRequest) error {
+func (b *Bridge) checkPublicationCapacity(request PublicationRequest) error {
 	identity := maximumEncodedName()
 	projection := PublicationResult{Decision: Accepted, Publication: &Publication{ID: identity, OperationID: request.OperationID, Revision: strconv.FormatUint(math.MaxUint64, 10), Object: request.Object}}
-	if err := b.checkResponse(projection); err != nil {
-		return err
-	}
-	return b.checkExitCapacity(plan, PublicationScope, request.OperationID, []string{plan.Execution.ID})
+	return b.checkResponse(projection)
 }
 
 // A complete pending projection must remain transportable even when every
@@ -132,30 +131,6 @@ func (b *Bridge) releaseExecutionSlotLocked(session *realmSession, projectionByt
 	b.executionSlots--
 	session.projectionBytes -= projectionBytes
 	b.reapRealmLocked(session)
-}
-
-// Exit diagnostics stay on the local Exit. Wire evidence needs only the exact
-// original scope, so application failures cannot make cleanup untransportable.
-func (b *Bridge) checkExitCapacity(plan LocalPlan, kind CloseScopeKind, id string, instances []string) error {
-	identity := maximumEncodedName()
-	proof := CloseProof{CloseID: identity, Authority: plan.Authority, Realm: plan.Realm, Execution: plan.Execution, ScopeRef: plan.ScopeRef, ScopeKind: kind, Instances: instances, Status: frame.ResourceReleased}
-	switch kind {
-	case UseScope:
-		proof.UseID = id
-	case PublicationScope:
-		proof.PublicationOperationID = id
-	}
-	if err := b.checkRequest(proveMethod, proof); err != nil {
-		return err
-	}
-	encoded, err := marshalControl(proof)
-	if err != nil {
-		return err
-	}
-	if len(encoded) > framehost.MaxExitEvidenceBytes {
-		return fmt.Errorf("%w: exit evidence", frame.ErrCapacity)
-	}
-	return nil
 }
 
 func maximumEncodedName() string {

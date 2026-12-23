@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 
@@ -20,23 +19,68 @@ type preparedExport struct {
 	instance *unitInstance
 }
 
-type publication struct {
-	*preparedExport
+// catalogMember is the routing identity of one publication. Snapshots share it,
+// so it never changes once published and never reaches the execution: retaining
+// a Snapshot cannot retain a withdrawn instance or its implementation.
+type catalogMember struct {
 	id              string
 	revision        uint64
+	source          frame.ExportRef
+	metadata        framevalue.JSON
+	instanceID      string
+	realm           RealmID
+	graphRealm      RealmID
+	units           []UnitBinding
 	reconstructible bool
 }
 
+func (m *catalogMember) compare(other *catalogMember) int {
+	return cmp.Or(m.source.Compare(other.source), cmp.Compare(m.id, other.id))
+}
+
+// publication joins a routing identity to the prepared implementation behind it.
+type publication struct {
+	*catalogMember
+	prepared *preparedExport
+}
+
+func newPublication(prepared *preparedExport, reconstructible bool) *publication {
+	instance := prepared.instance
+	return &publication{prepared: prepared, catalogMember: &catalogMember{
+		id:              rand.Text(),
+		source:          prepared.source,
+		metadata:        prepared.metadata,
+		instanceID:      instance.id,
+		realm:           instance.realm,
+		graphRealm:      instance.graphRealm,
+		units:           instance.snapshot.Units,
+		reconstructible: reconstructible,
+	}}
+}
+
+// contractMembers is one committed state of a contract's membership. Every
+// transition replaces the value and its sorted slice, so a Snapshot is a copy
+// of this value and a revision always names the members read with it.
 type contractMembers struct {
 	revision uint64
-	members  map[*publication]struct{}
+	members  []*catalogMember
+}
+
+func (c contractMembers) with(member *catalogMember) contractMembers {
+	i, _ := slices.BinarySearchFunc(c.members, member, (*catalogMember).compare)
+	return contractMembers{revision: c.revision + 1, members: slices.Concat(c.members[:i], []*catalogMember{member}, c.members[i:])}
+}
+
+func (c contractMembers) without(member *catalogMember) contractMembers {
+	i, _ := slices.BinarySearchFunc(c.members, member, (*catalogMember).compare)
+	return contractMembers{revision: c.revision + 1, members: slices.Concat(c.members[:i], c.members[i+1:])}
 }
 
 // Catalog membership is indexed by ID, contract and instance export. Only
 // publish and withdraw change those indexes under Host.mu.
 type catalog struct {
 	live            map[string]*publication
-	contracts       map[frame.ContractRef]*contractMembers
+	contracts       map[frame.ContractRef]contractMembers
 	byInstance      map[*unitInstance]map[string]*publication
 	subscribers     map[frame.ContractRef]map[*catalogWatch]struct{}
 	activeWatches   int // One slot per Watch, even when it has no contracts.
@@ -46,7 +90,7 @@ type catalog struct {
 func newCatalog(maxPublications int) catalog {
 	return catalog{
 		live:            make(map[string]*publication),
-		contracts:       make(map[frame.ContractRef]*contractMembers),
+		contracts:       make(map[frame.ContractRef]contractMembers),
 		byInstance:      make(map[*unitInstance]map[string]*publication),
 		subscribers:     make(map[frame.ContractRef]map[*catalogWatch]struct{}),
 		maxPublications: maxPublications,
@@ -60,41 +104,19 @@ func (c *catalog) reserve(publications int) error {
 	return nil
 }
 
-func (c *catalog) revision(contract frame.ContractRef) uint64 {
-	if members := c.contracts[contract]; members != nil {
-		return members.revision
-	}
-	return 0
-}
-
-func (c *catalog) members(contract frame.ContractRef) []*publication {
-	members := c.contracts[contract]
-	if members == nil {
-		return nil
-	}
-	return slices.SortedFunc(maps.Keys(members.members), func(a, b *publication) int {
-		return cmp.Or(a.source.Compare(b.source), cmp.Compare(a.id, b.id))
-	})
-}
-
 func (c *catalog) publish(value *publication) {
-	contract := value.source.Contract
-	members := c.contracts[contract]
-	if members == nil {
-		members = &contractMembers{members: make(map[*publication]struct{})}
-		c.contracts[contract] = members
-	}
-	exports := c.byInstance[value.instance]
+	contract, instance := value.source.Contract, value.prepared.instance
+	exports := c.byInstance[instance]
 	if exports == nil {
 		exports = make(map[string]*publication)
-		c.byInstance[value.instance] = exports
+		c.byInstance[instance] = exports
 	}
 	c.live[value.id] = value
 	exports[value.source.Export] = value
-	members.members[value] = struct{}{}
-	members.revision++
-	value.revision = members.revision
-	c.notify(contract, members.revision)
+	next := c.contracts[contract].with(value.catalogMember)
+	value.revision = next.revision
+	c.contracts[contract] = next
+	c.notify(contract, next.revision)
 }
 
 func (c *catalog) withdraw(id string) bool {
@@ -103,16 +125,15 @@ func (c *catalog) withdraw(id string) bool {
 		return false
 	}
 	delete(c.live, id)
-	exports := c.byInstance[value.instance]
+	contract, instance := value.source.Contract, value.prepared.instance
+	exports := c.byInstance[instance]
 	delete(exports, value.source.Export)
 	if len(exports) == 0 {
-		delete(c.byInstance, value.instance)
+		delete(c.byInstance, instance)
 	}
-	contract := value.source.Contract
-	members := c.contracts[contract]
-	delete(members.members, value)
-	members.revision++
-	c.notify(contract, members.revision)
+	next := c.contracts[contract].without(value.catalogMember)
+	c.contracts[contract] = next
+	c.notify(contract, next.revision)
 	return true
 }
 
@@ -147,7 +168,7 @@ func (i *unitInstance) publish(operationID string, request *preparedExport) (*pu
 	catalog := &i.host.catalog
 	if id, used := i.publicationOperations[operationID]; used {
 		original := catalog.live[id]
-		if original == nil || original.preparedExport != request {
+		if original == nil || original.prepared != request {
 			return nil, ErrStaleBinding
 		}
 		return original, nil
@@ -161,7 +182,7 @@ func (i *unitInstance) publish(operationID string, request *preparedExport) (*pu
 	if catalog.byInstance[i][request.source.Export] != nil {
 		return nil, fmt.Errorf("%w: export is already published", frame.ErrInvalid)
 	}
-	value := &publication{preparedExport: request, id: rand.Text()}
+	value := newPublication(request, false)
 	if i.publicationOperations == nil {
 		i.publicationOperations = make(map[string]string)
 	}
@@ -170,24 +191,13 @@ func (i *unitInstance) publish(operationID string, request *preparedExport) (*pu
 	return value, nil
 }
 
-func (p *publication) snapshotIn(realm RealmID) snapshotMember {
-	return snapshotMember{
-		boundMember: p.memberBinding(realm), metadata: p.metadata, units: p.instance.snapshot.Units,
-	}
-}
-
-func (p *publication) memberBinding(realm RealmID) boundMember {
-	return boundMember{
-		id: p.id, source: p.source, instanceID: p.instance.id,
-		reconstructionError: p.reconstructionErrorIn(realm),
-	}
-}
-
-func (p *publication) reconstructionErrorIn(realm RealmID) error {
-	if !p.reconstructible {
+// Portable calls may cross Realms, but a binding has no per-provider Realm
+// override. Recovery must realize the same affinity throughout the held graph.
+func (m *catalogMember) reconstructionErrorIn(realm RealmID) error {
+	if !m.reconstructible {
 		return fmt.Errorf("%w: dynamic publication has no stable reconstruction contract", frame.ErrInvalid)
 	}
-	if !p.instance.realizesRealm(realm) {
+	if m.graphRealm != "" && m.graphRealm != realm {
 		return fmt.Errorf("%w: captured provider graph belongs to another realm", frame.ErrInvalid)
 	}
 	return nil
@@ -200,8 +210,8 @@ type Publication struct {
 	Revision   uint64
 }
 
-func (p *publication) view() Publication {
-	return Publication{ID: p.id, Source: p.source, InstanceID: p.instance.id, Revision: p.revision}
+func (m *catalogMember) view() Publication {
+	return Publication{ID: m.id, Source: m.source, InstanceID: m.instanceID, Revision: m.revision}
 }
 
 func (h *hostState) prepareSetupExports(ctx context.Context, instance *unitInstance, exports []frame.ExportValue) ([]*publication, error) {
@@ -216,7 +226,7 @@ func (h *hostState) prepareSetupExports(ctx context.Context, instance *unitInsta
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, &publication{preparedExport: value, id: rand.Text(), reconstructible: i < len(declared)})
+		result = append(result, newPublication(value, i < len(declared)))
 	}
 	return result, nil
 }

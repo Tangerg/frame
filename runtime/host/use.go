@@ -392,11 +392,7 @@ func (h *hostState) checkAcceptedBinding(admitted context.Context, recordID stri
 	if err != nil {
 		return err
 	}
-	same, err := binding.sameIdentity(accepted)
-	if err != nil {
-		return err
-	}
-	if !same {
+	if !binding.sameIdentity(accepted) {
 		return ErrStaleBinding
 	}
 	return nil
@@ -423,7 +419,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 			return err
 		}
 	}
-	return use.validate()
+	return nil
 }
 
 func (u *useBorrow) holdLocked(instance *unitInstance) error {
@@ -546,9 +542,6 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 		ScopeGeneration: use.scope.Generation(),
 		Epoch:           h.Epoch(),
 		Binding:         use.binding,
-	}
-	if err := approval.Validate(); err != nil {
-		return err
 	}
 	concluded := false
 	defer func() {

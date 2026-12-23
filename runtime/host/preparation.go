@@ -7,28 +7,31 @@ import (
 	"github.com/samber/lo"
 )
 
-type preparationStatus uint8
-
-const (
-	preparationPending preparationStatus = iota
-	preparationReady
-	preparationFailed
-)
-
 // Readiness commits with catalog membership. Pending candidate reads end at
 // that same conclusion; completed instances rely on their original holds.
 // Reserving the original interval before start claims protects the capacity
 // needed to execute preparation. Its conclusion also ends an abandoned plan.
-// The channel only wakes waiters and cannot authorize serving.
+// Closing done is that conclusion. Host.mu guards it together with the failure,
+// so a waiter still needs the lock to learn whether the unit may serve.
 type unitPreparation struct {
-	status    preparationStatus
+	done      chan struct{}
 	failure   error
 	reads     []bindingRead
 	grant     ScopeGrant
 	stopGrant func()
 	work      frame.Work
-	done      chan struct{}
 }
+
+func (p *unitPreparation) pending() bool {
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func (p *unitPreparation) ready() bool { return !p.pending() && p.failure == nil }
 
 func newUnitPreparation(lifetime frame.Lifetime, source frame.UnitRef, reads []bindingRead, grant ScopeGrant) (unitPreparation, error) {
 	ctx := lifetime.Context()
@@ -49,13 +52,13 @@ func newUnitPreparation(lifetime frame.Lifetime, source frame.UnitRef, reads []b
 		}
 		return unitPreparation{}, err
 	}
-	preparation := unitPreparation{status: preparationPending, grant: grant, stopGrant: stopGrant, work: work, done: make(chan struct{})}
+	preparation := unitPreparation{grant: grant, stopGrant: stopGrant, work: work, done: make(chan struct{})}
 	preparation.reads = lo.Filter(reads, func(read bindingRead, _ int) bool { return read.unit == source })
 	return preparation, nil
 }
 
 func (p *unitPreparation) complete(failure error) {
-	if p.status != preparationPending {
+	if !p.pending() {
 		panic("host: preparation already completed")
 	}
 	p.reads = nil
@@ -65,11 +68,6 @@ func (p *unitPreparation) complete(failure error) {
 		p.stopGrant = nil
 	}
 	p.failure = failure
-	if failure == nil {
-		p.status = preparationReady
-	} else {
-		p.status = preparationFailed
-	}
 	p.work.Finish()
 	p.work = frame.Work{}
 	close(p.done)
@@ -157,7 +155,7 @@ func (i *unitInstance) bindImportsLocked() (map[string][]frame.BoundValue, error
 			if err != nil {
 				return nil, err
 			}
-			values = append(values, frame.BoundValue{Source: source, Value: export.value})
+			values = append(values, frame.BoundValue{Source: source, Value: export.prepared.value})
 		}
 		imports[requirement.Slot] = values
 	}
@@ -219,7 +217,7 @@ func (i *unitInstance) failPreparation(err error) {
 }
 
 func (i *unitInstance) publishSetupLocked(publications []*publication) error {
-	if i.preparation.status != preparationPending {
+	if !i.preparation.pending() {
 		return ErrStaleBinding
 	}
 	if err := i.validateCurrentLocked(); err != nil {
@@ -227,7 +225,7 @@ func (i *unitInstance) publishSetupLocked(publications []*publication) error {
 	}
 	for _, hold := range i.providerHolds {
 		provider := hold.instance
-		if !provider.isCurrentLocked() || provider.preparation.status != preparationReady {
+		if !provider.isCurrentLocked() || !provider.preparation.ready() {
 			return ErrStaleBinding
 		}
 	}

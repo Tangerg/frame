@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/samber/lo"
 )
 
 func (h *hostState) unitLocked(ref frame.UnitRef) (*frame.Unit, *installed, error) {
@@ -164,9 +165,6 @@ func (h *hostState) resolveLocked(roots []frame.ExportRef, unitRoots []frame.Uni
 		}
 	}
 	binding := BindingSnapshot{Roots: slices.Clone(roots), UnitRoots: slices.Clone(unitRoots), Units: resolution.units}
-	if err := binding.Validate(); err != nil {
-		return nil, err
-	}
 	return &declaredPlan{
 		planHeader:              planHeader{owner: h.domain, realm: realm, binding: binding},
 		reads:                   resolution.reads,
@@ -206,14 +204,14 @@ type bindingResolution struct {
 	installationGenerations map[frame.InstallationID]uint64
 	reads                   []bindingRead
 	visits                  map[frame.UnitRef]visitState
-	path                    []string
+	path                    []frame.UnitRef
 	units                   []UnitBinding
 }
 
 func (r *bindingResolution) resolve(ref frame.UnitRef) error {
 	switch r.visits[ref] {
 	case onProviderPath:
-		return fmt.Errorf("%w: %s", ErrDependencyCycle, strings.Join(append(slices.Clone(r.path), ref.String()), " -> "))
+		return fmt.Errorf("%w: %s", ErrDependencyCycle, strings.Join(lo.Map(append(r.path, ref), func(unit frame.UnitRef, _ int) string { return unit.String() }), " -> "))
 	case providersVisited:
 		return nil
 	}
@@ -227,7 +225,7 @@ func (r *bindingResolution) resolve(ref frame.UnitRef) error {
 		return err
 	}
 	r.visits[ref] = onProviderPath
-	r.path = append(r.path, ref.String())
+	r.path = append(r.path, ref)
 	defer func() { r.path = r.path[:len(r.path)-1] }()
 	bound := UnitBinding{Source: ref, Configuration: installation.configuration}
 	// A live instance of the same configuration keeps its original providers.
@@ -340,9 +338,8 @@ func (h *hostState) bindingOrderUnder(ctx context.Context, binding BindingSnapsh
 	return ordered, h.validateBindingLocked(binding)
 }
 
-// validateBindingLocked checks a well-formed binding against current
-// installation authority. A caller's binding is shaped by providerOrder first;
-// a binding the Host derived was shaped when it was built and never changes.
+// validateBindingLocked checks a caller's binding, already shaped by
+// providerOrder, against current installation authority.
 func (h *hostState) validateBindingLocked(binding BindingSnapshot) error {
 	if h.lifetime.IsClosing() {
 		return frame.ErrClosed

@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -124,8 +125,10 @@ type unitInstance struct {
 	providerHolds []instanceHold
 	// graph is the provider-first closure of the original holds, including
 	// this instance. It cannot change while a consumer holds this instance.
-	graph []*unitInstance
-	stops []func() bool
+	// One preparation addresses one Realm, so at most one is bound within it.
+	graph      []*unitInstance
+	graphRealm RealmID
+	stops      []func() bool
 
 	// startGrant is fixed before preparation; an empty grant is installation-scoped.
 	// Only matching start claims may request retirement of a scoped instance.
@@ -168,21 +171,10 @@ func (i *unitInstance) grant() ScopeGrant {
 }
 
 func (i *unitInstance) validateServingLocked() error {
-	if i.preparation.status != preparationReady {
+	if !i.preparation.ready() {
 		return errors.Join(ErrUnavailable, i.preparation.failure)
 	}
 	return i.validateCurrentLocked()
-}
-
-// Portable calls may cross Realms, but a binding has no per-provider Realm
-// override. Recovery must realize the same affinity throughout the held graph.
-func (i *unitInstance) realizesRealm(realm RealmID) bool {
-	for _, instance := range i.graph {
-		if instance.realm != "" && instance.realm != realm {
-			return false
-		}
-	}
-	return true
 }
 
 func (i *unitInstance) accepts(grant ScopeGrant) bool {
@@ -212,7 +204,7 @@ func (i *unitInstance) observationLocked() InstanceObservation {
 	switch {
 	case !i.isCurrentLocked():
 		state = Draining
-	case i.preparation.status == preparationReady:
+	case i.preparation.ready():
 		state = Ready
 	}
 	observation := InstanceObservation{ID: i.id, Generation: i.generation, Source: i.binding.Source, Realm: i.realm, State: state, Failure: failure}
@@ -264,7 +256,9 @@ func (i *unitInstance) holdProvidersLocked(planned map[frame.UnitRef]*unitInstan
 // through several imports must name its execution only once in the snapshot.
 func (i *unitInstance) freezeGraph() {
 	seen := make(map[*unitInstance]bool)
+	i.graphRealm = i.realm
 	for _, hold := range i.providerHolds {
+		i.graphRealm = cmp.Or(i.graphRealm, hold.instance.graphRealm)
 		for _, provider := range hold.instance.graph {
 			if !seen[provider] {
 				seen[provider] = true
@@ -322,7 +316,7 @@ func (i *unitInstance) validateCurrentLocked() error {
 			}
 		}
 	}
-	if i.preparation.status == preparationPending {
+	if i.preparation.pending() {
 		if err := i.validateImportsLocked(); err != nil {
 			return err
 		}
@@ -379,7 +373,7 @@ func (i *unitInstance) withdrawLocked() {
 		h := i.host
 		i.endStartClaims()
 		h.mu.Lock()
-		pending := i.preparation.status == preparationPending
+		pending := i.preparation.pending()
 		h.mu.Unlock()
 		if pending {
 			i.lifetime.Cancel(frame.ErrClosed)

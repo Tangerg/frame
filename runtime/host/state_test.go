@@ -129,8 +129,8 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 			if err != nil || firstID == nextID {
 				t.Fatalf("successor reused execution identity: %s, %v", nextID, err)
 			}
-			if same, err := original.sameIdentity(fresh); err != nil || same != scenario.sameBinding {
-				t.Fatalf("replacement setup identity differs from its configuration: same=%t error=%v", same, err)
+			if same := original.sameIdentity(fresh); same != scenario.sameBinding {
+				t.Fatalf("replacement setup identity differs from its configuration: same=%t", same)
 			}
 			config := UseConfig{Owner: owner, Scope: scope}
 			var use Use

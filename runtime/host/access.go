@@ -88,7 +88,7 @@ func (s Selection[M, V]) Members(access Access) ([]Member[M, V], error) {
 	}
 	members := make([]Member[M, V], len(selected))
 	for n, publisher := range selected {
-		value, ok := publisher.value.(V)
+		value, ok := publisher.prepared.value.(V)
 		if !ok {
 			return nil, frame.ErrContractMismatch
 		}
@@ -140,7 +140,7 @@ func Borrow[M, V any](ctx context.Context, use Use, selection Selection[M, V], c
 	}
 	values := make([]V, len(selected))
 	for i, member := range selected {
-		value, ok := member.value.(V)
+		value, ok := member.prepared.value.(V)
 		if !ok {
 			return frame.ErrContractMismatch
 		}
@@ -162,7 +162,7 @@ func BorrowExport[V any](ctx context.Context, use Use, source frame.ExportRef, c
 	if member == nil {
 		return frame.ErrContractMismatch
 	}
-	value, ok := member.value.(V)
+	value, ok := member.prepared.value.(V)
 	if !ok {
 		return frame.ErrContractMismatch
 	}

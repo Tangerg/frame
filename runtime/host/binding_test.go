@@ -179,6 +179,21 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	must(err)
 	captureID, err := projection.Identity()
 	must(err)
+	// Identity checks the shape the Host derived; preparation also needs each
+	// provider before its consumers.
+	for _, derived := range []framehost.BindingSnapshot{original, projection} {
+		ordered := make(map[frame.UnitRef]bool)
+		for _, unit := range derived.Units {
+			for _, slot := range unit.Imports {
+				for _, provider := range slot.Providers {
+					if !ordered[provider.UnitRef] {
+						t.Fatalf("%s precedes its provider %s", unit.Source, provider.UnitRef)
+					}
+				}
+			}
+			ordered[unit.Source] = true
+		}
+	}
 	for _, exposed := range []framehost.BindingSnapshot{accepted, original, use.Binding(), projection} {
 		exposed.Roots[0] = frame.ExportRef{}
 		for _, unit := range exposed.Units {

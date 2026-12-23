@@ -4,8 +4,6 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
@@ -80,7 +78,7 @@ func newCapturedPlan(header planHeader, count int) *capturedPlan {
 	}
 }
 
-func (p *capturedPlan) includeMember(member boundMember) error {
+func (p *capturedPlan) includeMember(member *catalogMember) error {
 	unit := member.source.UnitRef
 	if id, exists := p.roots[unit]; exists && id != member.instanceID {
 		return fmt.Errorf("%w: multiple executions of %s", ErrAmbiguous, unit)
@@ -89,7 +87,7 @@ func (p *capturedPlan) includeMember(member boundMember) error {
 	p.index.bySource[exportKeyOf(member.source)] = len(p.publicationIDs)
 	p.publicationIDs = append(p.publicationIDs, member.id)
 	if p.reconstructionError == nil {
-		p.reconstructionError = member.reconstructionError
+		p.reconstructionError = member.reconstructionErrorIn(p.realm)
 	}
 	return nil
 }
@@ -142,28 +140,32 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 		count += len(selection.members)
 	}
 	plan := newCapturedPlan(planHeader{owner: snapshot.owner, realm: snapshot.realm}, count)
-	plan.catalogReads = lo.MapValues(snapshot.points, func(point pointSnapshot, _ frame.ContractRef) uint64 { return point.revision })
+	plan.catalogReads = lo.MapValues(snapshot.points, func(point contractMembers, _ frame.ContractRef) uint64 { return point.revision })
 	plan.index.bySelection = make(map[*selectionRule]int, len(selections))
 	graph := BindingSnapshot{Roots: make([]frame.ExportRef, 0, count)}
+	// Every member's units are already a provider-first closure. Appending the
+	// ones not yet captured keeps that order for the combined graph.
 	units := make(map[frame.UnitRef]UnitBinding)
 	rules := make([]*selectionRule, 0, len(selections))
 	for _, selection := range selections {
 		rules = append(rules, selection.rule)
 		plan.index.bySelection[selection.rule] = len(plan.publicationIDs)
 		for _, member := range selection.members {
-			if err := plan.includeMember(member.boundMember); err != nil {
+			if err := plan.includeMember(member); err != nil {
 				return BindingPlan{}, err
 			}
 			graph.Roots = append(graph.Roots, member.source)
 			for _, unit := range member.units {
-				if previous, exists := units[unit.Source]; exists && !previous.equal(unit) {
+				previous, exists := units[unit.Source]
+				if !exists {
+					units[unit.Source] = unit
+					graph.Units = append(graph.Units, unit)
+				} else if !previous.equal(unit) {
 					return BindingPlan{}, fmt.Errorf("%w: incompatible setup bindings", frame.ErrInvalid)
 				}
-				units[unit.Source] = unit
 			}
 		}
 	}
-	graph.Units = slices.Collect(maps.Values(units))
 	if len(rules) > 0 {
 		encoded, err := json.Marshal(rules, json.Deterministic(true))
 		if err != nil {
@@ -171,11 +173,6 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 		}
 		graph.Selection = framevalue.Hash(encoded)
 	}
-	ordered, err := graph.providerOrder()
-	if err != nil {
-		return BindingPlan{}, err
-	}
-	graph.Units = ordered
 	plan.binding = graph
 	return BindingPlan{plan}, nil
 }
@@ -203,10 +200,11 @@ func (h *hostState) validatePlanLocked(plan admissionPlan) error {
 	return plan.validateLocked(h)
 }
 
+// An enabled installation keeps its scope generation only while its release and
+// configuration are unchanged. The planned generation therefore vouches for
+// every declaration this graph was resolved from, and only live instances and
+// the candidate reads can still have moved.
 func (p *declaredPlan) validateLocked(h *hostState) error {
-	if err := h.validateBindingLocked(p.binding); err != nil {
-		return err
-	}
 	for _, bound := range p.binding.Units {
 		unit, installation, err := h.unitLocked(bound.Source)
 		if err != nil {
@@ -223,7 +221,7 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 		if actual != nil && !actual.binding.equal(bound) {
 			return fmt.Errorf("%w: unit acquired another setup binding", ErrStaleBinding)
 		}
-		if prepared := actual != nil && actual.preparation.status != preparationPending; prepared {
+		if prepared := actual != nil && !actual.preparation.pending(); prepared {
 			continue
 		}
 		for _, requirement := range bound.Imports {
@@ -249,20 +247,18 @@ func (p *capturedPlan) validateLocked(h *hostState) error {
 		return err
 	}
 	for ref, revision := range p.catalogReads {
-		if h.catalog.revision(ref) != revision {
+		if h.catalog.contracts[ref].revision != revision {
 			return ErrStaleBinding
 		}
 	}
-	for i, id := range p.publicationIDs {
-		actual := h.catalog.live[id]
-		source := p.binding.Roots[i]
-		if actual == nil || actual.source != source || actual.instance.id != p.roots[source.UnitRef] {
+	for _, id := range p.publicationIDs {
+		if h.catalog.live[id] == nil {
 			return ErrStaleBinding
 		}
 	}
-	for source, id := range p.roots {
+	for _, id := range p.roots {
 		instance := h.resident.byID[id]
-		if instance == nil || instance.binding.Source != source {
+		if instance == nil {
 			return ErrStaleBinding
 		}
 		if err := instance.validateServingLocked(); err != nil {
@@ -292,14 +288,8 @@ func (h *hostState) validateProviderLocked(source frame.ExportRef, realm RealmID
 		return err
 	}
 	instance := h.resident.current(source.UnitRef, realm)
-	if instance == nil {
+	if instance == nil || instance.preparation.pending() {
 		return nil
-	}
-	switch instance.preparation.status {
-	case preparationPending:
-		return nil
-	case preparationFailed:
-		return ErrUnavailable
 	}
 	_, err = h.catalog.bound(instance, source)
 	return err

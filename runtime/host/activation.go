@@ -210,7 +210,7 @@ func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := plan.includeMember(export.memberBinding(p.realm)); err != nil {
+		if err := plan.includeMember(export.catalogMember); err != nil {
 			return nil, err
 		}
 	}

@@ -101,13 +101,22 @@ func (b BindingSnapshot) Clone() BindingSnapshot {
 	return b
 }
 
-func (b BindingSnapshot) sameIdentity(other BindingSnapshot) (bool, error) {
-	left, err := b.Canonical()
-	if err != nil {
-		return false, err
+// sameIdentity compares what Canonical encodes: root and provider order count,
+// while the order of units and slots does not. The receiver is well formed, so
+// it names each unit once and an equal count leaves no unmatched unit.
+func (b BindingSnapshot) sameIdentity(other BindingSnapshot) bool {
+	if b.Selection != other.Selection || len(b.Units) != len(other.Units) ||
+		!slices.Equal(b.Roots, other.Roots) || !slices.Equal(b.UnitRoots, other.UnitRoots) {
+		return false
 	}
-	right, err := other.Canonical()
-	return left == right, err
+	units := make(map[frame.UnitRef]UnitBinding, len(other.Units))
+	for _, unit := range other.Units {
+		units[unit.Source] = unit
+	}
+	return !slices.ContainsFunc(b.Units, func(unit UnitBinding) bool {
+		matched, found := units[unit.Source]
+		return !found || !unit.equal(matched)
+	})
 }
 
 func (b BindingSnapshot) Validate() error {

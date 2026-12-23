@@ -39,6 +39,8 @@ func installationScope(id frame.InstallationID) scopeKey {
 // generation. A late installation commit may advance only its captured state.
 type scopeState struct{ generation *scopeGeneration }
 
+// Cancellation alone ends a generation. A fence and a successor both cancel
+// it first, so its own context answers whether a grant is still current.
 type scopeGeneration struct {
 	owner   *admissionState
 	key     scopeKey
@@ -47,9 +49,7 @@ type scopeGeneration struct {
 	cancel  context.CancelFunc
 }
 
-func (s *scopeState) open() bool {
-	return s != nil && s.generation.context.Err() == nil
-}
+func (g *scopeGeneration) open() bool { return g.context.Err() == nil }
 
 func (a *admissionState) captureScope(key scopeKey) *scopeState {
 	a.mu.Lock()
@@ -130,7 +130,7 @@ func (a *admissionState) openScope(key scopeKey) (ScopeGrant, error) {
 	if !exists && len(a.scopes) >= a.limits.MaxScopes {
 		return ScopeGrant{}, fmt.Errorf("%w: scopes", frame.ErrCapacity)
 	}
-	if !state.open() {
+	if !exists || !state.generation.open() {
 		state = a.nextGenerationLocked(key, state)
 	}
 	return ScopeGrant{scopeGeneration: state.generation}, nil
@@ -186,17 +186,11 @@ func (a *admissionState) Scope(id ScopeID) (ScopeObservation, bool) {
 	if !exists {
 		return ScopeObservation{}, false
 	}
-	return ScopeObservation{ID: id, Generation: state.generation.number, Fenced: !state.open()}, true
+	return ScopeObservation{ID: id, Generation: state.generation.number, Fenced: !state.generation.open()}, true
 }
 
 func (a *admissionState) ValidateScope(grant ScopeGrant) error {
-	if !grant.Valid() {
-		return ErrFenced
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	state := a.scopes[grant.key]
-	if grant.owner != a || !state.open() || state.generation != grant.scopeGeneration {
+	if !grant.Valid() || grant.owner != a || !grant.open() {
 		return ErrFenced
 	}
 	return nil

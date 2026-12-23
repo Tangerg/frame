@@ -319,9 +319,6 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 			for i := range result.Plans {
 				result.Plans[i] = result.Plans[i].clone()
 			}
-			if err := b.checkResponse(result); err != nil {
-				return Poll{}, err
-			}
 			return result, nil
 		}
 		if session.changes == nil {
@@ -362,27 +359,9 @@ func (b *Bridge) pendingLocked(session *realmSession) Poll {
 	return result
 }
 
-func (b *Bridge) validateCurrentPlan(ctx context.Context, token string, plan LocalPlan) error {
-	session, err := b.liveSession(token)
-	if err != nil {
-		return err
-	}
-	b.mu.Lock()
-	entry := session.executions[plan.Execution.ID]
-	valid := entry.serves(plan.Execution) && sameWire(entry.plan, plan)
-	b.mu.Unlock()
-	if !valid {
-		return framehost.ErrStaleBinding
-	}
-	return entry.setup.ValidateCurrent(ctx)
-}
-
 // Ready observes a prepared execution. Only the Core Host publishes its
 // exports, and a retry of the accepted report observes that same acceptance.
 func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (DecisionResult, error) {
-	if err := b.checkRequest(readyMethod, report); err != nil {
-		return DecisionResult{}, err
-	}
 	session, err := b.anySession(token)
 	if err != nil {
 		return DecisionResult{}, err
@@ -405,7 +384,7 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 		return problemExecutionUnavailable.decision(), nil
 	}
 	b.mu.Unlock()
-	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
+	if err := entry.setup.ValidateCurrent(ctx); err != nil {
 		return DecisionResult{}, err
 	}
 	exports, err := b.readyExports(entry.plan, report.Objects)
@@ -415,7 +394,8 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) (D
 	if err != nil {
 		return DecisionResult{}, err
 	}
-	if err := b.validateCurrentPlan(ctx, token, entry.plan); err != nil {
+	// Preparing metadata can outlast the scope that admitted this execution.
+	if err := entry.setup.ValidateCurrent(ctx); err != nil {
 		return DecisionResult{}, err
 	}
 	b.mu.Lock()

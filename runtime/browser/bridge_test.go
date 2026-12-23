@@ -701,9 +701,8 @@ func TestReconstructionSettlesWitnessedDestruction(t *testing.T) {
 	if err != nil || !attempt.ExitProven() || attempt.Proof.Kind != "browser-document-destroyed" {
 		t.Fatalf("reconstructed original execution: %+v %v", attempt, err)
 	}
-	uses, err := e.store.ExecutionUses(e.ctx, original.Plan.Execution.ID)
-	if err != nil || len(uses) != 1 || uses[0].Approval.ID != original.Grant.ID || !uses[0].Released() {
-		t.Fatalf("reconstructed original Use: %+v %v", uses, err)
+	if use, err := e.store.Use(e.ctx, original.Grant.ID); err != nil || !use.Released() {
+		t.Fatalf("reconstructed original Use: %+v %v", use, err)
 	}
 }
 

@@ -46,14 +46,13 @@ func insertAttempt(ctx context.Context, tx Executor, attempt framehost.Attempt, 
 const attemptRecords = `SELECT frame_attempts.id,request,request_digest,proof,acknowledged FROM frame_attempts`
 const attemptByID = attemptRecords + ` WHERE id=?`
 const orderedAttempts = attemptRecords + ` ORDER BY id`
+const pendingAttempts = attemptRecords + ` WHERE acknowledged=0 ORDER BY id`
 
 func (s *storeAuthority) Attempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
-	return readRecords(ctx, s, orderedAttempts, (*protectedRecord).attempt, nil)
+	return readRecords(ctx, s, orderedAttempts, (*protectedRecord).attempt)
 }
 func (s *storeAuthority) PendingAttempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
-	return readRecords(ctx, s, orderedAttempts, (*protectedRecord).attempt, func(record framehost.AttemptRecord) bool {
-		return record.State().Pending()
-	})
+	return readRecords(ctx, s, pendingAttempts, (*protectedRecord).attempt)
 }
 func (s *storeAuthority) Attempt(ctx context.Context, id string) (framehost.AttemptRecord, error) {
 	return readRecord(ctx, s, attemptByID, (*protectedRecord).attempt, id)

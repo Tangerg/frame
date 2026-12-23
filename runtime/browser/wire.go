@@ -29,12 +29,5 @@ func wireBytes(value any) []byte {
 
 func requestDigest(value any) (framevalue.Digest, error) {
 	encoded, err := marshalControl(value)
-	if err != nil {
-		return framevalue.Digest{}, err
-	}
-	canonical, err := framevalue.ParseJSON(encoded)
-	if err != nil {
-		return framevalue.Digest{}, err
-	}
-	return canonical.Digest(), nil
+	return framevalue.Hash(encoded), err
 }

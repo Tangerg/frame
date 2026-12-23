@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"sync"
 
@@ -52,6 +51,7 @@ type Credentials struct {
 // channel. Its tables project Host and SQLite owners for one authority epoch.
 type Bridge struct {
 	config    BridgeConfig
+	points    map[string]frame.ContractRef
 	store     sqlite.Store
 	authority Authority
 	signer    realmSigner
@@ -92,12 +92,13 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 	if config.MaxMessageBytes, err = frame.ResolveLimit("browser message bytes", config.MaxMessageBytes, defaultMaxMessageBytes); err != nil {
 		return nil, err
 	}
-	config.Points = slices.Clone(config.Points)
-	if err := validateConfiguredPoints(config.Points); err != nil {
+	points, err := indexPoints(config.Points)
+	if err != nil {
 		return nil, err
 	}
 	bridge := &Bridge{
 		config:     config,
+		points:     points,
 		store:      store,
 		authority:  Authority{ID: store.ID(), Epoch: strconv.FormatUint(store.Epoch(), 10)},
 		signer:     newRealmSigner(),
@@ -112,21 +113,21 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 	return bridge, nil
 }
 
-func validateConfiguredPoints(points []frame.ContractRef) error {
-	names := make(map[string]struct{}, len(points))
+func indexPoints(points []frame.ContractRef) (map[string]frame.ContractRef, error) {
+	index := make(map[string]frame.ContractRef, len(points))
 	for _, point := range points {
 		if err := point.Validate(); err != nil {
-			return fmt.Errorf("browser: configured point: %w", err)
+			return nil, fmt.Errorf("browser: configured point: %w", err)
 		}
 		if point.Kind != frame.PointKind {
-			return fmt.Errorf("%w: browser configured point requires a point contract", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: browser configured point requires a point contract", frame.ErrInvalid)
 		}
-		if _, duplicate := names[point.Name]; duplicate {
-			return fmt.Errorf("%w: duplicate browser point name %q", frame.ErrInvalid, point.Name)
+		if _, duplicate := index[point.Name]; duplicate {
+			return nil, fmt.Errorf("%w: duplicate browser point name %q", frame.ErrInvalid, point.Name)
 		}
-		names[point.Name] = struct{}{}
+		index[point.Name] = point
 	}
-	return nil
+	return index, nil
 }
 
 var (

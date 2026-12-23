@@ -101,35 +101,30 @@ func TestExecutionRetirementJoinsItsOriginalApproval(t *testing.T) {
 	}
 }
 
-func TestUseProofFencesLiveDescendantsBeforeReadingProjection(t *testing.T) {
-	ctx := context.Background()
-	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, store.Close())
-	realm := framehost.RealmID("realm")
-	execution := Execution{ID: "execution", Generation: "1"}
-	bridge := &Bridge{store: store, uses: map[string]*browserUse{
-		"parent":     {grant: UseGrant{ID: "parent", Realm: realm, Execution: execution}},
-		"child":      {grant: UseGrant{ID: "child", ParentUseID: "parent", Realm: realm, Execution: execution}},
-		"grandchild": {grant: UseGrant{ID: "grandchild", ParentUseID: "child", Realm: realm, Execution: execution}},
-		"sibling":    {grant: UseGrant{ID: "sibling", ParentUseID: "parent", Realm: realm, Execution: execution}},
-		"unrelated":  {grant: UseGrant{ID: "unrelated", Realm: realm, Execution: execution}},
-	}}
-	proof := framehost.ExitProof{ExitID: "close"}
-	attempt := framehost.Attempt{ID: execution.ID, Realm: string(realm)}
-	testcheck.Error(t, bridge.releaseUseTree(ctx, realm, "parent", attempt, proof), "closed projection unexpectedly succeeded")
-	for _, id := range []string{"parent", "child", "grandchild", "sibling"} {
-		if !bridge.uses[id].exitObserved {
-			t.Errorf("%s can admit descendants while the release projection is unavailable", id)
+func TestExitCoversExactlyTheUsesDelegatedThroughIt(t *testing.T) {
+	parents := map[string]string{"parent": "", "child": "parent", "grandchild": "child", "sibling": "parent", "unrelated": ""}
+	for root, covers := range map[string][]string{
+		"parent": {"parent", "child", "grandchild", "sibling"},
+		"child":  {"child", "grandchild"},
+		"":       {"parent", "child", "grandchild", "sibling", "unrelated"},
+	} {
+		bridge := &Bridge{uses: map[string]*browserUse{"elsewhere": {grant: UseGrant{ID: "elsewhere", Execution: Execution{ID: "other"}}}}}
+		for id, parent := range parents {
+			bridge.uses[id] = &browserUse{grant: UseGrant{ID: id, ParentUseID: parent, Execution: Execution{ID: "execution"}}}
+		}
+		seen := map[string]bool{root: true, parents[root]: true}
+		for _, use := range bridge.observeExitsLocked(root, "execution") {
+			if !seen[use.grant.ParentUseID] {
+				t.Errorf("exit of %q lists %s before its parent", root, use.grant.ID)
+			}
+			seen[use.grant.ID] = true
+		}
+		for id, use := range bridge.uses {
+			if use.exitObserved != slices.Contains(covers, id) {
+				t.Errorf("exit of %q observed at %s = %t", root, id, use.exitObserved)
+			}
 		}
 	}
-	if bridge.uses["unrelated"].exitObserved {
-		t.Fatal("parent proof fenced an unrelated Use")
-	}
-	bridge.uses["foreign"] = &browserUse{
-		grant: UseGrant{ID: "foreign", ParentUseID: "grandchild", Realm: framehost.RealmID("foreign"), Execution: execution},
-	}
-	testcheck.ErrorIs(t, bridge.releaseUseTree(ctx, realm, "parent", attempt, proof), framehost.ErrStaleBinding, "parent proof covered a foreign delegation")
 }
 
 func TestControlIdentityFollowsThePublishedOperations(t *testing.T) {

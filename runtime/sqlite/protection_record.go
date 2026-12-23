@@ -75,14 +75,10 @@ func readRecord[T any](ctx context.Context, store *storeAuthority, query string,
 	return result, nil
 }
 
-func readRecords[T any](ctx context.Context, store *storeAuthority, query string, decode protectionDecoder[T], keep func(T) bool, args ...any) ([]T, error) {
+func readRecords[T any](ctx context.Context, store *storeAuthority, query string, decode protectionDecoder[T], args ...any) ([]T, error) {
 	var records []T
 	err := store.Read(ctx, func(tx Reader) error {
-		return visitRecords(ctx, tx, query, decode, func(record T) {
-			if keep == nil || keep(record) {
-				records = append(records, record)
-			}
-		}, args...)
+		return visitRecords(ctx, tx, query, decode, func(record T) { records = append(records, record) }, args...)
 	})
 	if err != nil {
 		return nil, err

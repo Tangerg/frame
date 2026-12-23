@@ -73,9 +73,6 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, request SnapshotReq
 	if !frame.ValidName(request.OperationID) {
 		return Snapshot{}, frame.ErrInvalid
 	}
-	if err := b.checkRequest(snapshotMethod, request); err != nil {
-		return Snapshot{}, err
-	}
 	digest, err := requestDigest(request)
 	if err != nil {
 		return Snapshot{}, err
@@ -178,18 +175,11 @@ func (b *Bridge) snapshotPoints(names []string) ([]frame.ContractRef, error) {
 	}
 	points := make([]frame.ContractRef, 0, len(names))
 	for _, name := range names {
-		var selected frame.ContractRef
-		for _, point := range b.config.Points {
-			if point.Name != name {
-				continue
-			}
-			selected = point
-			break
-		}
-		if selected.Name == "" {
+		point, configured := b.points[name]
+		if !configured {
 			return nil, frame.ErrContractMismatch
 		}
-		points = append(points, selected)
+		points = append(points, point)
 	}
 	return points, nil
 }

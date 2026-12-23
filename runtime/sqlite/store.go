@@ -186,7 +186,7 @@ CREATE TABLE frame_use_approvals (
   proof BLOB
 );
 CREATE INDEX frame_uses_by_execution ON frame_use_approvals(execution_id,id);
-CREATE INDEX frame_open_uses_by_realm ON frame_use_approvals(realm,id) WHERE proof IS NULL;
+CREATE INDEX frame_open_uses_by_execution ON frame_use_approvals(execution_id,id) WHERE proof IS NULL;
 CREATE TABLE frame_use_instances (
   instance_id TEXT NOT NULL,
   use_id TEXT NOT NULL REFERENCES frame_use_approvals(id) ON DELETE CASCADE,

@@ -17,7 +17,7 @@ const openRealmUses = useRecords + `
 // durable destruction witness and still owes execution exit evidence.
 func (s *storeAuthority) DestroyedRealmAttempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
 	return readRecords(ctx, s, openRealmAttempts+` AND frame_realms.destroyed=1 ORDER BY frame_attempts.realm,frame_attempts.id`,
-		(*protectedRecord).attempt, nil)
+		(*protectedRecord).attempt)
 }
 
 type RealmProtection struct {

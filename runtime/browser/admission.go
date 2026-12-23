@@ -22,15 +22,12 @@ func unadmittedExitProof(attempt framehost.Attempt) framehost.ExitProof {
 }
 
 func isUnadmittedRecord(record framehost.AttemptRecord) bool {
-	return record.ExitProven() && record.Proof != nil && sameWire(*record.Proof, unadmittedExitProof(record.Attempt))
+	return record.ExitProven() && record.Proof.Kind == unadmittedExitKind
 }
 
 // Poll does not transfer an exit obligation. The Runtime reserves its original
 // pending owner before this call, so a lost reply cannot orphan admitted work.
 func (b *Bridge) AdmitPlan(ctx context.Context, token string, plan LocalPlan) (PlanAdmission, error) {
-	if err := b.checkRequest(admitPlanMethod, plan); err != nil {
-		return PlanAdmission{}, err
-	}
 	session, err := b.anySession(token)
 	if err != nil {
 		return PlanAdmission{}, err
@@ -42,9 +39,6 @@ func (b *Bridge) AdmitPlan(ctx context.Context, token string, plan LocalPlan) (P
 		return PlanAdmission{}, err
 	}
 	result := PlanAdmission{Authority: b.authority, Realm: plan.Realm, Execution: plan.Execution, Decision: PlanCleanupRequired}
-	if err := b.checkResponse(result); err != nil {
-		return PlanAdmission{}, err
-	}
 	b.mu.Lock()
 	entry := session.executions[plan.Execution.ID]
 	if entry == nil {

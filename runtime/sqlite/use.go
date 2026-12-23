@@ -84,13 +84,16 @@ const useByID = useRecords + ` WHERE id=?`
 const orderedUses = useRecords + ` ORDER BY id`
 
 func (s *storeAuthority) Uses(ctx context.Context) ([]UseRecord, error) {
-	return readRecords(ctx, s, orderedUses, (*protectedRecord).use, nil)
+	return readRecords(ctx, s, orderedUses, (*protectedRecord).use)
 }
 func (s *storeAuthority) Use(ctx context.Context, id string) (UseRecord, error) {
 	return readRecord(ctx, s, useByID, (*protectedRecord).use, id)
 }
-func (s *storeAuthority) ExecutionUses(ctx context.Context, id string) ([]UseRecord, error) {
-	return readRecords(ctx, s, useRecords+` WHERE execution_id=? ORDER BY id`, (*protectedRecord).use, nil, id)
+
+// UnsettledUses reads the Uses this execution still owes. Settled ones only
+// accumulate, so a long-lived execution never pays for its history again.
+func (s *storeAuthority) UnsettledUses(ctx context.Context, executionID string) ([]UseRecord, error) {
+	return readRecords(ctx, s, useRecords+` WHERE execution_id=? AND proof IS NULL ORDER BY id`, (*protectedRecord).use, executionID)
 }
 
 // use decodes this row as a Use approval; any inconsistency is corruption.

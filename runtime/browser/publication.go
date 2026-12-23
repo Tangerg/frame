@@ -14,9 +14,6 @@ import (
 // owner to publish. Repeating a request observes that operation, never another
 // object or another membership.
 func (b *Bridge) Publish(ctx context.Context, token string, request PublicationRequest) (out PublicationResult, returned error) {
-	if err := b.checkRequest(publishMethod, request); err != nil {
-		return PublicationResult{}, err
-	}
 	session, err := b.liveSession(token)
 	if err != nil {
 		return PublicationResult{}, err

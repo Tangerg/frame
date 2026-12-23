@@ -111,28 +111,19 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context, scope Protection
 	return result, nil
 }
 
-// Recovery and collection validate settled evidence as well as open approvals.
-func visitProtection(ctx context.Context, tx Reader, attempt func(framehost.AttemptRecord), use func(UseRecord)) error {
-	if err := visitRecords(ctx, tx, orderedAttempts, (*protectedRecord).attempt, attempt); err != nil {
-		return err
-	}
-	return visitRecords(ctx, tx, orderedUses, (*protectedRecord).use, use)
-}
-
 // ExecutionDependencies is deliberately separate from business Held queries.
 // A Ready idle instance may be retired first; its protection remains here until
 // actual exit is confirmed, including attempts with an unknown creation result.
 func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]frame.ReleaseRef, error) {
 	var dependencies []frame.ReleaseRef
 	err := s.Read(ctx, func(tx Reader) error {
-		return visitProtection(ctx, tx, func(record framehost.AttemptRecord) {
-			if !record.ExitProven() {
-				dependencies = append(dependencies, record.Attempt.Binding().Dependencies()...)
-			}
-		}, func(record UseRecord) {
-			if !record.Released() {
-				dependencies = append(dependencies, record.Approval.Binding.Dependencies()...)
-			}
+		if err := visitRecords(ctx, tx, attemptRecords+` WHERE proof IS NULL`, (*protectedRecord).attempt, func(record framehost.AttemptRecord) {
+			dependencies = append(dependencies, record.Attempt.Binding().Dependencies()...)
+		}); err != nil {
+			return err
+		}
+		return visitRecords(ctx, tx, useRecords+` WHERE proof IS NULL`, (*protectedRecord).use, func(record UseRecord) {
+			dependencies = append(dependencies, record.Approval.Binding.Dependencies()...)
 		})
 	})
 	if err != nil {
@@ -141,11 +132,16 @@ func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]frame.Rel
 	return frame.CompactReleases(dependencies), nil
 }
 
+// Opening validates the settled evidence of earlier epochs along with what is
+// still open. Later queries read only open rows; this authority wrote the rest.
 func requiresProtectionRecovery(ctx context.Context, tx Reader) (bool, error) {
 	var required bool
-	err := visitProtection(ctx, tx, func(record framehost.AttemptRecord) {
+	if err := visitRecords(ctx, tx, orderedAttempts, (*protectedRecord).attempt, func(record framehost.AttemptRecord) {
 		required = required || record.State().Pending()
-	}, func(record UseRecord) {
+	}); err != nil {
+		return false, err
+	}
+	err := visitRecords(ctx, tx, orderedUses, (*protectedRecord).use, func(record UseRecord) {
 		required = required || !record.Released()
 	})
 	return required, err

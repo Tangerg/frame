@@ -68,8 +68,10 @@ calls `Admission.Recover` after restoring every owner and execution scope.
 `Host.Restore(ctx, plugins)` projects the committed installation catalog under
 maintenance.
 
-Every transition validates the stored request digest. Reopening verifies the
-retained evidence; corrupt or missing evidence fences admission.
+Every transition validates the stored request digest. Reopening verifies all
+retained evidence; corrupt or missing evidence fences admission. Until the next
+reopening, dependency and recovery queries read only what is still open, so
+settled history adds nothing to their cost.
 
 `Close` seals new transactions, joins admitted ones, closes the pool and
 releases the lock. A lost standalone commit acknowledgement fences that Database;

@@ -47,6 +47,15 @@ type controlOperation struct {
 	receiptReservation *sqlite.ReceiptReservation
 }
 
+func (o *controlOperation) finished() bool {
+	select {
+	case <-o.done:
+		return true
+	default:
+		return false
+	}
+}
+
 var errRealmSealed = fmt.Errorf("%w: realm sealed", framehost.ErrFenced)
 
 // begin returns the operation that owns id. A repeated request observes its
@@ -163,12 +172,8 @@ func (b *Bridge) operationLocked(ctx context.Context, id string) (*controlOperat
 			continue
 		}
 		original := slot.original
-		if original != nil {
-			select {
-			case <-original.done:
-			default:
-				return original, nil
-			}
+		if original != nil && !original.finished() {
+			return original, nil
 		}
 		pending := &receiptLookup{done: make(chan struct{})}
 		slot.lookup = pending

@@ -407,8 +407,10 @@ func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	}
 	_, err = store.Attempt(ctx, active.ID)
 	testcheck.NoError(t, err)
-	if uses, err := store.ExecutionUses(ctx, active.ID); err != nil || len(uses) != 1 || uses[0].Approval.ID != approval.ID {
-		t.Fatalf("execution-specific query read unrelated history: %+v %v", uses, err)
+	for execution, open := range map[string]int{active.ID: 1, historical.ID: 0} {
+		if uses, err := store.UnsettledUses(ctx, execution); err != nil || len(uses) != open {
+			t.Fatalf("%s owes %+v, want %d: %v", execution, uses, open, err)
+		}
 	}
 	_, err = store.Use(ctx, approval.ID)
 	testcheck.NoError(t, err)

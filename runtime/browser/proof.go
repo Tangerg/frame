@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
@@ -26,9 +27,6 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 	}
 	encoded, err := marshalControl(proof)
 	if err != nil {
-		return ProofAcknowledgement{}, err
-	}
-	if err := b.checkRequest(proveMethod, proof); err != nil {
 		return ProofAcknowledgement{}, err
 	}
 	attempt, err := b.provenAttempt(ctx, session, proof)
@@ -55,7 +53,7 @@ func (b *Bridge) Prove(ctx context.Context, token string, proof CloseProof) (Pro
 	}
 	switch proof.ScopeKind {
 	case UseScope:
-		err = b.releaseUseTree(ctx, session.realm, proof.UseID, attempt, proof.exitProof(encoded))
+		err = b.releaseUseTree(ctx, proof.UseID, attempt, proof.exitProof(encoded))
 	case ExecutionScope:
 		err = b.releaseExecution(ctx, attempt, proof.exitProof(encoded))
 	}
@@ -165,117 +163,67 @@ func (b *Bridge) bindProofPublication(ctx context.Context, session *realmSession
 }
 
 // A Use's actual exit covers the child range delegated through that original
-// owner. Join in-flight child admissions before taking the durable closure; an
-// unknown child response cannot make a parent proof wait on itself forever.
-func (b *Bridge) releaseUseTree(ctx context.Context, realm framehost.RealmID, id string, attempt framehost.Attempt, proof framehost.ExitProof) error {
-	covered := map[string]bool{id: true}
-	joined := make(map[*controlOperation]bool)
+// owner. Join in-flight child admissions before settling the range; an unknown
+// child response cannot make a parent proof wait on itself forever.
+func (b *Bridge) releaseUseTree(ctx context.Context, id string, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	for {
 		b.mu.Lock()
-		var delegations useDelegations
-		for _, live := range b.uses {
-			grant := live.grant
-			delegations.add(grant.ParentUseID, grant.ID, grant.Execution.ID == attempt.ID && grant.Realm == realm)
+		covered := make(map[string]bool)
+		for _, use := range b.observeExitsLocked(id, attempt.ID) {
+			covered[use.grant.ID] = true
 		}
-		if err := delegations.cover(covered); err != nil {
-			b.mu.Unlock()
-			return err
-		}
-		// A child can finish and leave the operation journal while SQLite is read.
-		// Fence its live owner first, then join admissions before taking that read.
-		b.observeUseExitsLocked(covered)
-		pending := b.unjoinedLocked(joined, func(operation *controlOperation) bool { return covered[operation.parentID] })
+		pending := b.unfinishedLocked(func(operation *controlOperation) bool { return covered[operation.parentID] })
 		b.mu.Unlock()
 		if len(pending) == 0 {
-			break
+			return b.settleUses(ctx, id, attempt, proof)
 		}
 		if err := awaitOperations(ctx, pending); err != nil {
 			return err
 		}
 	}
-	records, err := b.store.ExecutionUses(ctx, attempt.ID)
-	if err != nil {
-		return err
-	}
-	var delegations useDelegations
-	for _, record := range records {
-		approval := record.Approval
-		delegations.add(approval.ParentID, approval.ID, approval.ExecutionID == attempt.ID && approval.Realm == framehost.RealmID(attempt.Realm))
-	}
-	if err := delegations.cover(covered); err != nil {
-		return err
-	}
-	return b.releaseCovered(ctx, covered, records, attempt, proof)
 }
 
-type useDelegation struct {
-	id            string
-	next          int
-	sameExecution bool
-}
-
-// One-based positions link each parent's children in a single slice. Zero
-// ends the list, so wide and deep trees need no allocation per parent.
-type useDelegations struct {
-	children map[string]int
-	edges    []useDelegation
-}
-
-func (d *useDelegations) add(parentID, id string, sameExecution bool) {
-	if parentID == "" {
-		return
-	}
-	if d.children == nil {
-		d.children = make(map[string]int)
-	}
-	d.edges = append(d.edges, useDelegation{id: id, next: d.children[parentID], sameExecution: sameExecution})
-	d.children[parentID] = len(d.edges)
-}
-
-func (d *useDelegations) cover(covered map[string]bool) error {
-	if len(d.edges) == 0 {
-		return nil
-	}
-	// Some covered parents may already have left the live view between joins.
-	pending := make([]string, 0, len(covered))
-	for id := range covered {
-		pending = append(pending, id)
-	}
-	for len(pending) > 0 {
-		last := len(pending) - 1
-		parentID := pending[last]
-		pending = pending[:last]
-		for child := d.children[parentID]; child != 0; {
-			delegation := d.edges[child-1]
-			child = delegation.next
-			if covered[delegation.id] {
-				continue
-			}
-			if !delegation.sameExecution {
-				return framehost.ErrStaleBinding
-			}
-			covered[delegation.id] = true
-			pending = append(pending, delegation.id)
+// observeExitsLocked closes admission through the live Uses that root's exit
+// covers and returns them.
+func (b *Bridge) observeExitsLocked(root, executionID string) []*browserUse {
+	parents := make(map[string]string)
+	for id, use := range b.uses {
+		if use.grant.Execution.ID == executionID {
+			parents[id] = use.grant.ParentUseID
 		}
 	}
-	return nil
-}
-
-func (b *Bridge) observeUseExitsLocked(uses map[string]bool) {
-	for id := range uses {
-		if live := b.uses[id]; live != nil {
-			live.exitObserved = true
-		}
+	var live []*browserUse
+	for _, id := range delegated(root, parents) {
+		use := b.uses[id]
+		use.exitObserved = true
+		live = append(live, use)
 	}
+	return live
 }
 
-// unjoinedLocked returns the live operations selected by belongs that have not
-// been joined yet, and marks them joined.
-func (b *Bridge) unjoinedLocked(joined map[*controlOperation]bool, belongs func(*controlOperation) bool) []*controlOperation {
+// delegated lists root and every Use delegated through it, each one before the
+// Uses it delegated itself. The empty root is the execution, which owns them
+// all. A child enters through its parent's execution and settles first, so the
+// parent of an open Use is always open too.
+func delegated(root string, parents map[string]string) []string {
+	children := make(map[string][]string, len(parents))
+	for id, parent := range parents {
+		children[parent] = append(children[parent], id)
+	}
+	covered := children[root]
+	if _, open := parents[root]; open {
+		covered = []string{root}
+	}
+	for next := 0; next < len(covered); next++ {
+		covered = append(covered, children[covered[next]]...)
+	}
+	return covered
+}
+
+func (b *Bridge) unfinishedLocked(belongs func(*controlOperation) bool) []*controlOperation {
 	var pending []*controlOperation
 	for _, slot := range b.operations {
-		if operation := slot.original; operation != nil && belongs(operation) && !joined[operation] {
-			joined[operation] = true
+		if operation := slot.original; operation != nil && belongs(operation) && !operation.finished() {
 			pending = append(pending, operation)
 		}
 	}
@@ -291,59 +239,55 @@ func awaitOperations(ctx context.Context, operations []*controlOperation) error 
 	return nil
 }
 
-// releaseCovered confirms every live resource first, so a parent Use can then
-// join its children regardless of the order of the durable records.
-func (b *Bridge) releaseCovered(ctx context.Context, covered map[string]bool, records []sqlite.UseRecord, attempt framehost.Attempt, proof framehost.ExitProof) error {
+// settleUses releases the range that root's exit covers, children before their
+// parents. A live Use settles its own durable protection. What stays open
+// belongs to an earlier Host, which can no longer do so, or to a Use of this
+// Host that never reached its Runtime.
+func (b *Bridge) settleUses(ctx context.Context, root string, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	b.mu.Lock()
-	b.observeUseExitsLocked(covered)
-	originals := make(map[string]*browserUse)
-	for id := range covered {
-		if live := b.uses[id]; live != nil {
-			originals[id] = live
-		}
-	}
+	live := b.observeExitsLocked(root, attempt.ID)
 	b.mu.Unlock()
-	for _, original := range originals {
-		if err := original.resource.ConfirmReleased(nil); err != nil {
+	for _, use := range slices.Backward(live) {
+		if err := b.releaseUse(ctx, use); err != nil {
 			return err
 		}
 	}
-	for _, record := range records {
-		if covered[record.Approval.ID] {
-			if err := b.settleUse(ctx, record, originals[record.Approval.ID], attempt, proof); err != nil {
-				return err
-			}
+	records, err := b.store.UnsettledUses(ctx, attempt.ID)
+	if err != nil {
+		return err
+	}
+	owed := delegated(root, lo.SliceToMap(records, func(record sqlite.UseRecord) (string, string) {
+		return record.Approval.ID, record.Approval.ParentID
+	}))
+	if len(owed) > 0 && attempt.Epoch == b.store.Epoch() {
+		return frame.ErrUnconfirmedRelease
+	}
+	for _, id := range slices.Backward(owed) {
+		if err := b.store.ReleaseRealmUse(ctx, id, proof); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (b *Bridge) settleUse(ctx context.Context, record sqlite.UseRecord, original *browserUse, attempt framehost.Attempt, proof framehost.ExitProof) error {
-	id := record.Approval.ID
-	if original != nil {
-		// The proof can arrive after an initial unconfirmed close. Join that same
-		// exit's terminal evidence before asking the Use to settle durable protection.
-		if outcome, err := original.use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx); !outcome.Released {
-			return err
-		}
-		outcome, err := original.use.Close(ctx)
-		if !outcome.Released {
-			return err
-		}
-		b.mu.Lock()
-		delete(b.uses, id)
-		b.mu.Unlock()
-		// Released cleanup diagnostics are retained by the original Close. They
-		// do not turn confirmed release back into uncertainty.
-		return nil
+func (b *Bridge) releaseUse(ctx context.Context, original *browserUse) error {
+	if err := original.resource.ConfirmReleased(nil); err != nil {
+		return err
 	}
-	if record.Released() {
-		return nil
+	// The proof can arrive after an initial unconfirmed close. Join that same
+	// exit's terminal evidence before asking the Use to settle durable protection.
+	if outcome, err := original.use.Lifetime().BeginClose(frame.ErrClosed).WaitReleased(ctx); !outcome.Released {
+		return err
 	}
-	if attempt.Epoch == b.store.Epoch() {
-		return frame.ErrUnconfirmedRelease
+	// Released cleanup diagnostics are retained by the original Close. They
+	// do not turn confirmed release back into uncertainty.
+	if outcome, err := original.use.Close(ctx); !outcome.Released {
+		return err
 	}
-	return b.store.ReleaseRealmUse(ctx, id, proof)
+	b.mu.Lock()
+	delete(b.uses, original.grant.ID)
+	b.mu.Unlock()
+	return nil
 }
 
 // releaseExecution settles an admitted execution from its exit proof: its
@@ -355,10 +299,10 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt
 	if entry != nil {
 		b.fenceLocked(entry)
 	}
-	pending := b.unjoinedLocked(make(map[*controlOperation]bool), func(operation *controlOperation) bool { return operation.execution == attempt.ID })
+	pending := b.unfinishedLocked(func(operation *controlOperation) bool { return operation.execution == attempt.ID })
 	b.mu.Unlock()
 	// A request that crossed the boundary before this exact exit may still be
-	// registering its original Use. Join it before reading the durable set.
+	// registering its original Use. Join it before settling them.
 	if err := awaitOperations(ctx, pending); err != nil {
 		return err
 	}
@@ -367,17 +311,7 @@ func (b *Bridge) releaseExecution(ctx context.Context, attempt framehost.Attempt
 			return err
 		}
 	}
-	records, err := b.store.ExecutionUses(ctx, attempt.ID)
-	if err != nil {
-		return err
-	}
-	served := make(map[string]bool, len(records))
-	for _, record := range records {
-		if record.Approval.ExecutionID == attempt.ID && record.Approval.Realm == framehost.RealmID(attempt.Realm) {
-			served[record.Approval.ID] = true
-		}
-	}
-	if err := b.releaseCovered(ctx, served, records, attempt, proof); err != nil {
+	if err := b.settleUses(ctx, "", attempt, proof); err != nil {
 		return err
 	}
 	if err := b.store.ReleaseAttempt(ctx, proof); err != nil {
@@ -404,7 +338,7 @@ func (b *Bridge) executionForAttemptLocked(attempt framehost.Attempt) *browserEx
 
 // An unavailable validation does not prove that the original authority ended.
 // Only an observed stale or closed owner permits sealing the Realm.
-func (b *Bridge) revalidate(ctx context.Context, token string, session *realmSession, request ReconnectRequest) ([]*browserExecution, bool, error) {
+func (b *Bridge) revalidate(ctx context.Context, session *realmSession, request ReconnectRequest) ([]*browserExecution, bool, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, false, err
 	}
@@ -413,7 +347,7 @@ func (b *Bridge) revalidate(ctx context.Context, token string, session *realmSes
 		return nil, false, nil
 	}
 	for _, entry := range entries {
-		err := b.validateCurrentPlan(ctx, token, entry.plan)
+		err := entry.setup.ValidateCurrent(ctx)
 		switch {
 		case err == nil:
 		case frame.ContextError(ctx) != nil || errors.Is(err, framehost.ErrRecoveryRequired):
@@ -445,9 +379,6 @@ func (b *Bridge) reportedExecutions(session *realmSession, request ReconnectRequ
 }
 
 func (b *Bridge) Reconnect(ctx context.Context, token string, request ReconnectRequest) (ReconnectResult, error) {
-	if err := b.checkRequest(reconnectMethod, request); err != nil {
-		return ReconnectResult{}, err
-	}
 	session, err := b.anySession(token)
 	if err != nil {
 		return ReconnectResult{}, err
@@ -456,7 +387,7 @@ func (b *Bridge) Reconnect(ctx context.Context, token string, request ReconnectR
 		return ReconnectResult{}, frame.ErrInvalid
 	}
 	result := ReconnectResult{Authority: b.authority, Realm: session.realm, Mode: Revalidated, Executions: []RevalidatedExecution{}}
-	entries, revalidated, err := b.revalidate(ctx, token, session, request)
+	entries, revalidated, err := b.revalidate(ctx, session, request)
 	if err != nil {
 		return ReconnectResult{}, err
 	}
@@ -470,9 +401,6 @@ func (b *Bridge) Reconnect(ctx context.Context, token string, request ReconnectR
 	result.Executions = lo.Map(entries, func(entry *browserExecution, _ int) RevalidatedExecution {
 		return RevalidatedExecution{Execution: entry.plan.Execution, ScopeRef: entry.plan.ScopeRef}
 	})
-	if err := b.checkResponse(result); err != nil {
-		return ReconnectResult{}, err
-	}
 	return result, nil
 }
 

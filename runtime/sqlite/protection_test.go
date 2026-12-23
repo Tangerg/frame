@@ -219,7 +219,7 @@ func TestStoredAttemptRequiresCompleteScope(t *testing.T) {
 	testcheck.Error(t, err, "stored attempt accepted a scope without its generations")
 }
 
-func TestRetirementObservationReadsExactParticipantsAndKeepsAuditSeparate(t *testing.T) {
+func TestRetirementObservationReadsExactParticipants(t *testing.T) {
 	store, _, admission := testStore(t)
 	ctx := t.Context()
 	original := protectedAttempt(t, store)
@@ -276,11 +276,9 @@ func TestRetirementObservationReadsExactParticipantsAndKeepsAuditSeparate(t *tes
 	if err != nil || len(observed.Attempts) != 2 {
 		t.Fatalf("unrelated history prevented scoped observation: %+v, %v", observed, err)
 	}
-	_, err = store.ExecutionDependencies(ctx)
-	testcheck.Error(t, err, "full dependency audit accepted corrupted history")
 }
 
-func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
+func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 	for _, test := range []struct {
 		name         string
 		acknowledged int
@@ -332,12 +330,6 @@ func TestProtectionQueriesAndReopenRejectUnprovenState(t *testing.T) {
 				testcheck.NoError(t, err)
 				_, err = store.Attempt(t.Context(), attempt.ID)
 				testcheck.Error(t, err, "individual attempt lookup accepted invalid evidence")
-				if pending, err := store.PendingAttempts(t.Context()); err == nil {
-					t.Fatalf("pending query accepted invalid evidence: %+v", pending)
-				}
-			}
-			if dependencies, err := store.ExecutionDependencies(t.Context()); err == nil {
-				t.Fatalf("dependency query accepted invalid evidence: %+v", dependencies)
 			}
 			if observed, err := store.ObserveProtection(t.Context(), ProtectionScope{Instances: []string{attempt.ID}}); err == nil || len(observed.Attempts) != 0 || len(observed.Uses) != 0 {
 				t.Fatalf("observation exposed a partial protection snapshot: %+v, %v", observed, err)

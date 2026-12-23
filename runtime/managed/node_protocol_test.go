@@ -23,8 +23,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Replay the same frames through both public servers. A refusal must leave
-// the session able to accept exactly the same subsequent operations.
 func TestNodeProcessMatchesGoAdmission(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

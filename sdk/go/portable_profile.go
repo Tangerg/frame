@@ -5,15 +5,14 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// The callable limits project Frame's semantic owners alongside the pure value budget.
 type PortableProfileLimits struct {
 	value.PortableProfileLimits
 	MaxMethods             int `json:"maxMethods"`
 	MaxCommandIDCharacters int `json:"maxCommandIDCharacters"`
 }
 
-// PortableProfile publishes the schema dialect, limits and capability vocabulary.
-// CapabilityDescriptor and MethodDescriptor own their wire members and types.
+// PortableProfile is the published schema dialect, limits and capability
+// vocabulary.
 type PortableProfile struct {
 	ConflictCode       string                `json:"conflictCode"`
 	Protocol           string                `json:"protocol"`

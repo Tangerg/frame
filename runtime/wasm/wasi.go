@@ -33,8 +33,6 @@ func bindWASI(ctx context.Context, runtime wazero.Runtime, compiled wazero.Compi
 
 func (w wasiCommand) execute(ctx context.Context, input []byte) (_ value.JSON, err error) {
 	output := limitedOutput{maximum: w.outputBytes}
-	// No preopen, listener, process arguments or environment crosses into WASI.
-	// The only per-call inputs come through this guest's isolated stdin.
 	config := isolatedGuest().WithStdin(bytes.NewReader(input)).WithStdout(&output)
 	instance, err := w.runtime.InstantiateModule(ctx, w.module, config)
 	if err != nil {

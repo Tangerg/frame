@@ -58,6 +58,43 @@ func TestSealedEmptyRealmReturnsLiveCapacity(t *testing.T) {
 	testcheck.NoError(t, err)
 }
 
+func TestSealedRealmKeepsItsPlaceUntilItsLastExit(t *testing.T) {
+	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) { config.MaxRealms = 1 })
+	plan := e.start("view")
+	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
+	openNext := func() error {
+		_, err := e.bridge.OpenRealm(e.ctx, "next", "1123456789abcdef0123456789abcdef")
+		return err
+	}
+	testcheck.ErrorIs(t, openNext(), frame.ErrCapacity, "a Realm that still runs an execution gave up its place")
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
+	testcheck.NoError(t, openNext())
+}
+
+func TestRetiringOwnerIsRefusedTheUseItWaitsFor(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
+	owner := e.start("owner")
+	installed, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "provider", Plugin: e.plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	root := installed.Unit("view").Export("preview", e.first.Ref())
+	binding, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
+	testcheck.NoError(t, err)
+	command := e.command()
+	wait, acquiring := e.startActivation(func() error {
+		_, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, command, binding, executionExit(owner))
+		return err
+	})
+	provider, err := e.waitForPlan(wait, "provider")
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.host.RetireInstance(e.ctx, owner.ExecutionID))
+	testcheck.Equal(t, e.waitForFences(1)[0], executionExit(owner), "retired scope")
+	e.admit(provider)
+	testcheck.NoError(t, e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(provider)))
+	testcheck.ErrorIs(t, testcheck.Await(t, e.ctx, acquiring, "acquisition of a retiring owner"), framehost.ErrStaleBinding, "acquisition of a retiring owner")
+	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(owner)))
+	testcheck.Equal(t, len(e.unreleased()), 0, "approvals of a refused acquisition")
+}
+
 func TestApplicationUseRetainsItsRetiringProviderUntilExecutionProof(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan := e.start("provider")

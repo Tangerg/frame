@@ -262,6 +262,11 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 		_, err = use.Close(app.ctx)
 		testcheck.NoError(t, err)
 	})
+	t.Run("growing table", func(t *testing.T) {
+		app := installWASI(t, []byte(tableGrowingCommand), limits)
+		_, err := app.acquire()
+		testcheck.Error(t, err, "guest could grow its function table")
+	})
 	t.Run("table budget", func(t *testing.T) {
 		limited := limits
 		limited.TableElements = 1
@@ -270,6 +275,13 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 		testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize function table reached the interpreter")
 	})
 }
+
+const tableGrowingCommand = "\x00asm\x01\x00\x00\x00" +
+	"\x01\x04\x01\x60\x00\x00" + // type: () -> ()
+	"\x03\x02\x01\x00" + // function
+	"\x04\x04\x01\x70\x00\x01" + // table: one funcref
+	"\x07\x0a\x01\x06_start\x00\x00" + // export
+	"\x0a\x0c\x01\x0a\x00\xd0\x70\x41\x01\xfc\x0f\x00\x1a\x0b" // code: table.grow by one null funcref
 
 func installWASI(t *testing.T, module []byte, limits wasm.WASILimits) application {
 	t.Helper()

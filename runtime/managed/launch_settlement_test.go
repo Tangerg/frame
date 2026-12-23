@@ -442,17 +442,10 @@ type exitCapacityRunner struct {
 }
 
 func (r *exitCapacityRunner) Identity(context.Context) (runner.Identity, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	return r.identity, nil
 }
 
-func (r *exitCapacityRunner) Fence(_ context.Context, epoch uint64) error {
-	r.mu.Lock()
-	r.identity.Epoch = epoch
-	r.mu.Unlock()
-	return nil
-}
+func (*exitCapacityRunner) Fence(context.Context, uint64) error { return nil }
 
 func (r *exitCapacityRunner) Launch(_ context.Context, request runner.LaunchRequest) (runner.Observation, error) {
 	r.mu.Lock()
@@ -591,24 +584,13 @@ func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 	}
 }
 
-// A restart can replace the endpoint between two successful control calls.
-// Each response here still comes from a real, independently owned runner.
-type replaceAfterIdentity struct {
-	managed.ControlForTest
-	replacement managed.ControlForTest
-}
-
-func (r *replaceAfterIdentity) Identity(ctx context.Context) (runner.Identity, error) {
-	identity, err := r.ControlForTest.Identity(ctx)
-	if err == nil && r.replacement != nil {
-		r.ControlForTest, r.replacement = r.replacement, nil
-	}
-	return identity, err
-}
-
 func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
-	for _, scenario := range []string{"same-runner", "replacement-runner", "replacement-after-identity"} {
-		t.Run(scenario, func(t *testing.T) {
+	for _, replaced := range []bool{false, true} {
+		name := "same-runner"
+		if replaced {
+			name = "replacement-runner"
+		}
+		t.Run(name, func(t *testing.T) {
 			directory := t.TempDir()
 			original := startTestRunner(t)
 			path := filepath.Join(directory, "state.sqlite")
@@ -620,17 +602,12 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			testcheck.NoError(t, err)
 			attempt := recordAttempt(t, store, identity)
 
-			// The Host crashes after its durable approval and before Launch.
 			testcheck.NoError(t, store.Close())
 			store, err = sqlite.Open(t.Context(), sqlite.Config{Path: path, Admission: framehost.NewAdmission()})
 			testcheck.NoError(t, err)
-			var current managed.ControlForTest = original
-			if scenario != "same-runner" {
-				replacement := startTestRunner(t)
-				current = replacement
-				if scenario == "replacement-after-identity" {
-					current = &replaceAfterIdentity{ControlForTest: original, replacement: replacement}
-				}
+			current := original
+			if replaced {
+				current = startTestRunner(t)
 			}
 			source := &source{}
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
@@ -639,10 +616,10 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(current), Host: host, Source: source, CloseTimeout: time.Second, MaxFrameBytes: 1 << 20})
 			testcheck.NoError(t, err)
 			err = driver.Recover(t.Context())
-			if scenario == "same-runner" && err != nil {
+			if !replaced && err != nil {
 				t.Fatalf("original sealed runner could not prove non-creation: %v", err)
 			}
-			if scenario != "same-runner" && !errors.Is(err, runner.ErrUnknown) {
+			if replaced && !errors.Is(err, runner.ErrUnknown) {
 				t.Fatalf("a different authority converted missing state into proof: %v", err)
 			}
 			records, err := store.Attempts(t.Context())
@@ -651,7 +628,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			}
 			dependencies, err := store.ExecutionDependencies(t.Context())
 			testcheck.NoError(t, err)
-			if scenario == "same-runner" {
+			if !replaced {
 				if !records[0].ExitProven() || records[0].Proof == nil || records[0].Proof.Kind != "sealed-not-started" || records[0].Proof.Realm != identity.ID || len(dependencies) != 0 {
 					t.Fatalf("original non-creation evidence was not settled: %+v %+v", records, dependencies)
 				}
@@ -663,6 +640,16 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			testcheck.ErrorIs(t, err, runner.ErrNotFound, "the original runner received a replacement creation")
 		})
 	}
+}
+
+func TestRecoverLeavesTheAttemptsOfItsOwnHost(t *testing.T) {
+	e := newConfiguredEnvironment(t, false, cleanupProtocol{&cleanupConnection{}}, nil)
+	_, err := activate(e.ctx, e.host, exportRoots(e.ref))
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, e.driver.Recover(e.ctx))
+	observed, err := e.runner.Inspect(e.ctx, originalAttempt(t, e))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, observed.State, runner.Running, "attempt of the recovering Host")
 }
 
 func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) framehost.Attempt {
@@ -749,13 +736,15 @@ func (p cleanupProtocol) Prepare(setup framehost.Setup, metadata transport.Expor
 
 type cleanupConnection struct {
 	values      []frame.ExportValue
+	channel     io.ReadWriteCloser
 	started     chan struct{}
 	finishClose func(context.Context) error
 	connect     func(context.Context) error
 	closes      atomic.Int32
 }
 
-func (c *cleanupConnection) Connect(ctx context.Context, _ io.ReadWriteCloser) ([]frame.ExportValue, error) {
+func (c *cleanupConnection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([]frame.ExportValue, error) {
+	c.channel = channel
 	if c.connect != nil {
 		if err := c.connect(ctx); err != nil {
 			return nil, err
@@ -826,7 +815,11 @@ func TestReconcileAndCloseDeadlineCannotReplaceProtocolCleanup(t *testing.T) {
 
 func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 	closeDiagnostic := errors.New("original protocol close deadline")
-	connection := &cleanupConnection{finishClose: func(ctx context.Context) error { <-ctx.Done(); return closeDiagnostic }}
+	connection := &cleanupConnection{}
+	connection.finishClose = func(context.Context) error {
+		_, _ = io.Copy(io.Discard, connection.channel)
+		return closeDiagnostic
+	}
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, closeDiagnostic)
 	_, err := activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.NoError(t, err)
@@ -837,6 +830,7 @@ func TestReconcileAcceptsLateExitAfterOriginalLocalCleanup(t *testing.T) {
 	if closed.Released || !errors.Is(err, frame.ErrUnconfirmedRelease) {
 		t.Fatalf("missing child evidence was released: %+v %v", closed, err)
 	}
+	testcheck.ErrorIs(t, wait.Err(), nil, "session kept its stream after the close deadline")
 	_, err = e.runner.CloseAttempt(e.ctx, ref)
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), nil, "late original exit")

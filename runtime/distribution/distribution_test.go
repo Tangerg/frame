@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -109,8 +110,13 @@ func importArchive(t *testing.T, store Store, data []byte) Lease {
 func TestBuildDeterministicAndResourceNeedsNoMethods(t *testing.T) {
 	directory, manifest, archive, built := packageFixture(t)
 	var second bytes.Buffer
-	other, err := Build(context.Background(), directory, manifest, &second)
-	testcheck.NoError(t, err)
+	var other Release
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(24 * time.Hour)
+		var err error
+		other, err = Build(t.Context(), directory, manifest, &second)
+		testcheck.NoError(t, err)
+	})
 	if !bytes.Equal(archive, second.Bytes()) || built.Digest != other.Digest {
 		t.Fatal("same release produced different bytes")
 	}
@@ -125,6 +131,37 @@ func TestBuildDeterministicAndResourceNeedsNoMethods(t *testing.T) {
 	data, err := lease.Read(context.Background(), "theme.css")
 	if err != nil || string(data) != "body { color: blue; }\n" {
 		t.Fatalf("resource: %q %v", data, err)
+	}
+}
+
+func TestCompressibleContentStaysWithinTheDefaultLimits(t *testing.T) {
+	source := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "zeros"), make([]byte, 1<<20), 0600))
+	var archive bytes.Buffer
+	built, err := Build(t.Context(), source, Manifest{Package: "demo", Version: "1", Artifacts: []Artifact{{Path: "zeros"}}}, &archive)
+	testcheck.NoError(t, err)
+	file := filepath.Join(t.TempDir(), "plugin.zip")
+	testcheck.NoError(t, os.WriteFile(file, archive.Bytes(), 0600))
+	verified, err := VerifyArchive(t.Context(), file, nil, Limits{})
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, verified.Release.Digest, built.Digest, "verified release")
+}
+
+func TestPolicyCannotEditTheReleaseItAssesses(t *testing.T) {
+	_, _, archive, built := packageFixture(t)
+	file := filepath.Join(t.TempDir(), "plugin.zip")
+	testcheck.NoError(t, os.WriteFile(file, archive, 0600))
+	edit := func(release Release) error {
+		release.Manifest.Units[0].Resources[0] = "edited.css"
+		return nil
+	}
+	store := storeFixture(t, nil)
+	store.trust = func(_ context.Context, _ Source, release Release) error { return edit(release) }
+	lease, err := store.ImportArchive(t.Context(), file, nil, func(_ context.Context, release Release, _ fs.FS) error { return edit(release) })
+	testcheck.NoError(t, err)
+	defer lease.Close()
+	if !reflect.DeepEqual(lease.Snapshot(), built) {
+		t.Fatalf("policy edited the release: %+v", lease.Snapshot())
 	}
 }
 
@@ -237,38 +274,46 @@ func TestManifestDependencyChangesCreateDistinctImmutableReleases(t *testing.T) 
 	}
 }
 
-func TestArchivePathsAliasesAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
+func TestUnportablePathsAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 	_, _, valid, _ := packageFixture(t)
-	for _, name := range []string{"../escape", "/absolute", "a\\b", "A/theme.css", "con.txt"} {
-		t.Run(name, func(t *testing.T) {
-			store := storeFixture(t, nil)
-			data := rewriteArchive(t, valid, func(writer *zip.Writer) {
-				file, err := writer.Create(name)
-				testcheck.NoError(t, err)
-				_, _ = file.Write([]byte("bad"))
+	refuse := func(t *testing.T, appendFiles func(*zip.Writer)) {
+		t.Helper()
+		data := rewriteArchive(t, valid, appendFiles)
+		file := filepath.Join(t.TempDir(), "bad.zip")
+		testcheck.NoError(t, os.WriteFile(file, data, 0600))
+		_, err := VerifyArchive(t.Context(), file, nil, DefaultLimits())
+		testcheck.ErrorIs(t, err, frame.ErrInvalid, "archive verification")
+		store := storeFixture(t, nil)
+		store.trust = func(context.Context, Source, Release) error {
+			t.Error("trust judged an invalid archive")
+			return nil
+		}
+		_, err = store.ImportArchive(t.Context(), file, nil, nil)
+		testcheck.ErrorIs(t, err, frame.ErrInvalid, "archive import")
+	}
+	for _, names := range [][]string{
+		{"../escape"}, {"/absolute"}, {`a\b`}, {"a:b"}, {"\u00e9.css"}, {"trailing."}, {"con.txt"}, {"COM1.css"},
+		{"THEME.CSS"}, {"theme.css/nested"}, {"assets/one.css", "Assets/two.css"}, {"assets/one.css", "Assets/"},
+	} {
+		t.Run(names[len(names)-1], func(t *testing.T) {
+			refuse(t, func(writer *zip.Writer) {
+				for _, name := range names {
+					_, err := writer.Create(name)
+					testcheck.NoError(t, err)
+				}
 			})
-			file := filepath.Join(t.TempDir(), "bad.zip")
-			_ = os.WriteFile(file, data, 0600)
-			_, err := VerifyArchive(t.Context(), file, nil, DefaultLimits())
-			testcheck.Error(t, err, "unsafe or undeclared archive passed verification")
-			_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
-			testcheck.Error(t, err, "unsafe or undeclared archive was accepted")
 		})
 	}
-	store := storeFixture(t, nil)
-	data := rewriteArchive(t, valid, func(writer *zip.Writer) {
-		header := &zip.FileHeader{Name: "link"}
-		header.SetMode(os.ModeSymlink | 0777)
-		file, err := writer.CreateHeader(header)
-		testcheck.NoError(t, err)
-		_, _ = file.Write([]byte("/tmp/outside"))
+	t.Run("symlink", func(t *testing.T) {
+		refuse(t, func(writer *zip.Writer) {
+			header := &zip.FileHeader{Name: "link"}
+			header.SetMode(os.ModeSymlink | 0777)
+			file, err := writer.CreateHeader(header)
+			testcheck.NoError(t, err)
+			_, err = file.Write([]byte("/tmp/outside"))
+			testcheck.NoError(t, err)
+		})
 	})
-	file := filepath.Join(t.TempDir(), "symlink.zip")
-	_ = os.WriteFile(file, data, 0600)
-	_, err := VerifyArchive(t.Context(), file, nil, DefaultLimits())
-	testcheck.ErrorIs(t, err, frame.ErrInvalid, "symlink archive verification")
-	_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
-	testcheck.Error(t, err, "symlink archive accepted")
 }
 
 func TestArchiveDigestLimitsAndTrust(t *testing.T) {
@@ -346,18 +391,19 @@ func TestReadAndDurableProtectionPreventCollection(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "closed lease read")
 }
 
-func TestCachedByteDriftAndManifestAliasesAreRefused(t *testing.T) {
-	_, manifest, data, _ := packageFixture(t)
+func TestChangedCacheContentIsRefusedEvenByAReimport(t *testing.T) {
+	_, _, archive, _ := packageFixture(t)
 	store := storeFixture(t, nil)
-	release := installArchive(t, store, data)
-	file := filepath.Join(store.directory, release.Digest.String(), "theme.css")
-	testcheck.NoError(t, os.Chmod(file, 0600))
-	testcheck.NoError(t, os.WriteFile(file, []byte("changed cache"), 0600))
-	_, err := store.Acquire(context.Background(), release.Digest)
-	testcheck.ErrorIs(t, err, ErrIntegrity, "cache drift")
-	manifest.Artifacts = []Artifact{{Path: "A/one", Digest: framevalue.Hash(nil)}, {Path: "a/two", Digest: framevalue.Hash(nil)}}
-	manifest.Units[0].Resources = nil
-	testcheck.ErrorIs(t, manifest.Validate(), frame.ErrInvalid, "parent alias")
+	release := installArchive(t, store, archive)
+	artifact := filepath.Join(store.directory, release.Digest.String(), "theme.css")
+	testcheck.NoError(t, os.Chmod(artifact, 0600))
+	testcheck.NoError(t, os.WriteFile(artifact, []byte("changed cache"), 0600))
+	_, err := store.Acquire(t.Context(), release.Digest)
+	testcheck.ErrorIs(t, err, ErrIntegrity, "acquire")
+	file := filepath.Join(t.TempDir(), "plugin.zip")
+	testcheck.NoError(t, os.WriteFile(file, archive, 0600))
+	lease, err := store.ImportArchive(t.Context(), file, nil, nil)
+	testcheck.ErrorIs(t, errors.Join(err, lease.Close()), ErrIntegrity, "reimport")
 }
 
 func TestManifestDuplicateKeysAreRefused(t *testing.T) {
@@ -465,8 +511,6 @@ func TestProductAdmissionReadsCapturedContentBeforePublication(t *testing.T) {
 	}
 }
 
-// removeSealed lets tests delete a tree whose directories the Store sealed
-// read-only.
 func removeSealed(directory string) error {
 	if _, err := os.Lstat(directory); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -661,6 +705,37 @@ func TestExternalProfileArchiveNeedsItsHostDriver(t *testing.T) {
 	_, err = host.Activate(ctx, plan)
 	testcheck.NoError(t, err)
 	testcheck.Equal(t, driver.prepared, 1, "execution count")
+}
+
+type busyValidator struct {
+	analyzerDriver
+	meanwhile func()
+}
+
+func (d *busyValidator) ValidateArchiveUnit(frame.ReleaseRef, Unit) error {
+	d.meanwhile()
+	return nil
+}
+
+func TestInstallKeepsTheContentOfALeaseThatClosesMeanwhile(t *testing.T) {
+	ctx := t.Context()
+	source, manifest, _, _ := packageFixture(t)
+	driver := new(busyValidator)
+	manifest.Units[0].Profile = driver.Profile()
+	var archive bytes.Buffer
+	release, err := Build(ctx, source, manifest, &archive)
+	testcheck.NoError(t, err)
+	store := storeFixture(t, nil)
+	lease := importArchive(t, store, archive.Bytes())
+	driver.meanwhile = func() {
+		testcheck.NoError(t, lease.Close())
+		testcheck.ErrorIs(t, store.Remove(ctx, release.Digest), framehost.ErrInUse, "removal during installation")
+	}
+	host, err := framehost.New(ctx, framehost.Config{Authority: store.admission, Drivers: []framehost.Driver{driver}})
+	testcheck.NoError(t, err)
+	defer host.Close(ctx)
+	_, err = lease.Install(ctx, host, Installation{ID: "analysis"})
+	testcheck.NoError(t, err)
 }
 
 type resourceCapacityDriver struct{ ResourceDriver }

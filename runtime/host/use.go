@@ -15,7 +15,7 @@ import (
 )
 
 // UseConfig names the owner and scope of a root Use. Set ExecutionID when the
-// Use is delegated to an execution that can outlive the Host.
+// Use belongs to an execution that can outlive the Host.
 type UseConfig struct {
 	Owner       frame.Lifetime
 	Scope       ScopeGrant
@@ -28,40 +28,32 @@ type useRequest struct {
 	parentID string
 }
 
-// Use is one admitted borrow of an exact binding. It holds every instance it
-// may reach until its own Lifetime has released, and a surviving execution's
-// Use stays protected until its release has been durably settled.
+// Use is one admitted borrow of a binding. Every instance that it can reach
+// stays until it has closed. The Use of a surviving execution stays protected
+// until its release has been stored.
 type Use struct {
 	borrow *useBorrow
 }
 
-// Copies retain the original borrow; only its retirement clears held objects.
 type useBorrow struct {
-	id          string
-	parentID    string
-	executionID string
-	realm       RealmID
-	binding     BindingSnapshot
-	lifetime    frame.Lifetime
-	approval    *UseApproval
-	// initialized is closed once admission has published or refused the Use;
-	// retirement reads no admission-written field before then.
-	initialized chan struct{}
-	retirement  *operation.Retryable[struct{}]
-	// causes keeps the original close failures until this Use has retired.
-	causes atomic.Pointer[frame.CloseCauses]
+	id                 string
+	parentID           string
+	executionID        string
+	realm              RealmID
+	binding            BindingSnapshot
+	lifetime           frame.Lifetime
+	approval           *UseApproval
+	admissionConcluded chan struct{}
+	retirement         *operation.Retryable[struct{}]
+	causes             atomic.Pointer[frame.CloseCauses]
 
-	// Host.mu guards the fields below. Retirement clears them only after the
-	// Use's Lifetime has released, so work inside the Use may read them.
 	host          *hostState
 	owner         frame.Lifetime
 	scope         ScopeGrant
 	members       []*publication
 	index         memberIndex
 	instanceHolds []instanceHold
-	// reach names each instance of the held graphs once, because every admission
-	// inside the Use checks them all.
-	reach         []*unitInstance
+	reachable     []*unitInstance
 	stops         []func() bool
 	hostResource  frame.ResourceHandle
 	ownerResource frame.ResourceHandle
@@ -72,7 +64,6 @@ const (
 	useRetirementPrefix = "use retirement:"
 )
 
-// Valid reports whether the handle names an admitted borrow; the zero Use does not.
 func (u Use) Valid() bool { return u.borrow != nil }
 
 func (u Use) ID() string {
@@ -125,16 +116,16 @@ func (u *useBorrow) publication(source frame.ExportRef) *publication {
 	return u.members[i]
 }
 
-// InstanceRef observes one execution without holding its resources.
-// Withdrawn closes when the Host stops admitting new Uses of this instance.
-// Existing Uses can still be draining. WaitInstanceRetired joins final release.
+// InstanceRef names one instance without holding it. Withdrawn closes when the
+// instance stops accepting new Uses; accepted ones can still be running.
+// WaitInstanceRetired waits for its release.
 type InstanceRef struct {
 	ID        string
 	Withdrawn <-chan struct{}
 }
 
-// RootInstance identifies the original root held by this Use. The reference
-// remains bound to that execution after the Use closes, even across replacement.
+// RootInstance returns the instance behind one root. The reference still names
+// that instance after the Use has closed.
 func (u Use) RootInstance(ctx context.Context, source frame.UnitRef) (InstanceRef, error) {
 	work, err := u.Enter(ctx)
 	if err != nil {
@@ -150,8 +141,8 @@ func (u Use) RootInstance(ctx context.Context, source frame.UnitRef) (InstanceRe
 	return InstanceRef{}, ErrStaleBinding
 }
 
-// Enter retains this Use's resources and checks its original grant before new
-// work begins, even while asynchronous retirement has not observed a fence.
+// Enter starts work inside the Use. It fails as soon as the Use's scope is
+// fenced, even before the Use has begun to close.
 func (u Use) Enter(ctx context.Context) (frame.Work, error) {
 	if u.borrow == nil {
 		return frame.Work{}, frame.ErrInvalid
@@ -171,8 +162,6 @@ func (u *useBorrow) enter(ctx context.Context) (frame.Work, error) {
 	return work, nil
 }
 
-// Cancellation notifications start cleanup; admission reads the original
-// owners directly. A draining instance can still serve its accepted Uses.
 func (u *useBorrow) validate() error {
 	if u.lifetime.IsClosing() || u.host.lifetime.IsClosing() || u.owner.IsClosing() {
 		return frame.ErrClosed
@@ -180,7 +169,7 @@ func (u *useBorrow) validate() error {
 	if err := u.host.admission.ValidateScope(u.scope); err != nil {
 		return err
 	}
-	for _, instance := range u.reach {
+	for _, instance := range u.reachable {
 		if instance.lifetime.IsClosing() {
 			return frame.ErrClosed
 		}
@@ -188,8 +177,8 @@ func (u *useBorrow) validate() error {
 	return nil
 }
 
-// ValidateUse checks the original accepted permission. Withdrawal of a Point
-// member does not rewrite this Use or require durable reconstruction identity.
+// ValidateUse checks that new work may still enter the Use. Withdrawing a Point
+// member does not end the Uses that hold it.
 func (h *hostState) ValidateUse(ctx context.Context, use Use) error {
 	if err := frame.ContextError(ctx); err != nil {
 		return err
@@ -237,8 +226,8 @@ func (h *hostState) AcquireChild(ctx context.Context, parent Use, plan BindingPl
 	return plan.plan.acquire(ctx, h, request)
 }
 
-// AcquireRecord restores the original owner's committed graph without rerunning
-// selection. A serialized plan snapshot alone cannot authorize this path.
+// AcquireRecord acquires the binding that Config.ReadAcceptedBinding returns
+// for recordID, without resolving providers again.
 func (h *hostState) AcquireRecord(ctx context.Context, realm RealmID, recordID string, config UseConfig) (Use, error) {
 	if h.readAcceptedBinding == nil || !frame.ValidName(recordID) {
 		return Use{}, frame.ErrInvalid
@@ -284,8 +273,6 @@ func (h *hostState) childRequest(parent Use) (useRequest, error) {
 	}, nil
 }
 
-// acquireActivated prepares the graph inside the owner's work, so closing the
-// owner cancels the preparation it is waiting for.
 func (h *hostState) acquireActivated(ctx context.Context, config useRequest, recordID string, bind activationBinding) (Use, error) {
 	work, err := config.Owner.Enter(ctx)
 	if err != nil {
@@ -321,42 +308,37 @@ func (h *hostState) acquireActivated(ctx context.Context, config useRequest, rec
 func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, config useRequest, recordID string) (_ Use, err error) {
 	lifetime := h.useDomain.NewLifetime(context.WithoutCancel(ctx))
 	use := &useBorrow{
-		parentID:    config.parentID,
-		id:          rand.Text(),
-		executionID: config.ExecutionID,
-		scope:       config.Scope,
-		realm:       config.realm,
-		binding:     plan.binding,
-		lifetime:    lifetime,
-		owner:       config.Owner,
-		initialized: make(chan struct{}),
-		host:        h,
-		members:     make([]*publication, len(plan.publicationIDs)),
-		index:       plan.index,
+		parentID:           config.parentID,
+		id:                 rand.Text(),
+		executionID:        config.ExecutionID,
+		scope:              config.Scope,
+		realm:              config.realm,
+		binding:            plan.binding,
+		lifetime:           lifetime,
+		owner:              config.Owner,
+		admissionConcluded: make(chan struct{}),
+		host:               h,
+		members:            make([]*publication, len(plan.rootPublications)),
+		index:              plan.index,
 	}
 	use.retirement = operation.NewRetryable(use.retire)
 	use.causes.Store(lifetime.ObserveCloseCauses())
 	published := false
 	defer func() {
-		close(use.initialized)
+		close(use.admissionConcluded)
 		if !published {
 			use.lifetime.BeginClose(err)
 		}
 	}()
 	context.AfterFunc(use.lifetime.Context(), func() { use.retirement.Start() })
 	err = h.admission.Admit(ctx, func(admitted context.Context) error {
-		if err := h.admission.ValidateScope(config.Scope); err != nil {
-			return err
-		}
 		if recordID != "" {
 			if err := h.checkAcceptedBinding(admitted, recordID, config.Scope, use.binding); err != nil {
 				return err
 			}
-			// Fencing never waits for admission. Recheck after the stored read so
-			// a scope fenced meanwhile writes no protection.
-			if err := h.admission.ValidateScope(config.Scope); err != nil {
-				return err
-			}
+		}
+		if err := h.admission.ValidateScope(config.Scope); err != nil {
+			return err
 		}
 		if err := h.attachPlanMembers(use, plan); err != nil {
 			return err
@@ -402,7 +384,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	if len(h.uses.byID) >= h.limits.MaxUses {
 		return fmt.Errorf("%w: active uses", frame.ErrCapacity)
 	}
-	for i, id := range plan.publicationIDs {
+	for i, id := range plan.rootPublications {
 		use.members[i] = h.catalog.live[id]
 	}
 	instances := lo.MapToSlice(plan.roots, func(_ frame.UnitRef, id string) *unitInstance { return h.resident.byID[id] })
@@ -412,8 +394,6 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 	return use.holdLocked(instances)
 }
 
-// holdLocked holds the roots of this Use, whose frozen graphs cannot change
-// until it releases them.
 func (u *useBorrow) holdLocked(roots []*unitInstance) error {
 	for _, root := range roots {
 		hold, err := root.hold()
@@ -423,8 +403,8 @@ func (u *useBorrow) holdLocked(roots []*unitInstance) error {
 		u.instanceHolds = append(u.instanceHolds, hold)
 		u.stops = append(u.stops, hold.onInstanceCancel(func(cause error) { u.lifetime.BeginClose(cause) }))
 	}
-	u.reach = uniteGraphs(u.instanceHolds)
-	for _, instance := range u.reach {
+	u.reachable = uniteGraphs(u.instanceHolds)
+	for _, instance := range u.reachable {
 		if !instance.accepts(u.scope) {
 			return ErrFenced
 		}
@@ -432,14 +412,8 @@ func (u *useBorrow) holdLocked(roots []*unitInstance) error {
 	return nil
 }
 
-// validateUseOwnerLocked refuses an owner that the held instances already
-// depend on: the owner would wait for this Use, which waits for them. Edges
-// come from the original holds and the admitted Uses of each reached lifetime,
-// so the walk costs the held graph, not every instance and Use of the Host.
 func (h *hostState) validateUseOwnerLocked(owner frame.Lifetime, instances iter.Seq[*unitInstance]) error {
-	// Edges only reach instance and Use lifetimes. Neither can be an
-	// application lifetime, including the Host's own lifetime.
-	if !owner.HasDomain() {
+	if applicationOwned := !owner.HasDomain(); applicationOwned {
 		return nil
 	}
 	type holder struct {
@@ -472,8 +446,6 @@ func (h *hostState) validateUseOwnerLocked(owner frame.Lifetime, instances iter.
 	return nil
 }
 
-// activeUses retains each Use until retirement and projects its owner and
-// exact binding dependencies at the same transition.
 type activeUses struct {
 	byID           map[string]*useBorrow
 	byOwner        groupedIndex[frame.LifetimeID, *useBorrow, struct{}]
@@ -494,11 +466,7 @@ func (a activeUses) add(use *useBorrow) {
 	a.byInstallation.add(use, use.binding)
 }
 
-// remove accepts a Use that admission refused before it was added.
 func (a activeUses) remove(use *useBorrow) {
-	if a.byID[use.id] != use {
-		return
-	}
 	delete(a.byID, use.id)
 	a.byOwner.remove(use.ownerResource.OwnerID(), use)
 	a.byInstallation.remove(use, use.binding)
@@ -511,8 +479,6 @@ func (a activeUses) conflict(id frame.InstallationID) *InstallationUseConflict {
 	return nil
 }
 
-// protectUse records a surviving execution's Use approval before it is
-// published, so a restart can still account for it.
 func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 	if use.executionID == "" {
 		return nil
@@ -555,8 +521,6 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 	}
 }
 
-// The original Use must remain reachable if approval succeeds but publication
-// fails. Both lifetimes reserve its cleanup before durable protection begins.
 func (h *hostState) reserveUse(use *useBorrow) error {
 	instances := lo.Map(use.instanceHolds, func(hold instanceHold, _ int) frame.ResourceHandle { return hold.instance.resource })
 	var ownerDependencies []frame.ResourceHandle
@@ -581,8 +545,6 @@ func (h *hostState) reserveUse(use *useBorrow) error {
 	return nil
 }
 
-// Parent cancellation revokes permission even before its resource-close
-// callbacks run. The reservation still waits for this Use's actual settlement.
 func (u *useBorrow) reserveOwner(owner frame.Lifetime, dependencies ...frame.ResourceHandle) (frame.ResourceHandle, error) {
 	resource, err := owner.Own(frame.Resource{
 		Name:   useResourcePrefix + u.id,

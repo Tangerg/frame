@@ -9,8 +9,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// Setup exposes only this preparation and its frozen imports. OnActivate
-// registers work to run after the host has admitted the complete export set.
+// Setup gives one preparation its frozen imports. OnActivate registers work
+// that runs after the Host has admitted the complete export set.
 type Setup interface {
 	Context() context.Context
 	Lifetime() Lifetime
@@ -45,8 +45,8 @@ func (e ExportValue) Validate() error {
 type BoundValue struct {
 	Source ExportRef
 	Value  any
-	// Local identifies an exact export of this same approved Unit. A driver
-	// resolves it inside its own prepared execution; it is never a nil proxy.
+	// Local marks an export of the same Unit. Value is nil: the driver
+	// resolves it inside the execution it prepares.
 	Local bool
 }
 
@@ -60,9 +60,6 @@ type Definition struct {
 	Units    []Unit
 }
 
-// Plugin is a reusable declaration. Host installation operations capture it,
-// so replacing the caller's handle cannot change an admitted release.
-// Constructing a declaration never starts code.
 type Plugin struct{ *pluginDefinition }
 
 type pluginDefinition struct {
@@ -102,8 +99,7 @@ func (p Plugin) Revision() framevalue.Digest {
 	return p.revision
 }
 
-// Units returns a detached snapshot in declaration order. Mutating a returned
-// declaration cannot change a subsequent installation of this release.
+// Units returns a copy in declaration order.
 func (p Plugin) Units() []Unit {
 	if p.pluginDefinition == nil {
 		return nil
@@ -122,8 +118,6 @@ func (p Plugin) MatchesDefinition(other Plugin) bool {
 	if p.pluginDefinition == nil || other.pluginDefinition == nil {
 		return false
 	}
-	// Only the original definition can identify a native closure. For driver
-	// units, the exact release and immutable declarations identify the input.
 	return p.revision == other.revision && slices.EqualFunc(p.units, other.units, func(left, right Unit) bool {
 		return left.Setup == nil && right.Setup == nil && left.Declaration.equal(right.Declaration)
 	})

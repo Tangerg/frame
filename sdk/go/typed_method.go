@@ -9,8 +9,7 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Keeping the Go types with their descriptor prevents a handler from being
-// registered under a schema derived from different input or output types.
+// TypedMethod binds a unary Method to its Go input and output types.
 type TypedMethod[Input, Output any] struct{ method Method }
 
 func NewTypedMethod[Input, Output any](config MethodConfig) (TypedMethod[Input, Output], error) {
@@ -18,8 +17,8 @@ func NewTypedMethod[Input, Output any](config MethodConfig) (TypedMethod[Input, 
 	return TypedMethod[Input, Output]{method}, err
 }
 
-// BindTypedMethod adopts a unary method its contract owner already admitted.
-// The descriptor keeps the wire identity; the Go codecs only have to admit it.
+// BindTypedMethod adopts a unary method that is already admitted. The method
+// keeps its schemas; the Go types only have to be portable.
 func BindTypedMethod[Input, Output any](method Method) (TypedMethod[Input, Output], error) {
 	if !method.Valid() || method.Streaming() {
 		return TypedMethod[Input, Output]{}, ErrContractMismatch
@@ -66,8 +65,8 @@ func (m TypedMethod[Input, Output]) implement(kind MethodKind, handler func(cont
 	})
 }
 
-// ImplementInvocation also hands the handler its admitted invocation, for an
-// owner that retains outcomes against the exact admitted input bytes.
+// ImplementInvocation gives the handler the admitted invocation with its
+// exact input bytes.
 func (m TypedMethod[Input, Output]) ImplementInvocation(handler func(context.Context, Invocation, Input) (Output, error)) (Implementation, error) {
 	if !m.method.Valid() || handler == nil {
 		return Implementation{}, ErrInvalid

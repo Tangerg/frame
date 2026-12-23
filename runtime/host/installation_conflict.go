@@ -6,8 +6,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// InstallationUseConflict preserves the exact Use and its admitted graph so
-// the original refusal remains explainable after that Use retires.
+// InstallationUseConflict names the Use that prevented a change. It stays
+// readable after that Use has retired.
 type InstallationUseConflict struct {
 	useID      string
 	dependency frame.ReleaseRef
@@ -24,8 +24,7 @@ func (e *InstallationUseConflict) Error() string {
 
 func (e *InstallationUseConflict) Unwrap() error { return ErrInUse }
 
-// RetainedDependencyConflict carries one original business owner's reply from
-// the admission that refused the change.
+// RetainedDependencyConflict names the business owner that prevented a change.
 type RetainedDependencyConflict struct {
 	retention RetainedDependency
 }

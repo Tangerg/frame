@@ -56,8 +56,6 @@ func TestLateResourceCancellationJoinsOriginalClose(t *testing.T) {
 	})
 }
 
-// interruption is one way a resource callback can end without returning. A
-// panic keeps its value as the failure cause; Goexit leaves only the category.
 type interruption struct {
 	name       string
 	interrupt  func(cause error)

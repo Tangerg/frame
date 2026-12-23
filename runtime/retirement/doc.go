@@ -1,7 +1,4 @@
-// Package retirement explains why an installation cannot retire yet. Observe
-// joins the Host's live instances and retained dependencies with the durable
-// execution and Use protection in a SQLite store, so an operator sees which
-// instance, execution or Use still holds the installation and which proof
-// would release it. The view is diagnostic: it never changes a retirement
-// decision, and partial observation failures are reported in View.Errors.
+// Package retirement reports what keeps an installation from retiring: its live
+// instances, retained dependencies, executions and Uses. It never changes a
+// retirement decision.
 package retirement

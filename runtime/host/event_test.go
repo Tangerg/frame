@@ -928,8 +928,6 @@ func preparePublication(t *testing.T, host framehost.Host, instanceID string, va
 	return request
 }
 
-// A new Use would extend a retirement without end, and a new member would
-// outlive the withdrawal that already passed its Point.
 func TestDrainingInstanceAdmitsNoNewUseOrPublication(t *testing.T) {
 	ctx := testContext(t)
 	host := testHost(t, framehost.Config{})

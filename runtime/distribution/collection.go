@@ -42,7 +42,6 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error 
 		return err
 	})
 	if withdrawn != nil {
-		// Only the tree moved by this operation may be deleted after admission.
 		err = errors.Join(err, s.removePrivate(retiring, withdrawn))
 	}
 	return err
@@ -65,8 +64,6 @@ func (s *storeAuthority) ensureUnused(ctx context.Context, digest value.Digest) 
 	return nil
 }
 
-// A successful rename transfers the original directory identity to the caller,
-// even if the following namespace sync fails.
 func (s *storeAuthority) withdraw(digest value.Digest, retiring string) (withdrawn fs.FileInfo, err error) {
 	name := digest.String()
 	info, err := s.root.Lstat(name)
@@ -81,15 +78,6 @@ func (s *storeAuthority) withdraw(digest value.Digest, retiring string) (withdra
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, releaseRoot.Close()) }()
-	// The Store lock excludes other authorities, and admission serializes names
-	// created by this one. A pre-existing private tree belongs to its own removal.
-	if _, err := s.root.Lstat(retiring); err == nil {
-		return nil, &fs.PathError{Op: "withdraw", Path: retiring, Err: fs.ErrExist}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	// Older macOS filesystems require the renamed directory to be writable.
-	// Admission has excluded leases and retention; its contents stay sealed.
 	if err := releaseRoot.Chmod(".", privateDirectoryMode); err != nil {
 		return nil, err
 	}
@@ -103,8 +91,7 @@ func (s *storeAuthority) withdraw(digest value.Digest, retiring string) (withdra
 	return info, localfile.SyncDirectory(s.root, ".")
 }
 
-// Digests observes the content namespace. Each later Remove still checks the
-// original retention facts and live claims under the shared admission gate.
+// Digests lists the stored releases. Some may be in use; Remove refuses those.
 func (s *storeAuthority) Digests(ctx context.Context) (_ []value.Digest, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {

@@ -5,14 +5,13 @@ import (
 	"errors"
 )
 
-// ContextError keeps cancellation's standard category alongside the owner's
-// cause without invoking plugin-controlled diagnostic methods.
+// ContextError returns nil until ctx ends. The error then matches both
+// ctx.Err() and the cancellation cause.
 func ContextError(ctx context.Context) error {
 	err := ctx.Err()
 	if err == nil {
 		return nil
 	}
-	// Distinct dynamic types compare unequal without inspecting the cause.
 	if cause := context.Cause(ctx); cause != err {
 		return errors.Join(err, cause)
 	}

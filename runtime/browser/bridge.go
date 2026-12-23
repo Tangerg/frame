@@ -15,9 +15,9 @@ type ModuleSource interface {
 	Module(context.Context, framehost.UnitBinding) (Artifact, error)
 }
 
-// RemoteSource binds a declared Portable transport to an exact approved import.
-// The adapter registers all sessions and call resources with the original Setup
-// before returning. Its token alone never creates a callable transport.
+// RemoteSource connects a portable import to a provider outside the Realm.
+// Import must give every session and call resource to setup before it returns.
+// Knowing the token must not be enough to call the provider.
 type RemoteSource interface {
 	Import(context.Context, framehost.Setup, frame.BoundValue) (token string, err error)
 }
@@ -26,9 +26,9 @@ type BridgeConfig struct {
 	Host   framehost.Host
 	Source ModuleSource
 	Remote RemoteSource
-	// PublicConfiguration is the consumer's explicit public projection. Opaque
-	// installation configuration may contain credentials and is never sent by
-	// default. The instance keeps the original configuration digest as identity.
+	// PublicConfiguration returns what the browser may see of an installation's
+	// configuration, which can contain credentials. Without it the browser sees
+	// an empty object.
 	PublicConfiguration func(context.Context, framehost.Setup) ([]byte, error)
 	MaxRealms           int
 	MaxPending          int
@@ -36,8 +36,8 @@ type BridgeConfig struct {
 	Points              []frame.ContractRef
 }
 
-// Credentials authenticate one original Realm. They are returned only to the
-// trusted application's bootstrap channel, never to plugin modules or URLs.
+// Credentials authenticate one Realm. Give them only to the application's own
+// page, never to a plugin module or in a URL.
 type Credentials struct {
 	MaxMessageBytes int64             `json:"maxMessageBytes"`
 	Realm           framehost.RealmID `json:"realm"`
@@ -45,19 +45,16 @@ type Credentials struct {
 	ResumeToken     string            `json:"resumeToken"`
 }
 
-// Bridge is the browser-js driver and the Host side of every Realm's control
-// channel. Its tables project Host and SQLite owners for one authority epoch.
+// Bridge is the driver for browser units and the Host side of every Realm's
+// control channel.
 type Bridge struct {
 	config BridgeConfig
 	points map[frame.ContractRef]struct{}
 	store  sqlite.Store
 	signer realmSigner
 
-	// mu guards every table below and the mutable state of their entries.
 	mu       sync.Mutex
 	openings map[string]*realmOpening
-	// sessions holds nil for a Realm whose registration is not confirmed: it
-	// takes a place and serves nothing.
 	sessions map[framehost.RealmID]*realmSession
 }
 

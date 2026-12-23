@@ -7,11 +7,10 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Access borrows every selected member under one admitted work interval.
-// Native implementations must not keep those values after the callback returns.
+// Access lends the selected members to one callback. Their values must not be
+// used after it returns.
 type Access struct{ interval *accessInterval }
 
-// All handle copies lose access together before the original work is finished.
 type accessInterval struct {
 	mu      sync.Mutex
 	use     *useBorrow
@@ -25,7 +24,6 @@ type Member[M, V any] struct {
 	Value    V
 }
 
-// Valid reports whether the handle names a borrow interval; the zero Access does not.
 func (a Access) Valid() bool { return a.interval != nil }
 
 func (a Access) Context() context.Context {
@@ -77,8 +75,6 @@ func (s Selection[M, V]) Members(access Access) ([]Member[M, V], error) {
 		interval.mu.Unlock()
 		return nil, frame.ErrClosed
 	}
-	// Codecs may reenter this Access. The original work joins admitted reads
-	// before releasing implementations; no state lock crosses user code.
 	interval.readers.Add(1)
 	interval.mu.Unlock()
 	defer interval.readers.Done()
@@ -123,8 +119,8 @@ func (s Selection[M, V]) One(access Access) (Member[M, V], error) {
 	}
 }
 
-// Borrow reads only the selected implementations. Use Members on an Access
-// when the caller also needs to decode the publication metadata.
+// Borrow passes the selected values to call. Members also decodes their
+// metadata.
 func Borrow[M, V any](ctx context.Context, use Use, selection Selection[M, V], call func(context.Context, []V) error) error {
 	if call == nil {
 		return frame.ErrInvalid
@@ -169,8 +165,8 @@ func BorrowExport[V any](ctx context.Context, use Use, source frame.ExportRef, c
 	return call(work.Context(), value)
 }
 
-// WithUse acquires plan for one callback under a private owner, then closes
-// that Use and reports its retirement with the callback's result.
+// WithUse acquires plan for one callback and closes the Use before it returns.
+// The error also reports a failed close.
 func (h *hostState) WithUse(ctx context.Context, grant ScopeGrant, plan BindingPlan, call func(Use) error) (err error) {
 	if h == nil || !plan.Valid() || call == nil {
 		return frame.ErrInvalid

@@ -12,8 +12,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// The stdio message variants. Each is identified by exactly the members it
-// carries; Go and Node admit messages against these shapes.
 type (
 	requestMessage struct {
 		ID     string         `json:"id"`
@@ -38,7 +36,6 @@ type (
 	}
 )
 
-// wireMessages associates each portable message name with its actual codec.
 type wireMessages struct {
 	Request     requestMessage       `json:"request"`
 	Cancel      cancelMessage        `json:"cancel"`
@@ -60,13 +57,10 @@ type wireMessages struct {
 	Cancelled   cancelParams         `json:"cancelled"`
 }
 
-// MessageFields binds each process decoder to the Go type hashed in the handshake.
 func MessageFields() []framevalue.Field {
 	return framevalue.Fields(reflect.TypeFor[wireMessages]())
 }
 
-// WireProfile identifies the complete message schemas and the compact member
-// sets used by portable decoders. Protocol hashes every other published member.
 type WireProfile struct {
 	Protocol      framevalue.Digest           `json:"protocol,omitzero"`
 	MessageSchema framevalue.Digest           `json:"messageSchema"`
@@ -94,12 +88,7 @@ func wireProfileFor[Messages any]() WireProfile {
 	return profile
 }
 
-// CurrentWireProfile returns a fresh projection; changing it cannot change admission.
-func CurrentWireProfile() WireProfile {
-	profile := currentWire()
-	profile.Shapes = wireShapes[wireMessages]()
-	return profile
-}
+func CurrentWireProfile() WireProfile { return currentWire() }
 
 func wireShapes[Messages any]() map[string]framevalue.Shape {
 	return lo.SliceToMap(framevalue.Fields(reflect.TypeFor[Messages]()), func(field framevalue.Field) (string, framevalue.Shape) {

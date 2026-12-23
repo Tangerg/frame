@@ -9,11 +9,10 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// EventRoute is an opaque authorization to communicate between two exact
-// objects in already admitted Uses. It contains no handler or native payload.
+// EventRoute permits events between two objects of admitted Uses. Closing
+// either Use ends it.
 type EventRoute struct{ route *eventRoute }
 
-// Valid reports whether the handle names an admitted route; the zero EventRoute does not.
 func (r EventRoute) Valid() bool { return r.route != nil }
 
 func (r EventRoute) Source() frame.ExportRef {
@@ -29,8 +28,6 @@ func (r EventRoute) Receiver() frame.ExportRef {
 	return r.route.receiver
 }
 
-// eventRoute is live while the Host holds it. It is a resource of both Uses,
-// so closing either one ends the route.
 type eventRoute struct {
 	source, receiver       frame.ExportRef
 	sourceUse, receiverUse *useBorrow
@@ -144,8 +141,8 @@ func (h *hostState) ValidateEventRoute(ctx context.Context, route EventRoute) er
 	return err
 }
 
-// DeliverEvent registers delivery in each owner before calling application
-// code. A callback may reenter Host; no Host or admission lock crosses it.
+// DeliverEvent holds no lock while receive runs, so receive may call the Host.
+// It also fails when one of the Uses ended before receive returned.
 func DeliverEvent[T any](ctx context.Context, host Host, route EventRoute, event frame.Event[T], payload T, receive func(context.Context, T) error) error {
 	if !host.Valid() || !route.Valid() || event.Ref() == (frame.ContractRef{}) || receive == nil {
 		return frame.ErrInvalid
@@ -164,8 +161,6 @@ func DeliverEvent[T any](ctx context.Context, host Host, route EventRoute, event
 	return errors.Join(receive(delivery.ctx, payload), delivery.check())
 }
 
-// Notifications cancel the composed context. Original Uses and intervals
-// conclude admission, so a queued notification cannot authorize completion.
 type eventDelivery struct {
 	participations []eventParticipation
 	ctx            context.Context

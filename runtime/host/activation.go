@@ -11,14 +11,11 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// activationBinding yields the exact graph an activation realizes, in provider
-// order. It runs under the activation's admission and locks Host.mu itself.
 type activationBinding func(admitted context.Context) (BindingSnapshot, []bindingRead, error)
 
-// Activate prepares a resolved plan and names the exact executions that did so
-// in the plan it returns. A subsequent Acquire checks those executions and the
-// original reads. Canceling the caller stops its wait; accepted attempts belong
-// to the Host.
+// Activate prepares the units of plan. The returned plan names the instances
+// that it prepared, and Acquire refuses it once one of them is withdrawn.
+// Canceling ctx ends only the wait: the preparation continues.
 func (h *hostState) Activate(ctx context.Context, plan BindingPlan) (BindingPlan, error) {
 	declared, err := plan.declared()
 	if err != nil {
@@ -51,8 +48,6 @@ func (h *hostState) plannedBinding(plan *declaredPlan) activationBinding {
 	}
 }
 
-// acceptedBinding restores the graph its business owner committed. It never
-// resolves providers again; it only checks that graph against the installations.
 func (h *hostState) acceptedBinding(recordID string, grant ScopeGrant) activationBinding {
 	return func(admitted context.Context) (BindingSnapshot, []bindingRead, error) {
 		accepted, err := h.readAcceptedBinding(admitted, recordID, grant)
@@ -68,8 +63,6 @@ func (h *hostState) acceptedBinding(recordID string, grant ScopeGrant) activatio
 	}
 }
 
-// Only this preparation dispatches its newly admitted instances. Reused
-// instances keep their original workers, and handoff cannot select successors.
 type bindingPreparation struct {
 	host      *hostState
 	realm     RealmID
@@ -80,8 +73,6 @@ type bindingPreparation struct {
 	created   []*unitInstance
 }
 
-// An acquisition authorizes preparation. Only an explicit Start owns its
-// root's lifetime after publication.
 type preparationScope struct {
 	grant ScopeGrant
 	start frame.UnitRef
@@ -135,9 +126,6 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 	return preparation, nil
 }
 
-// prepare joins the original preparations, which other planners can share. An
-// ended one is stale for all of them, and a planner whose own grant was fenced
-// also learns that.
 func (p *bindingPreparation) prepare(ctx context.Context) (*capturedPlan, error) {
 	for _, instance := range p.created {
 		go instance.prepare()
@@ -179,10 +167,7 @@ func (p *bindingPreparation) checkUseOwner(owner frame.Lifetime) error {
 	return h.validateUseOwnerLocked(owner, maps.Values(p.instances))
 }
 
-// Preparation hands off its original instances. Looking them up again by unit
-// would allow a successor with the same binding to replace that preparation.
 func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
-	// A prepared unit can be withdrawn while another one still prepares.
 	for _, instance := range p.instances {
 		if !instance.isCurrentLocked() {
 			return nil, ErrStaleBinding

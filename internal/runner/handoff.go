@@ -12,8 +12,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// The Host persists this original exit identity before acknowledging it, because
-// acknowledgement returns the runner's outstanding-attempt capacity.
 type ExitReceipt struct {
 	AttemptRef
 	ProofID string `json:"proofId"`
@@ -104,16 +102,11 @@ func (s *Server) restoreReceipts() error {
 				return ErrConflict
 			}
 		}
-		// Receipt persistence precedes removal from the active journal. A crash
-		// between those writes cannot erase the original terminal observation.
 		delete(s.journal.Attempts, id)
 	}
 	return nil
 }
 
-// AcknowledgeExit moves a confirmed exit outside the outstanding-attempt budget.
-// Its compact disk receipt retains only the original request digest and terminal
-// observation. Attempt IDs remain single-use across epochs and runner restarts.
 func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error {
 	if err := receipt.Validate(); err != nil {
 		return err
@@ -181,7 +174,5 @@ func publishReceiptDirectory(root *os.Root) (err error) {
 			err = errors.Join(err, cleanupErr)
 		}
 	}()
-	// The directory entry must reach disk before any receipt can let the
-	// active journal omit an original attempt.
 	return commitRecord(root, staged, receiptDirectory)
 }

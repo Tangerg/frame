@@ -13,8 +13,7 @@ const systemRootKey = "systemroot"
 // Windows compares environment names case-insensitively.
 func environmentKey(name string) string { return strings.ToLower(name) }
 
-// Without an explicit key Go copies SystemRoot from the runner's own
-// environment when constructing a Windows child process.
+// Go copies the runner's own SystemRoot into a child that is given none.
 func requirePlatformEnvironment(names map[string]bool) error {
 	if !names[systemRootKey] {
 		return fmt.Errorf("%w: runner requires an explicit SystemRoot on Windows", frame.ErrInvalid)

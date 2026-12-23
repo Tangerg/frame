@@ -11,9 +11,8 @@ import (
 
 const pollWaitLimit = 15 * time.Second
 
-// Poll reads a complete pending projection. A waiting reader holds no bridge
-// lock while idle. Returning the unchanged projection periodically bounds an
-// HTTP observation even if the Realm gains no work.
+// Poll returns once the projection differs from request.After, or unchanged
+// after a bounded time.
 func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (Poll, error) {
 	session, err := b.anySession(token)
 	if err != nil {
@@ -53,7 +52,7 @@ func (b *Bridge) Poll(ctx context.Context, token string, request PollRequest) (P
 func (s *realmSession) pendingLocked() Poll {
 	result := Poll{Realm: s.realm, Revision: strconv.FormatUint(s.revision, 10), Sealed: s.sealed, Plans: []LocalPlan{}, Fences: []ExitScope{}}
 	for id, entry := range s.executions {
-		if entry.offered && entry.ready.IsZero() && !entry.fenced {
+		if entry.offered && entry.reportDigest.IsZero() && !entry.fenced {
 			result.Plans = append(result.Plans, entry.plan)
 		}
 		if entry.draining() {
@@ -68,8 +67,6 @@ func (s *realmSession) pendingLocked() Poll {
 	return result
 }
 
-// Only work the Runtime has yet to see advances the projection. Settling a plan
-// or fence removes it without waking a reader that would find nothing to do.
 func (s *realmSession) advanceProjection() {
 	s.revision++
 	if s.changes != nil {
@@ -94,9 +91,6 @@ func (b *Bridge) checkResponse(output any) error {
 	return nil
 }
 
-// reserveProjectionLocked keeps the complete projection transportable. A plan
-// outweighs its execution's fence and every request that execution has to be
-// able to send, so its bytes cover them too.
 func (b *Bridge) reserveProjectionLocked(session *realmSession, member any) (int64, error) {
 	header, err := encodedSize(Poll{Realm: session.realm, Revision: strconv.FormatUint(math.MaxUint64, 10), Plans: []LocalPlan{}, Fences: []ExitScope{}})
 	if err != nil {

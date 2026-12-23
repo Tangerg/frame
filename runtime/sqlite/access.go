@@ -8,20 +8,17 @@ import (
 	modernc "modernc.org/sqlite"
 )
 
-// A Close error repeats the statement's last evaluation error; finalize has
-// still released the cursor, so only the statement error matters to callers.
 type ownedCursor struct {
 	rows   *sql.Rows
 	cancel context.CancelFunc
 }
 
 func (c *ownedCursor) close() {
+	// Close only repeats an error that the statement has already reported.
 	_ = c.rows.Close()
 	c.cancel()
 }
 
-// A callback receives authority over this connection for its original transaction
-// only. In particular a *sql.DB cannot stand in for an already admitted write-set.
 type transactionAccess struct {
 	mu      sync.RWMutex
 	scope   *connectionScope
@@ -45,8 +42,8 @@ func (a *transactionAccess) seal() {
 	cursors := a.cursors
 	a.cursors = nil
 	a.mu.Unlock()
-	// Modernc does not observe query cancellation during Rows.Next. Close
-	// joins that original call before its connection regains broader authority.
+	// modernc does not interrupt Rows.Next when its context ends, so Close
+	// waits for a call that is still running.
 	for _, cursor := range cursors {
 		cursor.close()
 	}
@@ -75,7 +72,6 @@ func (a *transactionAccess) withPolicy(policy modernc.AuthorizerFn, apply func(E
 }
 
 func (a *transactionAccess) read(ctx context.Context, read func(*connectionScope) error) (err error) {
-	// A child joins the original connection before its parent can return the grant.
 	a.mu.RLock()
 	scope := a.scope
 	if scope == nil {
@@ -130,8 +126,6 @@ func (a *transactionAccess) QueryRowContext(ctx context.Context, statement strin
 	return &Row{cursor: cursor, err: err, scopeDone: a.done}
 }
 
-// The narrow view excludes write and pool-lifetime authority even through a type
-// assertion. The connection authorizer also rejects writes expressed as queries.
 type readAccess struct{ access Reader }
 
 func (r readAccess) QueryContext(ctx context.Context, statement string, args ...any) (*sql.Rows, error) {

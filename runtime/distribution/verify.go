@@ -16,9 +16,8 @@ type VerifiedArchive struct {
 	Release       Release
 }
 
-// VerifyArchive derives the digest and release from one bounded capture. An
-// expected digest pins that capture before decoding; trust belongs to the
-// application consuming the verified result.
+// VerifyArchive refuses an archive that does not match expected, unless
+// expected is nil. It neither stores the release nor asks Trust.
 func VerifyArchive(ctx context.Context, name string, expected *value.Digest, limits Limits) (VerifiedArchive, error) {
 	limits, err := limits.resolve()
 	if err != nil {

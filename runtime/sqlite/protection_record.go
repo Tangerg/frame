@@ -42,14 +42,11 @@ func (r *protectedRecord) scan(row rowScanner, extra ...any) error {
 	return nil
 }
 
-// recordProtection stores one protection request under its identity. A replay
-// of the identical original request confirms it; any other stored request under
-// that identity is a conflict, and a corrupt one fences the store.
 func recordProtection[T any](ctx context.Context, s *storeAuthority, query, id string, request []byte, decode protectionDecoder[T], insert func(Executor) error) (framehost.CommitState, error) {
 	if len(request) > s.maxRequestBytes {
 		return framehost.NotCommitted, frame.ErrCapacity
 	}
-	return s.protectionTransaction(ctx, func(tx Executor) error {
+	return s.protectionTransaction(ctx, func(tx *transactionAccess) error {
 		return recordOnce(func() (bool, error) {
 			var row protectedRecord
 			if _, err := decode(&row, tx.QueryRowContext(ctx, query, id)); err != nil {
@@ -60,8 +57,6 @@ func recordProtection[T any](ctx context.Context, s *storeAuthority, query, id s
 	})
 }
 
-// settleProtection advances the record of exactly this request. A request that
-// never committed protects nothing, which only a write transaction can tell.
 func settleProtection[T any](ctx context.Context, s *storeAuthority, query, id string, request []byte, decode protectionDecoder[T], settle func(context.Context, Executor) error) error {
 	return s.releaseProtection(ctx, func(ctx context.Context, tx Executor) error {
 		var row protectedRecord

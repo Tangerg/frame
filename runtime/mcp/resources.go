@@ -11,7 +11,7 @@ import (
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
-// TextResources maps a unary query to the resource URI in its approved contract.
+// TextResources maps each query to the text resource whose URI is its target.
 func TextResources() Protocol {
 	return queryProtocol("text-resources", func(caps *sdk.ServerCapabilities) bool { return caps.Resources != nil }, approveTextResource)
 }

@@ -11,9 +11,8 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// InstallationRecord is the durable projection of one installation. The
-// release digest names its declarations; their single owner is the Plugin
-// supplied again when the Host restores from its original authority.
+// InstallationRecord is one stored installation. It does not contain the
+// plugin: Restore needs the plugin that Release names.
 type InstallationRecord struct {
 	ID            frame.InstallationID `json:"id"`
 	Release       framevalue.Digest    `json:"release"`
@@ -35,21 +34,19 @@ func (r InstallationRecord) equal(other InstallationRecord) bool {
 		bytes.Equal(r.Configuration, other.Configuration)
 }
 
-// InstallationChange is one admitted transition; a nil side is absence.
-// Intent is the caller's value for this transition, handed unchanged to the
-// store so an owner can commit its own writes in the same transaction.
+// InstallationChange is one admitted transition; a nil side is absence. Intent
+// is the caller's own value, so the store can commit the caller's writes in the
+// same transaction.
 type InstallationChange struct {
 	Before *InstallationRecord
 	After  *InstallationRecord
 	Intent any
 }
 
-// InstallationStore only encodes a transition already admitted by Host. A
-// domain-specific use owner retains its own business rows and binding snapshots.
+// InstallationStore persists the transitions that a Host admitted. The Host
+// calls it during an admission, so it must not call the Admission itself.
 type InstallationStore interface {
 	CommitInstallation(context.Context, InstallationChange) (CommitState, error)
-	// Installations reads the current committed records inside Host maintenance.
-	// It must not reenter the shared admission gate.
 	Installations(context.Context) ([]InstallationRecord, error)
 }
 
@@ -75,9 +72,6 @@ func (c InstallationConfig) capture() (*installed, error) {
 	return newInstalled(InstallationRecord{ID: c.ID, Release: plugin.Revision(), Configuration: bytes.Clone(c.Configuration), Enabled: c.Enabled}, plugin), nil
 }
 
-// The captured plugin has no external mutable handle. Its record is a durable
-// projection, and its scope fences everything started under this installation.
-// The configuration digest is the bound-unit identity of the immutable record.
 type installed struct {
 	record        InstallationRecord
 	configuration framevalue.Digest
@@ -88,8 +82,6 @@ type installed struct {
 }
 
 func newInstalled(record InstallationRecord, plugin frame.Plugin) *installed {
-	// Planning revisits units along each dependency edge. Index the captured
-	// release once and retain declaration order for admission diagnostics.
 	units := plugin.Units()
 	byID := make(map[frame.UnitID]*frame.Unit, len(units))
 	for i := range units {
@@ -98,8 +90,6 @@ func newInstalled(record InstallationRecord, plugin frame.Plugin) *installed {
 	return &installed{record: record, configuration: framevalue.Hash(record.Configuration), plugin: plugin, units: units, byID: byID}
 }
 
-// withEnabled proposes the same release and configuration with another
-// enabled state; the scope follows only after the transition commits.
 func (i *installed) withEnabled(enabled bool) *installed {
 	next := *i
 	next.record.Enabled = enabled
@@ -107,8 +97,8 @@ func (i *installed) withEnabled(enabled bool) *installed {
 	return &next
 }
 
-// InstallationFailure carries the original commit conclusion even if local
-// reconciliation later fails.
+// InstallationFailure says how far a failed change got. State is Committed when
+// only a later step failed.
 type InstallationFailure struct {
 	ID    frame.InstallationID
 	State CommitState
@@ -127,8 +117,8 @@ func installationFailure(id frame.InstallationID, state CommitState, cause error
 	return &InstallationFailure{ID: id, State: state, Cause: cause}
 }
 
-// InstallationConclusion applies to Host installation operations. A preflight
-// rejection never reached storage.
+// InstallationConclusion says whether the installation change that returned err
+// was committed.
 func InstallationConclusion(err error) CommitState {
 	if err == nil {
 		return Committed
@@ -166,8 +156,6 @@ func (h *hostState) Install(ctx context.Context, config InstallationConfig) (Ins
 	return entry.record.Clone(), installationFailure(config.ID, state, err)
 }
 
-// projectInstallationScope grants a newly committed enabled installation. The
-// commit is already a fact, so a local failure requires recovery.
 func (h *hostState) projectInstallationScope(transition *installationTransition, commitErr error) error {
 	entry := transition.after
 	key := installationScope(transition.id())
@@ -184,10 +172,9 @@ func (h *hostState) projectInstallationScope(transition *installationTransition,
 	return nil
 }
 
-// Update checks the expected record under the same admission as retention and
-// commit. The returned IDs name the original instances affected by that
-// transition, including consumers on other installations. A no-op or a refusal
-// has no affected instances. A committed update may return IDs with an error.
+// Update changes the installation only while it still equals expected. It
+// returns the instances that retire because of the change, including consumers
+// in other installations, even when a committed update also returns an error.
 func (h *hostState) Update(ctx context.Context, expected InstallationRecord, config InstallationConfig) (retiring []string, err error) {
 	next, err := config.capture()
 	if err != nil {
@@ -204,7 +191,6 @@ func (h *hostState) Update(ctx context.Context, expected InstallationRecord, con
 	})
 }
 
-// Enable grants a fresh installation scope generation to the existing record.
 func (h *hostState) Enable(ctx context.Context, id frame.InstallationID, intent any) error {
 	_, err := h.changeInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		return current.withEnabled(true), nil
@@ -212,7 +198,7 @@ func (h *hostState) Enable(ctx context.Context, id frame.InstallationID, intent 
 	return err
 }
 
-// Disable fences the installation scope and retires every current instance.
+// Disable also retires every instance of the installation.
 func (h *hostState) Disable(ctx context.Context, id frame.InstallationID, intent any) error {
 	_, err := h.changeInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		return current.withEnabled(false), nil
@@ -237,9 +223,6 @@ func (h *hostState) Uninstall(ctx context.Context, id frame.InstallationID, inte
 	return err
 }
 
-// An admitted transition retains its exact intent and scope revision until the
-// durable outcome has been projected. Recovery cannot infer this intent from
-// Enabled alone or reopen a generation fenced after the original admission.
 type installationTransition struct {
 	before        *installed
 	after         *installed
@@ -254,8 +237,6 @@ func (t *installationTransition) id() frame.InstallationID {
 	return t.before.record.ID
 }
 
-// destructive transitions invalidate every binding to the original release or
-// configuration, so they require that no business owner still retains it.
 func (t *installationTransition) destructive() bool {
 	return t.before != nil && (t.after == nil || t.after.record.Release != t.before.record.Release || !bytes.Equal(t.after.record.Configuration, t.before.record.Configuration))
 }
@@ -376,8 +357,6 @@ func (h *hostState) applyInstallationTransition(transition *installationTransiti
 	return retiring
 }
 
-// The close outcome must include control transactions already admitted, even
-// if they have yet to create a resource or to publish their local projection.
 func (h *hostState) admitInstallation(ctx context.Context, apply func(context.Context) error) error {
 	return h.admission.Admit(ctx, func(admitted context.Context) error {
 		h.mu.Lock()

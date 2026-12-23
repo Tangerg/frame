@@ -10,8 +10,6 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// browserExecution is one approved preparation of a Unit in a Realm. Bridge.mu
-// guards the fields that change.
 type browserExecution struct {
 	exitState
 	session    *realmSession
@@ -21,16 +19,12 @@ type browserExecution struct {
 	resource   frame.ResourceHandle
 	plan       LocalPlan
 
-	offered bool
-	// ready identifies the accepted report, whose exports prepared delivers.
-	ready    framevalue.Digest
-	prepared chan []frame.ExportValue
+	offered      bool
+	reportDigest framevalue.Digest
+	prepared     chan []frame.ExportValue
 
-	// owner holds the root Uses. They cannot belong to the Setup's own lifetime,
-	// because a Use of this very execution would then wait for itself.
 	owner frame.Lifetime
-	// uses keeps registration order: a Use follows the one it is delegated through.
-	uses []*browserUse
+	uses  []*browserUse
 
 	projectionBytes int64
 }
@@ -60,8 +54,6 @@ func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.Ex
 	}
 }
 
-// register gives the execution an owner before anything about it is written.
-// Every later failure leaves its cleanup to the resource registered here.
 func (b *Bridge) register(ctx context.Context, setup framehost.Setup) (*browserExecution, error) {
 	unit, err := b.plannedUnit(ctx, setup)
 	if err != nil {
@@ -101,9 +93,7 @@ func (b *Bridge) register(ctx context.Context, setup framehost.Setup) (*browserE
 func (b *Bridge) pendingExecutionsLocked() int {
 	pending := 0
 	for _, session := range b.sessions {
-		if session != nil {
-			pending += len(session.executions)
-		}
+		pending += len(session.executions)
 	}
 	return pending
 }
@@ -120,14 +110,11 @@ func (b *Bridge) removeExecution(entry *browserExecution) {
 	b.reapRealmLocked(session)
 }
 
-// An execution that never got its Runtime has run nothing, so the Host proves
-// that exit alone and with a fixed document.
 const (
 	unadmittedExitKind     = "not-admitted"
 	unadmittedExitEvidence = `{"admitted":false}`
 )
 
-// closeExecution runs once the execution is fenced, so its admission is final.
 func (b *Bridge) closeExecution(ctx context.Context, entry *browserExecution) (frame.ReleaseState, error) {
 	b.mu.Lock()
 	admitted := entry.admitted
@@ -142,8 +129,6 @@ func (b *Bridge) closeExecution(ctx context.Context, entry *browserExecution) (f
 	return frame.ResourceReleased, nil
 }
 
-// retireExecution withdraws a fenced execution. One without a Runtime is also
-// settled before this returns, and a repeated call retries that settlement.
 func (b *Bridge) retireExecution(ctx context.Context, entry *browserExecution) error {
 	if err := b.withdrawExecution(ctx, entry); err != nil {
 		return err

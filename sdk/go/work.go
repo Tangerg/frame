@@ -5,8 +5,6 @@ import (
 	"fmt"
 )
 
-// workKind separates a Lifetime's own work, which closing cancels, from a
-// consumer's hold, which retirement drains before it closes anything.
 type workKind uint8
 
 const (
@@ -14,9 +12,8 @@ const (
 	consumerHold
 )
 
-// Lifetime membership owns completion, so copying a handle cannot reopen
-// finished work or release another interval's capacity. The zero Work is
-// unissued: finishing it does nothing and it owns no resource.
+// Work is one admitted interval, shared by its copies. Finishing the zero
+// Work does nothing.
 type Work struct {
 	interval *workInterval
 }
@@ -32,8 +29,7 @@ func (l *lifetimeRecord) Enter(ctx context.Context) (Work, error) {
 	return l.enter(ctx, ownWork)
 }
 
-// Hold registers a consumer that retirement drains instead of cancelling. Its
-// context ends only when the Lifetime itself begins closing.
+// Hold registers a consumer that closing waits for and never cancels.
 func (l *lifetimeRecord) Hold() (Work, error) {
 	return l.enter(context.Background(), consumerHold)
 }
@@ -62,7 +58,6 @@ func (l *lifetimeRecord) enter(ctx context.Context, kind workKind) (Work, error)
 	return Work{interval: work}, nil
 }
 
-// AwaitUnheld waits until the Lifetime has no consumer holds.
 func (l *lifetimeRecord) AwaitUnheld(ctx context.Context) error {
 	if l == nil {
 		return ErrInvalid
@@ -114,8 +109,8 @@ func (w Work) Finish() {
 	interval.cancel(ErrClosed)
 }
 
-// Own accepts a late resource only while the work which acquired it is still
-// registered. Retirement waits for that work before walking its resources.
+// Own accepts a resource while this work is unfinished, even after the
+// Lifetime began closing.
 func (w Work) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHandle, error) {
 	if w.interval == nil {
 		return ResourceHandle{}, ErrInvalid
@@ -132,7 +127,7 @@ func (w Work) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHa
 		l.mu.Unlock()
 		return handle, err
 	}
-	closing.notifications++
+	closing.cancelling++
 	name := handle.entry.resource.Name
 	notify := handle.entry.takeCancellation()
 	cause := context.Cause(l.ctx)

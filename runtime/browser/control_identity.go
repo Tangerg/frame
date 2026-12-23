@@ -6,8 +6,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// The generator hashes the published schemas. Its Go and TypeScript outputs
-// carry the same constant without deriving the schemas during Host startup.
 type controlSchema func() ([]byte, error)
 
 func (schema controlSchema) MarshalJSON() ([]byte, error) { return schema() }

@@ -16,8 +16,6 @@ const (
 	processWaitUnconfirmed
 )
 
-// The Server mutex serializes this original child's close path. A rejected Kill
-// does not complete the request; a later close may advance that same OS handle.
 func (p *process) requestClose() error {
 	switch p.closeState {
 	case processWaitUnconfirmed:
@@ -37,20 +35,16 @@ func (p *process) requestClose() error {
 
 func (s *Server) Close() error { return s.CloseContext(context.Background()) }
 
-// CloseContext starts or joins shutdown of the original resources. The context
-// belongs to this wait. A later close can retry an unconfirmed release.
 func (s *Server) CloseContext(ctx context.Context) error {
 	diagnostic, err := s.shutdown.Attempt().Wait(ctx)
 	return cmp.Or(err, diagnostic)
 }
 
-// release continues the original shutdown from the step that failed. An error
-// leaves the release unconfirmed, while a diagnostic describes a finished one.
 func (s *Server) release() (diagnostic, err error) {
 	defer func() {
 		if err != nil {
-			// Once every observer left, garbage collection could otherwise close
-			// the directory lock before the original exit is recorded.
+			// An unreachable os.File closes itself, which would release the
+			// lock early.
 			go func() { <-s.shutdown.Settled(); runtime.KeepAlive(s) }()
 		}
 	}()
@@ -71,7 +65,6 @@ func (s *Server) release() (diagnostic, err error) {
 func (s *Server) releaseAuthority() (diagnostic, err error) {
 	s.mu.Lock()
 	joining := make([]<-chan struct{}, 0, len(s.processes))
-	// A child waiting for exit cannot withhold another child's stop request.
 	for _, child := range s.processes {
 		if err := child.requestClose(); err != nil {
 			diagnostic = errors.Join(diagnostic, err)

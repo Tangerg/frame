@@ -22,8 +22,6 @@ type StringFormats struct {
 	RelativeJSONPointer string `json:"relativeJSONPointer"`
 }
 
-// Only formats with an equivalent SDK predicate are admitted. Unknown format
-// names must not silently become unconstrained values on another runtime.
 func ProfileStringFormats() StringFormats {
 	return StringFormats{
 		Base64:      jsonschema.Base64Format,
@@ -93,7 +91,6 @@ const (
 	minutesPerDay    = hoursPerDay * minutesPerHour
 )
 
-// The expression names its own groups, so their positions are never restated.
 var (
 	timeHourGroup         = timeExpression.SubexpIndex("hour")
 	timeMinuteGroup       = timeExpression.SubexpIndex("minute")
@@ -126,7 +123,7 @@ func validTime(value string) bool {
 		}
 		utcMinute = (utcMinute + minutesPerDay) % minutesPerDay
 	}
-	// RFC 3339 permits leap seconds at the end of a UTC day, including offsets.
+	// RFC 3339 allows second 60 only in the last minute of a UTC day.
 	return second < secondsPerMinute || utcMinute == minutesPerDay-1
 }
 

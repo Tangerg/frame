@@ -18,8 +18,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// answer settles one outbound request, independently of its caller's wait: a
-// failure, or the result it returned.
 type answer struct {
 	result  jsontext.Value
 	failure error
@@ -55,15 +53,14 @@ type Peer struct {
 	out               chan []byte
 	mu                sync.Mutex
 	maxFrame          int
-	partialFrameBytes int // Minimum complete size of the frame waiting for more input.
-	// A number names a request in each direction; its text belongs to the wire.
-	next     uint64
-	lastIn   uint64
-	pending  map[uint64]pendingRequest
-	running  map[uint64]context.CancelFunc
-	workers  sync.WaitGroup
-	once     sync.Once
-	closeErr error
+	partialFrameBytes int
+	next              uint64
+	lastIn            uint64
+	pending           map[uint64]pendingRequest
+	running           map[uint64]context.CancelFunc
+	workers           sync.WaitGroup
+	once              sync.Once
+	closeErr          error
 }
 
 func WriteCapacity() int {
@@ -72,7 +69,6 @@ func WriteCapacity() int {
 
 func NewPeer(maxFrame int, handle dispatch) *Peer {
 	ctx, stop := context.WithCancelCause(context.Background())
-	// Both call directions share this budget; writeLoop holds its active frame outside the queue.
 	return &Peer{
 		handle: handle, ctx: ctx, stop: stop,
 		out: make(chan []byte, WriteCapacity()), maxFrame: maxFrame,
@@ -80,8 +76,6 @@ func NewPeer(maxFrame int, handle dispatch) *Peer {
 	}
 }
 
-// Prepared service handles already refer to this peer. Its stream cannot
-// be replaced, even when the original handshake failed.
 func (p *Peer) Attach(channel io.ReadWriteCloser) error {
 	if lo.IsNil(channel) {
 		return frame.ErrInvalid
@@ -92,15 +86,11 @@ func (p *Peer) Attach(channel io.ReadWriteCloser) error {
 		return frame.ErrClosed
 	}
 	p.transport = channel
-	// The read loop stays in the group until it has admitted its last
-	// handler. A waiter cannot see zero between reading and dispatch.
 	p.workers.Go(p.writeLoop)
 	p.workers.Go(p.readLoop)
 	return nil
 }
 
-// The owner joins acquisition before shutdown. If opening failed there
-// are no loops to interrupt or join.
 func (p *Peer) Shutdown(cause error) error {
 	if p.transport == nil {
 		return nil
@@ -214,8 +204,6 @@ func (p *Peer) readLoop() {
 
 var errInvalidEnvelope = errors.New("process: invalid envelope fields")
 
-// incoming is one admitted frame. parseEnvelope settles its variant from the
-// members it carries, so delivery never re-derives the kind of message.
 type incoming interface {
 	deliverTo(*Peer) error
 }
@@ -233,7 +221,6 @@ type (
 	}
 )
 
-// parseEnvelope copies every member it returns, so raw may be reused.
 func parseEnvelope(raw []byte) (incoming, error) {
 	var env envelope
 	if err := json.Unmarshal(raw, &env, json.RejectUnknownMembers(true)); err != nil {
@@ -289,9 +276,6 @@ func parseEnvelope(raw []byte) (incoming, error) {
 	}
 }
 
-// envelope reads every published member in one pass, so the frame is parsed
-// once and its variant is settled from the members it carries. A member sent
-// as null is present; unknown and repeated members are refused by the codec.
 type envelope struct {
 	ID      jsontext.Value `json:"id"`
 	Method  jsontext.Value `json:"method"`
@@ -314,8 +298,6 @@ func (e envelope) names() []string {
 	return names
 }
 
-// text is a string member's value; any other kind reads as empty, which no
-// request number or method name admits.
 func (envelope) text(member jsontext.Value) string {
 	var value string
 	if member.Kind() != '"' || json.Unmarshal(member, &value) != nil {
@@ -362,7 +344,6 @@ func (r incomingReply) deliverTo(p *Peer) error {
 	return nil
 }
 
-// Request identities must strictly increase.
 func (r incomingRequest) deliverTo(p *Peer) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -386,8 +367,6 @@ func (p *Peer) respond(ctx context.Context, cancel context.CancelFunc, request i
 	defer cancel()
 	id := requestText(request.number)
 	var reply any = failureMessage{ID: id, Error: unknownProblem()}
-	// A handler panic still answers the original request with an unknown
-	// outcome, so its call slot is released.
 	defer func() {
 		_ = recover()
 		p.mu.Lock()
@@ -476,7 +455,6 @@ func (p *Peer) Request(ctx context.Context, method string, params, result any) e
 		return answered.read(result)
 	default:
 	}
-	// The caller can stop waiting without releasing the remote workload's slot.
 	cancelErr := p.sendLocked(cancelMessage{Method: spec.Methods.Cancel, Params: cancelParams{id}})
 	p.mu.Unlock()
 	if cancelErr != nil {

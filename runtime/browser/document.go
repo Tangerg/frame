@@ -9,16 +9,16 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Document is a trusted host's exclusive destruction authority for the document
-// it created. Only Credentials cross into the document. A resume credential,
-// a clean network disconnect, and a missing heartbeat cannot mint this handle.
+// Document is the right to declare one browser document destroyed. It belongs
+// to the application that created the document. Only Credentials may reach
+// the document itself.
 type Document struct {
 	bridge *Bridge
 	realm  framehost.RealmID
 }
 
-// OpenDocument allocates a fresh Realm for one execution environment whose
-// destruction the caller can attest independently of its JavaScript.
+// OpenDocument opens a new Realm for one document. The caller must be able to
+// tell when the document is gone without asking its JavaScript.
 func (b *Bridge) OpenDocument(ctx context.Context) (Credentials, *Document, error) {
 	credentials, err := b.OpenRealm(ctx, rand.Text(), rand.Text()+rand.Text())
 	if err != nil {
@@ -27,9 +27,9 @@ func (b *Bridge) OpenDocument(ctx context.Context) (Credentials, *Document, erro
 	return credentials, &Document{bridge: b, realm: credentials.Realm}, nil
 }
 
-// Destroyed is called after the host has witnessed destruction of the original
-// environment. It releases only that Realm's local resources. Method receipts
-// remain with the owner of each business operation.
+// Destroyed settles everything that the document ran. Call it only when the
+// document is gone: a closed connection or a missing heartbeat does not prove
+// that.
 func (d *Document) Destroyed(ctx context.Context) error {
 	if err := frame.ContextError(ctx); err != nil {
 		return err
@@ -66,17 +66,16 @@ func destroyedProof(attempt framehost.Attempt) framehost.ExitProof {
 	return framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, Kind: documentDestroyed, Evidence: wireBytes(attempt.Realm)}
 }
 
-// Retention is an execution or Use whose exit is still owed and which therefore
-// protects the content it was approved with. Its scope is the one a fence in
-// Poll.Fences names when the same Realm has been asked for that exit.
+// Retention is an execution or Use whose exit is still owed. Until then its
+// Releases must be kept.
 type Retention struct {
 	Realm framehost.RealmID
 	ExitScope
 	Releases []frame.ReleaseRef
 }
 
-// Retained projects only unsettled browser obligations from one durable read.
-// It discloses neither session credentials nor application command outcomes.
+// Retained lists what browsers still owe an exit for, including what an earlier
+// Host started.
 func (b *Bridge) Retained(ctx context.Context) ([]Retention, error) {
 	observed, err := b.store.UnsettledRealmProtection(ctx)
 	if err != nil {

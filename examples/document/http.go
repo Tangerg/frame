@@ -26,7 +26,7 @@ type HTTPConfig struct {
 	WebDirectory     string
 }
 
-// Storage identities travel as strings to preserve integers outside the JavaScript safe range.
+// A JavaScript number cannot represent every 64-bit identity.
 type SubmissionView struct {
 	Store    string `json:"store"`
 	Owner    string `json:"owner"`
@@ -103,8 +103,6 @@ func (a App) servePublication(writer http.ResponseWriter, request *http.Request)
 	_, _ = writer.Write(data)
 }
 
-// Handler mounts the application policy and original business owner beside the
-// framework control handler. It never introduces another provider registry.
 func (a App) Handler(config HTTPConfig) (http.Handler, error) {
 	if len(config.ApplicationToken) < minApplicationTokenBytes {
 		return nil, fmt.Errorf("document: an application token of at least %d bytes is required", minApplicationTokenBytes)
@@ -186,8 +184,6 @@ func decodeQuery(request *http.Request, target any) error {
 
 var errAuthentication = errors.New("document: authentication required")
 
-// FailureCode is the application's refusal vocabulary. The generated web
-// client branches on it, so each value is published with the HTTP contract.
 type FailureCode string
 
 const (

@@ -9,7 +9,6 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
-// OpenTemporary starts one in-process authority that owns its temporary journal.
 func OpenTemporary(stderr *os.File) (_ *Server, _ *Client, returned error) {
 	directory, err := localfile.NewTemporaryDirectory("", "frame-runner-")
 	if err != nil {

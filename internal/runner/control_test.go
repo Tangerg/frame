@@ -104,7 +104,6 @@ func TestInadmissibleRequestsAreNotDispatched(t *testing.T) {
 	}
 }
 
-// handled returns what a server answers to one raw request line.
 func handled(t *testing.T, server *Server, line []byte) string {
 	t.Helper()
 	host, endpoint := net.Pipe()
@@ -165,8 +164,6 @@ func TestServerRequiresEveryParameterMember(t *testing.T) {
 	}
 }
 
-// incompleteMembers returns the object once with each member absent and once
-// with it null.
 func incompleteMembers(object map[string]jsontext.Value, names []string) []map[string]jsontext.Value {
 	var incomplete []map[string]jsontext.Value
 	for _, name := range names {
@@ -233,7 +230,7 @@ func TestClientRequiresEveryResultMember(t *testing.T) {
 	assertCompleteResult(t, Observation{AttemptRef: ref, State: NotCreated, ProofID: "proof"}, "attemptId", "epoch", "runnerId", "state", "proofId")
 }
 
-func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
+func TestClientRejectsEvidenceForAnotherAttempt(t *testing.T) {
 	directory := listenerDirectory(t)
 	server := openListenerServer(t, directory)
 	socket := filepath.Join(directory, "socket")
@@ -243,22 +240,32 @@ func TestClientRejectsExitEvidenceForAnotherAttempt(t *testing.T) {
 	client, err := NewClient(socket)
 	testcheck.NoError(t, err)
 	ref := AttemptRef{AttemptID: "child", Epoch: 1, RunnerID: "runner"}
-	replied := make(chan error, 1)
-	go func() {
-		connection, err := listener.Accept()
-		if err == nil {
-			defer connection.Close()
-			if _, err = newControlConnection(connection).readLine(); err == nil {
-				_, err = io.WriteString(connection, `{"result":{"attemptId":"child","epoch":2,"runnerId":"runner","state":"not_created","proofId":"exit"},"error":"capacity"}`+"\n")
+	answer := func(reply string) <-chan error {
+		replied := make(chan error, 1)
+		go func() {
+			connection, err := listener.Accept()
+			if err == nil {
+				defer connection.Close()
+				if _, err = newControlConnection(connection).readLine(); err == nil {
+					_, err = io.WriteString(connection, reply+"\n")
+				}
 			}
-		}
-		replied <- err
-	}()
+			replied <- err
+		}()
+		return replied
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+	replied := answer(`{"result":{"attemptId":"child","epoch":2,"runnerId":"runner","state":"not_created","proofId":"exit"},"error":"capacity"}`)
 	observed, err := client.CloseAttempt(ctx, ref)
 	if !errors.Is(err, ErrUnknown) || errors.Is(err, frame.ErrCapacity) || observed != (Observation{}) {
 		t.Fatalf("foreign exit or diagnostic reached the caller: %+v %v", observed, err)
+	}
+	testcheck.NoError(t, <-replied)
+	replied = answer(`{"result":{"attemptId":"sibling","epoch":1,"runnerId":"runner","fenceEpoch":2}}`)
+	proof, err := client.ProveAbsent(ctx, ref)
+	if !errors.Is(err, ErrUnknown) || proof != (AbsenceProof{}) {
+		t.Fatalf("absence of a sibling reached the caller: %+v %v", proof, err)
 	}
 	testcheck.NoError(t, <-replied)
 }

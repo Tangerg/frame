@@ -24,8 +24,8 @@ type Settlement struct {
 	Evidence []byte                `json:"evidence,omitempty"`
 }
 
-// Prepare issues an identity only after its sequence and original request are
-// durable together. The identity alone grants no right to dispatch plugin work.
+// Prepare stores request under a new identity. The identity alone does not
+// permit plugin work.
 func (o Owner) Prepare(ctx context.Context, request []byte) (id SubmissionID, err error) {
 	if err := o.validate(); err != nil {
 		return id, err
@@ -37,8 +37,7 @@ func (o Owner) Prepare(ctx context.Context, request []byte) (id SubmissionID, er
 	return id, err
 }
 
-// PrepareUnder joins an existing bounded admission. The supplied context must
-// belong to this Store's active authority; it does not reacquire the gate.
+// PrepareUnder is Prepare inside an admission that the caller already holds.
 func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, error) {
 	if err := o.validate(); err != nil {
 		return SubmissionID{}, err
@@ -50,7 +49,7 @@ func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, 
 		return SubmissionID{}, err
 	}
 	id := SubmissionID{Store: o.store.id, Owner: o.id}
-	state, err := o.store.transact(ctx, writeTransaction, func(tx Executor) error {
+	state, err := o.store.transact(ctx, writeTransaction, func(tx *transactionAccess) error {
 		submissions, err := o.readSubmissionRange(ctx, tx)
 		if err != nil {
 			return err
@@ -81,9 +80,6 @@ func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, 
 	return id, nil
 }
 
-// observePreparation reads what became of a preparation whose COMMIT was not
-// acknowledged. Its admission still excludes every other preparation, so a
-// submission under this sequence can only be this one.
 func (o Owner) observePreparation(id SubmissionID, request []byte, lost error) (framehost.CommitState, error) {
 	_, err := o.Settlement(context.Background(), id, request)
 	if err == nil {
@@ -97,8 +93,8 @@ func (o Owner) observePreparation(id SubmissionID, request []byte, lost error) (
 	return framehost.CommitIndeterminate, err
 }
 
-// Commit never retries the mutation, including when the original response was
-// lost. Evidence locates the accepted change; it is not a plugin result receipt.
+// Commit runs mutation at most once for a submission, even when an earlier
+// reply was lost, and returns the stored settlement.
 func (o Owner) Commit(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error)) (settlement Settlement, err error) {
 	if err := o.validate(); err != nil {
 		return settlement, err
@@ -110,8 +106,7 @@ func (o Owner) Commit(ctx context.Context, id SubmissionID, request []byte, muta
 	return settlement, err
 }
 
-// CommitUnder shares the original admission with business validation and
-// storage. It never admits a caller carrying an expired or foreign context.
+// CommitUnder is Commit inside an admission that the caller already holds.
 func (o Owner) CommitUnder(ctx context.Context, id SubmissionID, request []byte, mutation func(context.Context, Executor) ([]byte, error)) (Settlement, error) {
 	if err := o.validate(); err != nil {
 		return Settlement{}, err
@@ -144,8 +139,6 @@ type submissionMutation struct {
 	entered    bool
 }
 
-// execute runs the mutation once. A panic inside it still settles
-// the original submission before the interruption propagates.
 func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Context, Executor) ([]byte, error)) error {
 	returned := false
 	defer func() {
@@ -155,7 +148,7 @@ func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Co
 			}
 		}
 	}()
-	err := m.owner.store.transaction(ctx, func(tx Executor) error {
+	err := m.owner.store.transaction(ctx, func(tx *transactionAccess) error {
 		original, err := m.owner.readSettlement(ctx, tx, m.id, m.request)
 		if err != nil {
 			return err
@@ -188,8 +181,6 @@ func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Co
 	return err
 }
 
-// Only a mutation whose original bytes matched can need reconciliation after
-// a lost commit response. An identity read that failed grants no such authority.
 func (m *submissionMutation) resolveFailure(failure error) error {
 	if !m.entered {
 		m.settlement = Settlement{}
@@ -243,15 +234,14 @@ func (o Owner) Settlement(ctx context.Context, id SubmissionID, request []byte) 
 	return result, nil
 }
 
-// RecoverPrepared is called after this Store acquired the exclusive authority.
-// No transaction from the prior authority can still commit. The composition
-// root clears the Host barrier after recovering all owners and execution scopes.
+// RecoverPrepared marks the submissions that an earlier process left open as
+// not committed. It does not end the recovery.
 func (o Owner) RecoverPrepared(ctx context.Context) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
 	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
-		return o.store.transaction(ctx, func(tx Executor) error {
+		return o.store.transaction(ctx, func(tx *transactionAccess) error {
 			if _, err := o.scanLedger(ctx, tx); err != nil {
 				return err
 			}
@@ -269,7 +259,7 @@ func (o Owner) RetainEvidence(ctx context.Context, id SubmissionID, holder strin
 		return errors.New("sqlite: invalid evidence holder")
 	}
 	return o.store.admission.Admit(ctx, func(ctx context.Context) error {
-		return o.store.transaction(ctx, func(tx Executor) error {
+		return o.store.transaction(ctx, func(tx *transactionAccess) error {
 			if _, _, err := o.readSubmission(ctx, tx, id); err != nil {
 				return err
 			}
@@ -284,7 +274,7 @@ func (o Owner) ReleaseEvidence(ctx context.Context, id SubmissionID, holder stri
 		return err
 	}
 	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error {
-		return o.store.transaction(ctx, func(tx Executor) error {
+		return o.store.transaction(ctx, func(tx *transactionAccess) error {
 			_, err := tx.ExecContext(ctx, `DELETE FROM frame_evidence_references WHERE owner_id=? AND sequence=? AND holder=?`, o.id, id.Sequence, holder)
 			return err
 		})
@@ -320,7 +310,7 @@ func (o Owner) validateRequest(request []byte) error {
 
 func (o Owner) settlePrepared(ctx context.Context, id SubmissionID, request []byte) (Settlement, error) {
 	var result Settlement
-	err := o.store.transaction(ctx, func(tx Executor) error {
+	err := o.store.transaction(ctx, func(tx *transactionAccess) error {
 		var err error
 		result, err = o.readSettlement(ctx, tx, id, request)
 		if err != nil || result.State != framehost.CommitIndeterminate {
@@ -338,14 +328,14 @@ func (o Owner) settlePrepared(ctx context.Context, id SubmissionID, request []by
 	return result, nil
 }
 
-// Update admits a transition whose original business row already identifies
-// the operation. The row's compare-and-set predicate determines if it can advance.
+// Update changes the application's tables without a submission. apply must
+// check that the row is still in the state it expects.
 func (o Owner) Update(ctx context.Context, apply func(context.Context, Executor) error) error {
 	if err := o.validate(); err != nil {
 		return err
 	}
 	return o.store.admission.Admit(ctx, func(admitted context.Context) error {
-		state, err := o.store.transact(admitted, writeTransaction, func(tx Executor) error {
+		state, err := o.store.transact(admitted, writeTransaction, func(tx *transactionAccess) error {
 			return o.withinSchema(tx, func(grant Executor) error { return apply(admitted, grant) })
 		}, nil)
 		if state == framehost.CommitIndeterminate {

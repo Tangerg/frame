@@ -416,7 +416,7 @@ func TestHostCloseJoinsAdmittedInstallationChanges(t *testing.T) {
 			outcome, waitErr := h.Close(canceled)
 			close(store.resume)
 			testcheck.NoError(t, <-finished)
-			if outcome.Released || !errors.Is(waitErr, context.Canceled) {
+			if outcome.Released || outcome.ActiveWork != 1 || !errors.Is(waitErr, context.Canceled) {
 				t.Fatalf("in-flight commit was reported released: %+v %v", outcome, waitErr)
 			}
 			if outcome, err = h.Close(ctx); !outcome.Released || err != nil {
@@ -494,8 +494,6 @@ func TestActivationsAdvanceOneGenerationSequence(t *testing.T) {
 	}
 }
 
-// durableDouble completes a test's persistence double into a Durable. The
-// half a test does not exercise accepts every request.
 type durableDouble struct {
 	framehost.InstallationStore
 	framehost.ExecutionProtection

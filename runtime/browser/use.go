@@ -10,7 +10,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// browserUse is one Host Use that only its Runtime can end once admitted.
 type browserUse struct {
 	exitState
 	entry    *browserExecution
@@ -29,12 +28,10 @@ func (e *browserExecution) useNamed(id string) *browserUse {
 	return use
 }
 
-// lends reports whether the execution, or a Use of it, may still own a new Use.
 func (e *browserExecution) lends(parent *browserUse) bool {
 	return e.serves() && (parent == nil || parent.serves())
 }
 
-// through reports whether this Use is ancestor or was delegated through it.
 func (u *browserUse) through(ancestor *browserUse) bool {
 	for ; u != nil; u = u.parent {
 		if u == ancestor {
@@ -44,7 +41,6 @@ func (u *browserUse) through(ancestor *browserUse) bool {
 	return false
 }
 
-// Acquire borrows the publications that a Runtime selected from its reads.
 func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireRequest) (AcquiredUse, error) {
 	return b.acquire(ctx, token, request.Command, request, func(ctx context.Context, session *realmSession) (framehost.BindingPlan, ExitScope, error) {
 		plan, err := b.capture(ctx, session.realm, request)
@@ -52,16 +48,14 @@ func (b *Bridge) Acquire(ctx context.Context, token string, request AcquireReque
 	})
 }
 
-// acquirePlanRequest is the canonical identity of what AcquirePlan is asked for.
 type acquirePlanRequest struct {
 	Binding string
 	Owner   ExitScope
 }
 
-// AcquirePlan borrows what the application planned for this Realm, under the
-// command that the Realm's Runtime issued for it. The reads of its preparation
-// stay attached until the Host approves the execution. Without an owner the Use
-// belongs to the plan's single root, which is prepared first.
+// AcquirePlan acquires a plan of the application for the Runtime that issued
+// command. The plan must have exactly one root export. Without an owner the Use
+// belongs to that root, which is prepared first.
 func (b *Bridge) AcquirePlan(ctx context.Context, token string, command CommandID, plan framehost.BindingPlan, owner ExitScope) (AcquiredUse, error) {
 	binding, err := plan.Snapshot()
 	if err != nil {
@@ -86,8 +80,8 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token string, command CommandI
 	})
 }
 
-// ActivateUnit prepares a browser unit in the authenticated Realm and names the
-// execution that prepared it, which can own Uses.
+// ActivateUnit prepares a browser unit in this Realm and returns its execution,
+// which can own Uses.
 func (b *Bridge) ActivateUnit(ctx context.Context, token string, root frame.UnitRef) (ExitScope, error) {
 	session, err := b.liveSession(token)
 	if err != nil {
@@ -101,8 +95,6 @@ func (b *Bridge) ActivateUnit(ctx context.Context, token string, root frame.Unit
 	return execution, err
 }
 
-// activate reads the root's driver after planning. Activation rechecks the
-// plan's installation generations before it can dispatch any setup.
 func (b *Bridge) activate(ctx context.Context, root frame.UnitRef, plan framehost.BindingPlan) (framehost.BindingPlan, ExitScope, error) {
 	driver, err := b.config.Host.UnitDriver(root)
 	if err != nil {
@@ -146,8 +138,6 @@ type acquisition struct {
 	acquired AcquiredUse
 }
 
-// withdraw settles the Use on the word of the Runtime that gives it up, just as
-// the proof of its exit would.
 func (a acquisition) withdraw(ctx context.Context) error {
 	entry, use, live := a.bridge.liveScope(a.session, a.acquired.Scope())
 	if !live {
@@ -187,8 +177,6 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, plan fra
 	return use.acquired, nil
 }
 
-// registerUse checks the owner again in the step that makes the Use known, so an
-// exit that covers the owner always finds it.
 func (b *Bridge) registerUse(ctx context.Context, use *browserUse) error {
 	for _, source := range use.held.Sources() {
 		if err := framehost.BorrowExport(ctx, use.held, source, func(_ context.Context, object Object) error {
@@ -223,8 +211,6 @@ func (b *Bridge) registerUse(ctx context.Context, use *browserUse) error {
 	return nil
 }
 
-// closeUse runs once the Use is fenced, so its admission is final. One that its
-// Runtime never touched ends here; any other waits for the exit it is owed.
 func (b *Bridge) closeUse(use *browserUse) frame.ReleaseState {
 	b.mu.Lock()
 	defer b.mu.Unlock()

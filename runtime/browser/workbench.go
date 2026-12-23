@@ -10,9 +10,8 @@ import (
 	"github.com/Tangerg/frame/internal/operation"
 )
 
-// NewWorkbenchServer serves the page that hosts a Bridge. Shutdown ends the
-// Bridge's long polls through their request contexts and closes connections a
-// browser opened speculatively, so a stopped workbench drains promptly.
+// NewWorkbenchServer creates the server for a page that hosts a Bridge. Its
+// Shutdown also ends polls that still wait.
 func NewWorkbenchServer(handler http.Handler) *http.Server {
 	requests, stop := context.WithCancel(context.Background())
 	var preconnects sync.Map
@@ -21,8 +20,8 @@ func NewWorkbenchServer(handler http.Handler) *http.Server {
 		ReadHeaderTimeout: 5 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return requests },
 		ConnState: func(conn net.Conn, state http.ConnState) {
-			// A browser can preconnect without sending headers. There is no
-			// admitted request to drain until net/http marks it active.
+			// Server.Shutdown waits 5 seconds for a connection that has sent
+			// no request, and browsers open such connections in advance.
 			if state == http.StateNew {
 				preconnects.Store(conn, context.AfterFunc(requests, func() { _ = conn.Close() }))
 			} else if disarm, ok := preconnects.LoadAndDelete(conn); ok {
@@ -34,12 +33,10 @@ func NewWorkbenchServer(handler http.Handler) *http.Server {
 	return server
 }
 
-// workbenchShutdownTimeout bounds how long admitted requests may finish once the
-// workbench's owner has stopped it.
 const workbenchShutdownTimeout = 5 * time.Second
 
-// ServeWorkbench runs handler on listener until ctx ends, then drains admitted requests
-// within workbenchShutdownTimeout. A server failure before that is returned unchanged.
+// ServeWorkbench serves handler until ctx ends and then gives running
+// requests a few seconds to finish.
 func ServeWorkbench(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	server := NewWorkbenchServer(handler)
 	served := make(chan error, 1)

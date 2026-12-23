@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// A refusal tells the caller the request did not take effect, so it may only
-// be reported when nothing beside it leaves that open.
 func TestRefusalIsDefiniteOnlyAlone(t *testing.T) {
 	refusal := &frame.Refusal{Code: frame.ConflictCode, Message: "original request differs"}
 	if found, ok := frame.RefusalOf(refusal); !ok || found != refusal || !errors.Is(refusal, frame.ErrConflict) {

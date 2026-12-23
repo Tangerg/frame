@@ -9,8 +9,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// ClientTLS binds the target DNS identity to an explicit trust store. Identity
-// supplies mutual authentication; its private signer must remain immutable.
+// ClientTLS authenticates both ends of a connection. ServerName and RootCAs are
+// required, because the system's trust store is never used.
 type ClientTLS struct {
 	ServerName string
 	RootCAs    *x509.CertPool

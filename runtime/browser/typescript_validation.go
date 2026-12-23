@@ -6,8 +6,6 @@ import (
 	"github.com/Tangerg/frame/internal/tsliteral"
 )
 
-// Typed captures and response admission use the same Go declarations. A JSON
-// round trip cannot establish a protocol type or settle an operation by itself.
 func (e *typeScriptEmitter) writeProtocolDecoders() error {
 	if err := e.ReserveValues("control decoders", "wireValues", "decodeProtocolValue", "controlOutputs", "decodeControlOutput", "isControlProblem"); err != nil {
 		return err

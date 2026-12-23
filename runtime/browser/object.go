@@ -2,8 +2,7 @@ package browser
 
 import frame "github.com/Tangerg/frame/sdk/go"
 
-// Object names a value in the Runtime that prepared it. Its Go representation
-// cannot implement the referenced value's native language contract.
+// Object names a value that exists only in the Runtime that prepared it.
 type Object struct{ ID string }
 
 func (*Bridge) ValidateExport(export frame.ExportValue) error {

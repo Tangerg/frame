@@ -93,8 +93,6 @@ type Prepared struct {
 	output     string
 }
 
-// Prepare applies consumer policy to one snapshot of both Points. Acquisition
-// later validates that same complete read set; it does not select again.
 func (w Workbench) Prepare(ctx context.Context) (*Prepared, error) {
 	snapshot, err := w.host.Snapshot(ctx, "", w.contracts.Converters.Ref(), w.contracts.Validators.Ref())
 	if err != nil {
@@ -121,8 +119,6 @@ type Report struct {
 	Diagnostics []document.Diagnostic
 }
 
-// Copies of a View borrow the same file and providers through their original
-// Use. Only metadata may be read after the Use has closed.
 type View struct {
 	use    framehost.Use
 	file   *os.File
@@ -216,8 +212,7 @@ func (v *View) WithReader(ctx context.Context, read func(context.Context, io.Rea
 	return read(work.Context(), &viewReader{file: v.file})
 }
 
-// Each borrow has its own offset. SectionReader.Outer would also expose
-// the underlying writable file and its Close method.
+// SectionReader.Outer would expose the underlying file.
 type viewReader struct {
 	file   *os.File
 	offset int64

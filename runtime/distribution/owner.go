@@ -55,9 +55,6 @@ func (s *storeAuthority) openOwner() (err error) {
 	return localfile.SyncDirectory(s.root, ".")
 }
 
-// reclaimPrivate removes staging and retiring directories left by a previous
-// Store. The directory lock proves that no such Store still owns them, and a
-// public release namespace is never touched.
 func (s *storeAuthority) reclaimPrivate() (err error) {
 	directory, err := s.root.Open(".")
 	if err != nil {
@@ -87,9 +84,6 @@ func (s *storeAuthority) reclaimPrivate() (err error) {
 	}
 }
 
-// validateDirectory detects replacement of any canonical parent or the root.
-// All actual I/O is additionally relative to the original held root, so a
-// replacement between this check and an operation cannot redirect it outside.
 func (s *storeAuthority) validateDirectory() error {
 	info, err := os.Lstat(s.directory)
 	if err != nil {
@@ -105,8 +99,6 @@ func (s *storeAuthority) validateDirectory() error {
 	return nil
 }
 
-// storePhase is the Store's lifecycle. Draining refuses new work while granted
-// Leases finish; releasing closes the root and gives up the directory lock.
 type storePhase uint8
 
 const (
@@ -115,7 +107,6 @@ const (
 	storeReleasing
 )
 
-// Closing cannot revoke I/O already promised to an admitted Lease.
 type ioOrigin uint8
 
 const (
@@ -144,8 +135,8 @@ func (s *storeAuthority) beginOperation(origin ioOrigin) (func(), error) {
 	}, nil
 }
 
-// The Store owns shutdown independently of every caller waiting for it. A
-// cancelled wait must not strand the original directory lock after leases exit.
+// Close refuses new work and waits until every Lease is closed. It goes on
+// after ctx ends.
 func (s *storeAuthority) Close(ctx context.Context) error {
 	if s == nil {
 		return nil
@@ -186,9 +177,8 @@ func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
 	return s.openDirectory(name, info)
 }
 
-// Only use the directory observed by the operation that authorized this name.
-// The final dot makes the name an intermediate component, which OpenRoot
-// opens as a directory even if a FIFO has replaced it since Lstat.
+// OpenRoot opens only inner path elements as directories. Without the final
+// dot it would wait for the writer of a FIFO.
 func (s *storeAuthority) openDirectory(name string, expected fs.FileInfo) (*os.Root, error) {
 	if !expected.IsDir() || expected.Mode()&fs.ModeSymlink != 0 {
 		return nil, ErrIntegrity

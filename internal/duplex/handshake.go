@@ -1,4 +1,3 @@
-// Package duplex shares bounded framing, call delivery and message shapes between process endpoints.
 package duplex
 
 import (
@@ -21,8 +20,6 @@ type Stage struct {
 	Complete Phase `json:"complete"`
 }
 
-// Startup names the legal transitions of a process unit. Each endpoint owns
-// its live phase, including the interval while an author callback is running.
 type Startup struct {
 	Initial  Phase `json:"initial"`
 	Prepare  Stage `json:"prepare"`
@@ -50,8 +47,6 @@ type hello struct {
 	MaxFrameBytes int64             `json:"maxFrameBytes"`
 }
 
-// description answers hello with the negotiated terms and the capability
-// identities the unit was built against, keyed by export and import slot.
 type description struct {
 	hello
 	Unit    string            `json:"unit"`
@@ -106,12 +101,10 @@ type preparation struct {
 	Imports map[string][]offered `json:"imports"`
 }
 
-// Acknowledged is the reply of an operation that returns no value.
 var Acknowledged = lo.Must(framevalue.EncodeJSON(true))
 
 var spec = wire.Current()
 
-// DecodeImports verifies the complete offer before creating any callable handles.
 func DecodeImports(raw jsontext.Value, contracts map[string]frame.Capability) (map[string][]offered, error) {
 	var request preparation
 	if err := DecodeRequest(raw, &request); err != nil {
@@ -134,8 +127,6 @@ func DecodeImports(raw jsontext.Value, contracts map[string]frame.Capability) (m
 	return request.Imports, nil
 }
 
-// Handshake keeps the exact expected reply and the private grants separate.
-// The caller revalidates admission between negotiation and sending the grants.
 type Handshake struct {
 	expected description
 	grants   preparation

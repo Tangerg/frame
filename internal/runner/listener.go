@@ -10,8 +10,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Publication and removal share the Server's directory authority. The socket
-// cannot unlink by pathname after that authority has passed to another Server.
 type controlListener struct {
 	owner    *Server
 	endpoint net.Listener
@@ -19,8 +17,7 @@ type controlListener struct {
 	closed   bool
 	closeErr error
 	cancel   context.CancelFunc
-	// served is nil until a serve loop owns this listener.
-	served *operation.Completion[struct{}]
+	served   *operation.Completion[struct{}]
 }
 
 func (l *controlListener) Accept() (net.Conn, error) { return l.endpoint.Accept() }
@@ -90,7 +87,7 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.shutdown.Started() || owned.closed {
+	if s.shutdown.Started() {
 		return nil, nil, frame.ErrClosed
 	}
 	if owned != s.listener || owned.served != nil {

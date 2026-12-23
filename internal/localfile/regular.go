@@ -9,8 +9,6 @@ import (
 	"github.com/Tangerg/frame/internal/boundedio"
 )
 
-// ReadRegular reads at most limit bytes, probing one more so that a longer
-// file is refused rather than truncated.
 func ReadRegular(path string, limit int64) (_ []byte, err error) {
 	file, info, err := OpenRegular(path)
 	if err != nil {
@@ -24,8 +22,8 @@ func ReadRegular(path string, limit int64) (_ []byte, err error) {
 	return data, err
 }
 
-// On Unix the final component must be resolved as a directory before
-// open can wait for a FIFO writer. Leave empty and absolute root paths alone.
+// A trailing slash makes open refuse a FIFO. Without it, os.OpenRoot waits
+// for a writer.
 func OpenRoot(path string) (*os.Root, error) {
 	if nonblocking != 0 && path != "" && !os.IsPathSeparator(path[len(path)-1]) {
 		path += "/"
@@ -43,8 +41,6 @@ func OpenRegularIn(root *os.Root, path string) (*os.File, fs.FileInfo, error) {
 	return regular(OpenEntryIn(root, path))
 }
 
-// OpenEntryIn lets the caller check the opened identity and type before
-// using it. Even a previously visited directory can now be a FIFO.
 func OpenEntryIn(root *os.Root, path string) (*os.File, fs.FileInfo, error) {
 	return opened(root.OpenFile(path, readFlags, 0))
 }

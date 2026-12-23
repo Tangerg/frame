@@ -15,8 +15,8 @@ import (
 type schemaModeler interface{ JSONSchemaModel() any }
 type stringEnumerator interface{ JSONSchemaEnum() []string }
 
-// Encoding is a detached projection of an admitted Go type. A nil Enum is
-// unrestricted. An empty, non-nil Enum is a closed empty vocabulary.
+// Encoding describes how a portable type is encoded. A nil Enum is
+// unrestricted. An empty Enum admits no value.
 type Encoding struct {
 	Model reflect.Type
 	Enum  []string
@@ -38,15 +38,12 @@ func EncodingOf(target reflect.Type) (Encoding, error) {
 	return encoding, nil
 }
 
-// Each member's ordinal preserves the authored order for generated code.
 type codecShape struct {
 	model reflect.Type
 	enum  map[string]int
 }
 
-// A codec can appear as a root, a field, or another codec's model. The
-// per-root shape graphs must all reference the same declaration.
-var encodings sync.Map // reflect.Type -> codecShape
+var encodings sync.Map
 
 type encodingChain map[reflect.Type]bool
 
@@ -118,9 +115,6 @@ func (c encodingChain) model(target reflect.Type) (codecShape, error) {
 	return encoding, nil
 }
 
-// standardCodec is a codec that cannot declare a JSONSchemaModel. The schema
-// derivation publishes the JSON kinds it encodes; like an explicit codec, it
-// still owns its finer refusals.
 type standardCodec struct {
 	kinds  string
 	detail string
@@ -147,8 +141,6 @@ func enumMembers(target reflect.Type, model map[string]int) (map[string]int, err
 		}
 		index[member] = i
 	}
-	// Narrow only after validating the complete declaration. A duplicate is
-	// invalid even when the inner model would exclude it.
 	if model != nil {
 		next := 0
 		for _, member := range members {

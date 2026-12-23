@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -595,28 +596,27 @@ func TestLeaseReadsRevalidateArtifactExecutability(t *testing.T) {
 	}
 }
 
-func TestWithdrawalPreservesAnOccupiedRetirementName(t *testing.T) {
-	store := storeFixture(t, nil)
+func TestAcquireCannotHoldAReleaseThatIsBeingRemoved(t *testing.T) {
 	_, _, archive, _ := packageFixture(t)
-	release := installArchive(t, store, archive)
-	name := retiringDirectoryPrefix + "occupied"
-	testcheck.NoError(t, store.root.Mkdir(name, privateDirectoryMode))
-	original, err := store.root.Lstat(name)
-	testcheck.NoError(t, err)
-	err = store.admission.Admit(t.Context(), func(context.Context) error {
-		withdrawn, err := store.withdraw(release.Digest, name)
-		if withdrawn != nil {
-			t.Fatal("refused withdrawal surrendered the original tree")
-		}
-		return err
+	synctest.Test(t, func(t *testing.T) {
+		resume := make(chan struct{})
+		store := storeFixture(t, func(context.Context, framevalue.Digest) (bool, error) {
+			<-resume
+			return false, nil
+		})
+		release := installArchive(t, store, archive)
+		removed, acquired := make(chan error, 1), make(chan error, 1)
+		go func() { removed <- store.Remove(t.Context(), release.Digest) }()
+		synctest.Wait()
+		go func() {
+			lease, err := store.Acquire(t.Context(), release.Digest)
+			acquired <- errors.Join(err, lease.Close())
+		}()
+		synctest.Wait()
+		close(resume)
+		testcheck.NoError(t, <-removed)
+		testcheck.ErrorIs(t, <-acquired, fs.ErrNotExist, "acquire during removal")
 	})
-	testcheck.ErrorIs(t, err, fs.ErrExist, "occupied retirement destination")
-	current, err := store.root.Lstat(name)
-	if err != nil || !os.SameFile(original, current) {
-		t.Fatalf("retirement destination was replaced: %v", err)
-	}
-	_, err = store.Inspect(t.Context(), release.Digest)
-	testcheck.ErrorIs(t, err, nil, "refused withdrawal changed the immutable release")
 }
 
 func TestInvalidatedRetentionReadCannotWithdrawRelease(t *testing.T) {

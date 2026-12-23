@@ -25,7 +25,6 @@ func TestRetiringInstanceCannotRemoveReoccupiedSlot(t *testing.T) {
 		return &unitInstance{id: id, binding: unit, snapshot: BindingSnapshot{Units: []UnitBinding{unit}}}
 	}
 	original, successor := instance("original"), instance("successor")
-	// The successor can be admitted between exit proof and the original worker's removal.
 	resident.add(original)
 	resident.add(successor)
 	resident.remove(original)
@@ -162,6 +161,15 @@ func TestPreparedBindingCannotAdoptSuccessorInstances(t *testing.T) {
 	}
 }
 
+func stopNotifications(instance *unitInstance) bool {
+	for _, stop := range instance.stops {
+		if !stop() {
+			return false
+		}
+	}
+	return true
+}
+
 func TestCapturedPlanIsStaleBeforeItsPublicationsAreWithdrawn(t *testing.T) {
 	for _, scenario := range []struct {
 		name   string
@@ -206,15 +214,11 @@ func TestCapturedPlanIsStaleBeforeItsPublicationsAreWithdrawn(t *testing.T) {
 			testcheck.NoError(t, err)
 			plan, err := Capture(snapshot, selection.Ref())
 			testcheck.NoError(t, err)
-			// An observer withdraws the instance once it notices the revocation. Stop
-			// it, so the plan is checked before that notice arrives.
 			host.mu.Lock()
 			instance := host.resident.byID[running.ID()]
-			for _, stop := range instance.stops {
-				if !stop() {
-					host.mu.Unlock()
-					t.Fatal("authority observer ran before the controlled revocation")
-				}
+			if !stopNotifications(instance) {
+				host.mu.Unlock()
+				t.Fatal("authority observer ran before the controlled revocation")
 			}
 			scenario.revoke(host, grant, instance)
 			err = host.validatePlanLocked(plan.plan)
@@ -263,6 +267,17 @@ func TestRestoredScopeAdvancesOnlyOriginalAdmittedRevision(t *testing.T) {
 				t.Fatalf("replaying original transition advanced authority twice: %+v, %v", replayed, err)
 			}
 		})
+	}
+}
+
+func TestInstallationAndApplicationScopesNeverShareAWireID(t *testing.T) {
+	admission := NewAdmission()
+	application, err := admission.openScope(applicationScope("shared-name"))
+	testcheck.NoError(t, err)
+	installation, err := admission.openScope(installationScope("shared-name"))
+	testcheck.NoError(t, err)
+	if application.WireID() == installation.WireID() {
+		t.Fatalf("both scopes are %s to another realm", application.WireID())
 	}
 }
 
@@ -332,21 +347,10 @@ func TestActivationReadsOriginalProviderCancellation(t *testing.T) {
 						if err := setup.OnActivate(func(context.Context) error { activated.Add(1); return nil }); err != nil {
 							return nil, err
 						}
-						// Either notification order must preserve the same binding failure.
 						host.mu.Lock()
-						for _, stop := range provider.stops {
-							if !stop() {
-								host.mu.Unlock()
-								return nil, errors.New("provider notification ran before cancellation")
-							}
-						}
-						if notification == "queued" {
-							for _, stop := range setup.(Setup).instance.stops {
-								if !stop() {
-									host.mu.Unlock()
-									return nil, errors.New("consumer notification ran before cancellation")
-								}
-							}
+						if !stopNotifications(provider) || notification == "queued" && !stopNotifications(setup.(Setup).instance) {
+							host.mu.Unlock()
+							return nil, errors.New("a notification ran before the cancellation")
 						}
 						provider.lifetime.Cancel(errors.New("original provider stopped"))
 						host.mu.Unlock()

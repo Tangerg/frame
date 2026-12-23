@@ -9,12 +9,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// Readiness commits with catalog membership. Pending candidate reads end at
-// that same conclusion; completed instances rely on their original holds.
-// Reserving the original interval before start claims protects the capacity
-// needed to execute preparation. Its conclusion also ends an abandoned plan.
-// The worker concludes the preparation, or the planner that never started it.
-// A failure withdraws the instance under the same lock, so it is never served.
 type unitPreparation struct {
 	outcome *operation.Completion[struct{}]
 	reads   []bindingRead
@@ -45,8 +39,6 @@ func (p *unitPreparation) complete(failure error) {
 	p.outcome.Complete(struct{}{}, failure)
 }
 
-// The original preparation concludes before its result becomes visible, even
-// when a codec, driver or activation callback abandons the worker.
 func (i *unitInstance) prepare() {
 	err := frame.ErrCallbackExited
 	defer func() {
@@ -95,8 +87,6 @@ func (i *unitInstance) prepareUnit() error {
 
 type prepareFunc func(context.Context, Setup) ([]frame.ExportValue, error)
 
-// setupFuncLocked returns the native setup or the registered driver for the
-// unit's profile. A driver never chooses another implementation.
 func (i *unitInstance) setupFuncLocked() (prepareFunc, error) {
 	if i.unit.Profile == frame.NativeGo {
 		setup := i.native
@@ -109,8 +99,6 @@ func (i *unitInstance) setupFuncLocked() (prepareFunc, error) {
 	return driver.Prepare, nil
 }
 
-// importsLocked reads the values that the binding names. It fails once one of
-// them is no longer the live export of its original provider.
 func (i *unitInstance) importsLocked() (map[string][]frame.BoundValue, error) {
 	imports := make(map[string][]frame.BoundValue, len(i.binding.Imports))
 	for _, requirement := range i.binding.Imports {
@@ -162,8 +150,6 @@ func (i *unitInstance) publishPrepared(ctx context.Context, exports []frame.Expo
 	})
 }
 
-// endPreparation withdraws an instance whose preparation lost its grant. Once
-// prepared, the instance no longer depends on whoever first needed it.
 func (i *unitInstance) endPreparation() {
 	h := i.host
 	h.mu.Lock()
@@ -192,8 +178,6 @@ func (i *unitInstance) publishSetupLocked(publications []*publication) error {
 	return nil
 }
 
-// callbackFailure reports a callback that failed or outlived its context. A
-// callback that stopped with its context may not say why the Host ended it.
 func callbackFailure(ctx context.Context, err error) error {
 	if ctx.Err() == nil || errors.Is(err, context.Cause(ctx)) {
 		return err

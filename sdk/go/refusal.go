@@ -6,14 +6,13 @@ import (
 	"unicode/utf8"
 )
 
-// ConflictCode identifies refusal to reuse a command identity for another request.
 const ConflictCode = "command_conflict"
 
 var ErrConflict = errors.New("frame: command identity conflicts with the original request")
 
-// Refusal is a business owner's definite answer that it did not perform a
-// request. Transports deliver it unchanged; every other handler failure leaves
-// the outcome unknown.
+// Refusal is a definite answer that the request was not performed. Transports
+// deliver it unchanged. Every other handler failure leaves the outcome
+// unknown.
 type Refusal struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -32,16 +31,15 @@ func (r Refusal) Validate() error {
 	return nil
 }
 
-// RefusalOf reports a refusal only when it is the sole cause. A handler can
-// add context, but a second failure leaves the effect unconfirmed.
+// RefusalOf reports a refusal only when it is the sole cause of err.
 func RefusalOf(err error) (*Refusal, bool) {
 	refusal, ok := RefusalCause(err).(*Refusal)
 	return refusal, ok
 }
 
-// RefusalCause returns the sole cause a business owner may consider for
-// classification, or nil for ambiguous failures, interrupted calls and invalid
-// refusals. A non-nil cause alone does not establish that no effect occurred.
+// RefusalCause returns the sole cause of err, or nil for an ambiguous
+// failure, an interrupted call or an invalid refusal. A non-nil cause does
+// not prove that no effect occurred.
 func RefusalCause(err error) error {
 	cause := soleCause(err)
 	if cause == nil {
@@ -50,7 +48,6 @@ func RefusalCause(err error) error {
 	if refusal, ok := cause.(*Refusal); ok && (refusal == nil || refusal.Validate() != nil) {
 		return nil
 	}
-	// A wrapper can classify the call independently through Is.
 	for _, unknown := range []error{ErrOutcomeUnknown, context.Canceled, context.DeadlineExceeded, ErrCallbackPanic, ErrCallbackExited} {
 		if errors.Is(err, unknown) {
 			return nil
@@ -76,8 +73,6 @@ func soleCause(err error) error {
 	}
 }
 
-// handlerFailure classifies an error after entering a business handler.
-// A codec or admission failure before dispatch must retain its own category.
 func handlerFailure(err error) error {
 	if err == nil || errors.Is(err, ErrOutcomeUnknown) {
 		return err

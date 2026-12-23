@@ -8,8 +8,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Route names the Use that carries a native event between two of its members.
-// It holds nothing of its own: the Use bounds every delivery.
+// Route names the Use that carries a native event from source to receiver. Both
+// must be members of that Use.
 func (b *Bridge) Route(ctx context.Context, token string, scope ExitScope, source, receiver frame.ExportRef) (RouteGrant, error) {
 	session, err := b.anySession(token)
 	if err != nil {

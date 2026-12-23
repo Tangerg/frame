@@ -11,18 +11,14 @@ type LifetimeLimits struct {
 	MaxResources int
 }
 
-// Copies share the owner.
 type Lifetime struct{ *lifetimeRecord }
 
-// Identity permits dependency inspection without granting control of the lifetime.
 type LifetimeID struct{ owner *lifetimeRecord }
 
 func (l *lifetimeRecord) Identity() LifetimeID { return LifetimeID{l} }
 
 type lifetimeRecord struct {
-	// Host-created lifetimes stay inside the admission domain that can inspect
-	// their provider dependencies. Application lifetimes have no such affinity.
-	authority       *LifetimeDomain
+	domain          *LifetimeDomain
 	mu              sync.Mutex
 	ctx             context.Context
 	cancelContext   context.CancelCauseFunc
@@ -52,8 +48,8 @@ func NewLifetime(parent context.Context) Lifetime {
 	return lifetime
 }
 
-// Limits count resources until their original release is proved, including
-// resources whose cleanup returned without a release conclusion.
+// NewLifetimeWithLimits counts a resource until its release is proved, even
+// after its cleanup returned.
 func NewLifetimeWithLimits(parent context.Context, limits LifetimeLimits) (Lifetime, error) {
 	var err error
 	if limits.MaxWork, err = ResolveLimit("lifetime work", limits.MaxWork, DefaultLifetimeWork); err != nil {
@@ -64,8 +60,6 @@ func NewLifetimeWithLimits(parent context.Context, limits LifetimeLimits) (Lifet
 	}
 	ctx, cancel := context.WithCancelCause(parent)
 	parentDone := parent.Done()
-	// A custom parent's cancellation may precede its propagation callback.
-	// Its original cause must reach the single context owner before local close.
 	cancelContext := func(cause error) {
 		if isClosed(parentDone) {
 			cause = context.Cause(parent)
@@ -106,8 +100,6 @@ func (l *lifetimeRecord) IsClosing() bool {
 }
 
 func (l *lifetimeRecord) closingLocked() bool {
-	// The parent's cancellation is already authoritative while its AfterFunc
-	// notification is still queued. The notification only starts retirement.
 	return l.closing != nil || l.ctx.Err() != nil || isClosed(l.parentDone)
 }
 
@@ -133,9 +125,6 @@ func (l *lifetimeRecord) Cancel(cause error) {
 	cancel(cause)
 }
 
-// changedLocked returns the channel the next transition closes. Only a waiter
-// creates it, so the transitions of every Enter and Finish nobody awaits
-// allocate nothing.
 func (l *lifetimeRecord) changedLocked() <-chan struct{} {
 	if l.changed == nil {
 		l.changed = make(chan struct{})

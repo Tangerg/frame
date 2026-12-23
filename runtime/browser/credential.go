@@ -13,8 +13,6 @@ import (
 
 const credentialSeparator = "."
 
-// A sealed Realm can authenticate proof retries after its live session is reclaimed.
-// The key belongs to this Bridge incarnation; reconstruction requires ResumeRealm.
 type realmSigner [sha256.Size]byte
 
 func newRealmSigner() (key realmSigner) { rand.Read(key[:]); return key }

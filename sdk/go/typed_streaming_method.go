@@ -7,8 +7,6 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// TypedStreamingMethod keeps the Go types of a streaming member with its
-// descriptor, as TypedMethod does for a unary member.
 type TypedStreamingMethod[Input, Chunk, Output any] struct{ method Method }
 
 func NewTypedStreamingMethod[Input, Chunk, Output any](config MethodConfig) (TypedStreamingMethod[Input, Chunk, Output], error) {
@@ -16,8 +14,7 @@ func NewTypedStreamingMethod[Input, Chunk, Output any](config MethodConfig) (Typ
 	return TypedStreamingMethod[Input, Chunk, Output]{method}, err
 }
 
-// BindTypedStreamingMethod adopts a streaming method its contract owner
-// already admitted.
+// BindTypedStreamingMethod is BindTypedMethod for a streaming method.
 func BindTypedStreamingMethod[Input, Chunk, Output any](method Method) (TypedStreamingMethod[Input, Chunk, Output], error) {
 	if !method.Valid() || !method.Streaming() {
 		return TypedStreamingMethod[Input, Chunk, Output]{}, ErrContractMismatch
@@ -55,8 +52,8 @@ func (m TypedStreamingMethod[Input, Chunk, Output]) implement(kind MethodKind, h
 	})
 }
 
-// ImplementInvocation also hands the handler its admitted invocation, for an
-// owner that retains outcomes against the exact admitted input bytes.
+// ImplementInvocation gives the handler the admitted invocation with its
+// exact input bytes.
 func (m TypedStreamingMethod[Input, Chunk, Output]) ImplementInvocation(handler func(context.Context, Invocation, Input, Send[Chunk]) (Output, error)) (Implementation, error) {
 	if !m.method.Valid() || handler == nil {
 		return Implementation{}, ErrInvalid

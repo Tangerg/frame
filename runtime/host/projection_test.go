@@ -11,8 +11,6 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Membership is maintained at each transition. It must equal sorting the live
-// publications again, and no later transition may reach a value already read.
 func TestContractMembersMatchLivePublicationsAtEveryRevision(t *testing.T) {
 	random := rand.New(rand.NewPCG(1, 2))
 	point, err := frame.NewPoint[string, string]("projection.members", "1")
@@ -30,7 +28,6 @@ func TestContractMembersMatchLivePublicationsAtEveryRevision(t *testing.T) {
 	}
 	var ids []string
 	for i := range 32 {
-		// Every address is published twice, so equal sources also order by ID.
 		unit := frame.UnitRef{InstallationID: frame.InstallationID(fmt.Sprintf("plugin%d", i%16)), Release: framevalue.Hash(nil), UnitID: "main"}
 		value := newPublication(&preparedExport{source: unit.Export("member", point.Ref()), instance: &unitInstance{}}, true)
 		ids = append(ids, value.id)
@@ -51,7 +48,35 @@ func TestContractMembersMatchLivePublicationsAtEveryRevision(t *testing.T) {
 	}
 }
 
-// Structural comparison must reach the conclusion of the durable identity.
+func TestCaptureRefusesMembersWhoseUnitsWereSetUpDifferently(t *testing.T) {
+	point, err := frame.NewPoint[string, string]("projection.capture", "1")
+	testcheck.NoError(t, err)
+	shared := UnitBinding{Source: frame.UnitRef{InstallationID: "shared", Release: framevalue.Hash(nil), UnitID: "main"}, Configuration: framevalue.Hash(nil)}
+	reconfigured := shared
+	reconfigured.Configuration = framevalue.Hash([]byte("other"))
+	member := func(id frame.InstallationID, provider UnitBinding) *catalogMember {
+		consumer := UnitBinding{Source: frame.UnitRef{InstallationID: id, Release: framevalue.Hash([]byte(id)), UnitID: "main"}, Configuration: framevalue.Hash(nil)}
+		return &catalogMember{id: string(id), instanceID: string(id), source: consumer.Source.Export("member", point.Ref()), units: []UnitBinding{provider, consumer}}
+	}
+	for _, test := range []struct {
+		name     string
+		provider UnitBinding
+		want     error
+	}{
+		{"same setup", shared, nil},
+		{"another setup", reconfigured, frame.ErrInvalid},
+	} {
+		members := []*catalogMember{member("first", shared), member("second", test.provider)}
+		snapshot := Snapshot{&catalogSnapshot{points: map[frame.ContractRef]contractMembers{point.Ref(): {members: members}}}}
+		candidates, err := snapshot.Candidates(point.Ref())
+		testcheck.NoError(t, err)
+		selection, err := SelectRefs(snapshot, point.Ref(), "all", candidates...)
+		testcheck.NoError(t, err)
+		_, err = Capture(snapshot, selection)
+		testcheck.ErrorIs(t, err, test.want, test.name)
+	}
+}
+
 func TestBindingComparisonMatchesCanonicalIdentity(t *testing.T) {
 	contract, err := frame.NewContract[string]("projection.binding", "1")
 	testcheck.NoError(t, err)

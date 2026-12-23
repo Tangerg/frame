@@ -8,8 +8,6 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// scopeNamespace keeps installation scopes apart from application scopes that
-// happen to share a name.
 type scopeNamespace uint8
 
 const (
@@ -35,12 +33,8 @@ func installationScope(id frame.InstallationID) scopeKey {
 	return scopeKey{namespace: installationNamespace, id: ScopeID(id)}
 }
 
-// Every fence replaces this state, including repeated fences of a closed
-// generation. A late installation commit may advance only its captured state.
 type scopeState struct{ generation *scopeGeneration }
 
-// Cancellation alone ends a generation. A fence and a successor both cancel
-// it first, so its own context answers whether a grant is still current.
 type scopeGeneration struct {
 	owner   *admissionState
 	key     scopeKey
@@ -63,8 +57,8 @@ type ScopeObservation struct {
 	Fenced     bool
 }
 
-// ScopeGrant is an approval of a particular scope generation. Copying the value
-// does not create permission to reopen that scope after it has been fenced.
+// ScopeGrant permits work in one generation of a scope. Fencing ends every copy
+// of it.
 type ScopeGrant struct{ *scopeGeneration }
 
 func (g ScopeGrant) ID() ScopeID {
@@ -81,13 +75,12 @@ func (g ScopeGrant) Generation() uint64 {
 	return g.number
 }
 
-// Valid reports whether the grant names an issued generation; the zero grant does not.
 func (g ScopeGrant) Valid() bool { return g.scopeGeneration != nil }
 
 func (g ScopeGrant) fenced() bool { return g.Valid() && !g.open() }
 
-// WireID identifies the scope independently of its generation. A tenant's
-// chosen name cannot collide with the installation namespace on a remote Realm.
+// WireID names the scope to another realm. It differs between an application
+// scope and an installation with the same name.
 func (g ScopeGrant) WireID() ScopeID {
 	if !g.Valid() {
 		return ""
@@ -108,8 +101,6 @@ func (a *admissionState) OpenScope(ctx context.Context, id ScopeID) (ScopeGrant,
 	return grant, err
 }
 
-// checkScopeCapacity runs before a durable installation mutation. The caller
-// holds the admission slot, which also serializes every scope allocation.
 func (a *admissionState) checkScopeCapacity(keys ...scopeKey) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -138,8 +129,6 @@ func (a *admissionState) openScope(key scopeKey) (ScopeGrant, error) {
 	return ScopeGrant{scopeGeneration: state.generation}, nil
 }
 
-// A recovered transition may advance only the scope revision it originally
-// admitted. A later fence must survive even when that transition committed.
 func (a *admissionState) restoreScope(key scopeKey, admitted *scopeState) (ScopeGrant, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -165,9 +154,8 @@ func (a *admissionState) nextGenerationLocked(key scopeKey, previous *scopeState
 	return next
 }
 
-// FenceScope is a local monotonic action and never waits for storage or the
-// admission slot. Unknown scopes have no grants to revoke and allocate no
-// record. Fencing does not claim remote work has finished.
+// FenceScope ends every grant of the scope at once. It does not wait for the
+// work that runs under them.
 func (a *admissionState) FenceScope(id ScopeID) { a.fenceScope(applicationScope(id)) }
 
 func (a *admissionState) fenceScope(key scopeKey) {
@@ -179,8 +167,7 @@ func (a *admissionState) fenceScope(key scopeKey) {
 	}
 }
 
-// Scope observes the original generation and fence even while recovery blocks
-// new admission. The observation does not grant authority to use or reopen it.
+// Scope also works while recovery is required.
 func (a *admissionState) Scope(id ScopeID) (ScopeObservation, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

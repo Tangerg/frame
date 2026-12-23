@@ -16,8 +16,7 @@ const (
 	releaseParam = "release"
 )
 
-// Control replies and HTTP delivery borrow the same capture from the application
-// so replacing its Realm advances module availability in one place.
+// ModuleSource serves only the release that current returns.
 type ModuleSource struct {
 	installation frame.InstallationID
 	current      func() Artifact

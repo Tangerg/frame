@@ -17,23 +17,17 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// A caller-generated resume token must carry enough entropy to be a secret and
-// stay small enough to bound what an unauthenticated request can submit.
 const (
 	minResumeTokenBytes = 32
 	maxResumeTokenBytes = 512
 )
 
-// The candidate retains its original capacity through an unknown commit. Only
-// this opening can activate it, even though the credential survives a restart.
 type realmOpening struct {
 	verifier  framevalue.Digest
 	candidate framehost.RealmID
 	attempt   *operation.Completion[Credentials]
 }
 
-// realmSession is a resident Realm. Once sealed, it starts no new work
-// and only drains the executions it already admitted.
 type realmSession struct {
 	realm      framehost.RealmID
 	sealed     bool
@@ -47,9 +41,8 @@ type realmSession struct {
 
 var errRealmSealed = fmt.Errorf("%w: realm sealed", framehost.ErrFenced)
 
-// Credentials is a trusted in-process composition port. It projects the
-// original authenticated session and is deliberately absent from Handler.
-// The caller already owns application admission; no second Realm map is needed.
+// Credentials returns the credentials of an open Realm without its resume
+// token.
 func (b *Bridge) Credentials(realm framehost.RealmID) (Credentials, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -63,9 +56,10 @@ func (b *Bridge) credentials(realm framehost.RealmID, resumeToken string) Creden
 	return Credentials{MaxMessageBytes: b.config.MaxMessageBytes, Realm: realm, Token: b.signer.token(realm), ResumeToken: resumeToken}
 }
 
-// OpenRealm requires caller-generated credentials before dispatch. Repeating
-// the exact operation after a lost response recovers its original Realm, even
-// after Host reconstruction; no raw resume credential is persisted.
+// OpenRealm opens a Realm. The caller chooses both arguments before the first
+// call and can then repeat the call: it returns the same Realm, even after the
+// Host was restarted. resumeToken is a secret of 32 to 512 random bytes, of
+// which the Host stores only a digest.
 func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string) (Credentials, error) {
 	if !frame.ValidName(operationID) || len(resumeToken) < minResumeTokenBytes || len(resumeToken) > maxResumeTokenBytes {
 		return Credentials{}, frame.ErrInvalid
@@ -138,28 +132,31 @@ func (b *Bridge) reserveRealmCandidate(opening *realmOpening) (framehost.RealmID
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if opening.candidate == "" {
-		if len(b.sessions) >= b.config.MaxRealms {
+		if len(b.sessions)+b.unconfirmedRealmsLocked() >= b.config.MaxRealms {
 			return "", fmt.Errorf("%w: realms", frame.ErrCapacity)
 		}
 		opening.candidate = framehost.RealmID(rand.Text())
-		b.sessions[opening.candidate] = nil
 	}
 	return opening.candidate, nil
+}
+
+func (b *Bridge) unconfirmedRealmsLocked() int {
+	unconfirmed := 0
+	for _, opening := range b.openings {
+		if opening.candidate != "" {
+			unconfirmed++
+		}
+	}
+	return unconfirmed
 }
 
 func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered framehost.RealmID) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if opening.candidate == "" {
-		return
+	if registered != "" && registered == opening.candidate {
+		b.sessions[registered] = &realmSession{realm: registered, executions: make(map[string]*browserExecution)}
 	}
-	realm := opening.candidate
 	opening.candidate = ""
-	if registered != realm {
-		delete(b.sessions, realm)
-		return
-	}
-	b.sessions[realm] = &realmSession{realm: realm, executions: make(map[string]*browserExecution)}
 }
 
 func (b *Bridge) ResumeRealm(ctx context.Context, realm framehost.RealmID, resumeToken string) (Credentials, error) {
@@ -176,12 +173,10 @@ func (b *Bridge) ResumeRealm(ctx context.Context, realm framehost.RealmID, resum
 	return b.credentials(realm, resumeToken), nil
 }
 
-// sameDigest compares secret verifiers in constant time.
 func sameDigest(a, b framevalue.Digest) bool {
 	return subtle.ConstantTimeCompare([]byte(a.String()), []byte(b.String())) == 1
 }
 
-// liveSession authenticates a Realm that may still start new work.
 func (b *Bridge) liveSession(token string) (*realmSession, error) {
 	session, err := b.anySession(token)
 	if err != nil {
@@ -199,9 +194,6 @@ func (b *Bridge) checkLive(session *realmSession) error {
 	return nil
 }
 
-// anySession authenticates a Realm for cleanup as well as normal work. A Realm
-// without a resident session, such as one sealed before a Host restart, can
-// still deliver the proofs it owes.
 func (b *Bridge) anySession(token string) (*realmSession, error) {
 	realm, ok := b.signer.authenticate(token)
 	if !ok {
@@ -219,9 +211,8 @@ func (b *Bridge) sessionForRealm(realm framehost.RealmID) *realmSession {
 	return &realmSession{realm: realm, sealed: true}
 }
 
-// SealRealm revokes new creation and public admission in this exact Realm.
-// Already admitted plans remain protected until their original exit is proven.
-// Other windows using the same installation retain their independent scopes.
+// SealRealm stops a Realm from starting anything new. What it already runs
+// stays protected until its exit is proven.
 func (b *Bridge) SealRealm(ctx context.Context, token string) error {
 	session, err := b.anySession(token)
 	if err != nil {
@@ -247,7 +238,6 @@ func (b *Bridge) fenceSession(session *realmSession) []*browserExecution {
 	return entries
 }
 
-// A sealed Realm gives up its place once nothing in it is left to settle.
 func (b *Bridge) reapRealmLocked(session *realmSession) {
 	if session.sealed && len(session.executions) == 0 && b.sessions[session.realm] == session {
 		delete(b.sessions, session.realm)

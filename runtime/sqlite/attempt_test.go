@@ -195,8 +195,27 @@ func TestFirstExitProofStandsWhileItsHandoffAdvances(t *testing.T) {
 	}
 }
 
-// Recovery knows an attempt only from its record, so what it reads must address
-// the original request as exactly as the driver that recorded it.
+func TestFirstReleaseProofOfAUseStands(t *testing.T) {
+	store, _, admission := testStore(t)
+	attempt := protectedAttempt(t, store)
+	approval := framehost.UseApproval{
+		ID: "original-use", ExecutionID: attempt.ID, Realm: framehost.RealmID(attempt.Realm), Scope: attempt.Scope,
+		ScopeGeneration: attempt.ScopeGeneration, Epoch: store.Epoch(), Binding: attempt.Binding(),
+	}
+	testcheck.NoError(t, admission.Admit(t.Context(), func(ctx context.Context) error {
+		_, err := store.ApproveUse(ctx, approval)
+		return err
+	}))
+	first := frame.ReleaseProof{CloseID: 1}
+	for _, proof := range []frame.ReleaseProof{first, {CloseID: 2}} {
+		testcheck.NoError(t, store.SettleUse(t.Context(), approval, proof))
+		record, err := store.Use(t.Context(), approval.ID)
+		if err != nil || !reflect.DeepEqual(record.Proof, &UseProof{Host: &first}) {
+			t.Fatalf("release = %+v, %v; want its first proof", record, err)
+		}
+	}
+}
+
 func TestAttemptReadFromTheStoreSettlesItsOriginalRequest(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := dependentAttempt(t, store)
@@ -274,8 +293,6 @@ func TestUseApprovalReportsOriginalTransactionConclusion(t *testing.T) {
 		state     framehost.CommitState
 		stored    bool
 	}{
-		// Attempt settlement owns the transaction-statement rows; a Use adds
-		// only its own insert and the recovery that follows indeterminacy.
 		{name: "committed", state: framehost.Committed, stored: true},
 		{name: "insert refused", statement: "INSERT INTO frame_use_approvals", state: framehost.NotCommitted},
 		{name: "commit acknowledgement lost", statement: "COMMIT", after: true, state: framehost.CommitIndeterminate, stored: true},

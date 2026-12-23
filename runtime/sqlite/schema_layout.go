@@ -7,8 +7,8 @@ const (
 	schemaSeparators = "(),;"
 )
 
-// SQLite retains the source layout in its catalog. Ignore spacing and comments
-// at structural boundaries while preserving quoted text and adjacent SQL bytes.
+// SQLite stores a CREATE statement as it was written. Spaces and comments
+// between its parts do not change the schema.
 func schemaLayout(statement string) []string {
 	var parts []string
 	remaining := statement

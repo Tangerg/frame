@@ -10,21 +10,20 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Driver materializes one approved unit. Its exports and resources remain
-// owned by Setup's instance; it cannot choose replacements for imports.
+// Driver prepares one approved unit. It must not choose other providers for the
+// unit's imports.
 type Driver interface {
 	Profile() frame.Profile
 	Prepare(context.Context, Setup) ([]frame.ExportValue, error)
 }
 
-// ExportValidator admits a driver's host-side representation when its execution
-// realm cannot expose the contract's local Go implementation.
+// ExportValidator is a Driver whose exports stand for values in another realm.
+// They do not have the contract's Go type, so the driver checks them itself.
 type ExportValidator interface {
 	ValidateExport(export frame.ExportValue) error
 }
 
-// RealmDriver creates separate actual instances for each explicitly addressed
-// execution realm. Provider selection remains with Host.
+// RealmDriver runs a separate instance of its units in every realm.
 type RealmDriver interface {
 	Driver
 	RealmBound() bool
@@ -35,10 +34,10 @@ type registeredDriver struct {
 	realmBound bool
 }
 
-// OrderExports checks a complete preparation against an admitted unit before
-// any driver validator or metadata codec runs. It detaches the returned slice
-// because those callbacks can reenter the driver. Declared exports come first
-// in declaration order, then additional Point members in preparation order.
+// OrderExports checks that actual holds every declared export and that any
+// other export is a member of a declared Point. It returns a new slice: the
+// declared exports in declaration order, then the others in their original
+// order.
 func OrderExports(declared []frame.ExportDeclaration, actual []frame.ExportValue) ([]frame.ExportValue, error) {
 	byName := make(map[string]int, len(actual))
 	for i, export := range actual {
@@ -74,11 +73,10 @@ func OrderExports(declared []frame.ExportDeclaration, actual []frame.ExportValue
 	return ordered, nil
 }
 
-// Setup is one preparation of a unitInstance. It ends when the preparation
-// returns; an activation callback registered during it runs after admission.
+// Setup is one preparation of an instance and ends when Prepare returns. The
+// callback given to OnActivate runs after that.
 type Setup struct{ *setupCall }
 
-// Copies share activation registration until the original preparation returns.
 type setupCall struct {
 	host     *hostState
 	instance *unitInstance
@@ -100,7 +98,6 @@ func (s Setup) Epoch() uint64               { return s.host.Epoch() }
 func (s Setup) ScopeGrant() ScopeGrant      { return s.instance.grant() }
 func (s Setup) Realm() RealmID              { return s.instance.realm }
 
-// Valid reports whether the handle names a preparation; the zero Setup does not.
 func (s Setup) Valid() bool { return s.setupCall != nil }
 
 func (s Setup) Lifetime() frame.Lifetime {
@@ -142,8 +139,8 @@ func (h *hostState) OwnsSetup(s Setup) bool {
 	return h != nil && s.setupCall != nil && s.host == h
 }
 
-// ValidateCurrent checks the original instance and frozen binding together,
-// before a driver exposes a previously prepared execution to its realm.
+// ValidateCurrent fails when the instance or its binding may no longer serve.
+// Call it before exposing a prepared execution.
 func (s Setup) ValidateCurrent(ctx context.Context) error {
 	if s.setupCall == nil {
 		return frame.ErrInvalid

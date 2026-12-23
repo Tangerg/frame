@@ -104,8 +104,6 @@ func BenchmarkNativeValueBorrow(b *testing.B) {
 	}
 }
 
-// Admission inside a Use follows the instances it can reach, not how many of
-// its roots share them.
 func BenchmarkBorrowBesideSharedRoots(b *testing.B) {
 	for _, count := range []int{1, 32} {
 		b.Run(fmt.Sprintf("roots-%d", count), func(b *testing.B) {
@@ -148,7 +146,6 @@ func BenchmarkBindingAcquireAndClose(b *testing.B) {
 	}
 }
 
-// Admission cost follows the acquired graph, not the Host's other Uses.
 func BenchmarkAcquireBesideHeldUses(b *testing.B) {
 	for _, held := range []int{0, 1024, 4000} {
 		b.Run(fmt.Sprintf("held-%d", held), func(b *testing.B) {

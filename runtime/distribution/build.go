@@ -17,8 +17,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// ReadSourceManifest reads a build recipe. Capture measures the listed files,
-// so authors may omit artifact sizes and digests.
+// ReadSourceManifest reads the manifest of a source tree. It may leave out the
+// size and digest of an artifact, because Capture and Build measure them.
 func ReadSourceManifest(path string, maxBytes int64) (Manifest, error) {
 	data, err := localfile.ReadRegular(path, maxBytes)
 	if err != nil {
@@ -31,7 +31,7 @@ func ReadSourceManifest(path string, maxBytes int64) (Manifest, error) {
 	return manifest, nil
 }
 
-// Package holds the canonical release and the exact source bytes it describes.
+// Package is a captured release. Later changes to its source do not affect it.
 type Package struct {
 	release Release
 	files   map[string]archiveFile
@@ -41,7 +41,7 @@ type Package struct {
 
 func (p Package) Release() Release { return p.release.snapshot() }
 
-// Open returns an independent reader over a captured file, including manifest.json.
+// Open accepts the path of an artifact and ManifestName.
 func (p Package) Open(name string) (*bytes.Reader, error) {
 	file, ok := p.files[name]
 	if !ok {
@@ -82,7 +82,8 @@ func Capture(ctx context.Context, source string, manifest Manifest, limits Limit
 	return contents, nil
 }
 
-// Build emits a deterministic archive and returns the release it contains.
+// Build writes the source as an archive. The same content always gives the same
+// bytes.
 func Build(ctx context.Context, source string, manifest Manifest, output io.Writer) (Release, error) {
 	contents, err := Capture(ctx, source, manifest, Limits{})
 	if err != nil {
@@ -131,8 +132,6 @@ func (c *Package) addManifest(data []byte) error {
 	return nil
 }
 
-// zipEpoch is the earliest time a ZIP entry can record. Every entry uses it,
-// so equal contents always produce equal archive bytes.
 var zipEpoch = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 func (c *Package) writeArchive(ctx context.Context, output io.Writer) (err error) {
@@ -146,8 +145,6 @@ func (c *Package) writeArchive(ctx context.Context, output io.Writer) (err error
 		if err := frame.ContextError(ctx); err != nil {
 			return errors.Join(err, archive.Close())
 		}
-		// Stored entries avoid a package tool producing an archive that its own
-		// expansion-ratio policy would reject for highly compressible resources.
 		file := c.files[name]
 		header := &zip.FileHeader{Name: name, Method: zip.Store, Modified: zipEpoch}
 		header.SetMode(file.mode)

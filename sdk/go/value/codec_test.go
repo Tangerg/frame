@@ -324,7 +324,6 @@ func FuzzDecodeValueAgreesWithItsDeclaredModel(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		schemaErr := schema.Validate(raw)
-		// Transport profile budgets are separate from the declared value shape.
 		if errors.Is(schemaErr, value.ErrLimit) {
 			return
 		}
@@ -507,9 +506,6 @@ func BenchmarkDecodeNumericDocument(b *testing.B) {
 	}
 }
 
-// TestNumbersKeepEveryLiteralItDecoded pins the reason this option exists: the
-// values Runtime routes through an any are tool-call identifiers and schema
-// bounds, and float64 either rounds them or refuses them.
 func TestNumbersKeepEveryLiteralItDecoded(t *testing.T) {
 	t.Parallel()
 	const document = `{"id":9007199254740993,"bound":1e400,"nested":{"list":[1,2.50,-0]},` +
@@ -530,8 +526,6 @@ func TestNumbersKeepEveryLiteralItDecoded(t *testing.T) {
 			t.Errorf("member %q = %s, want %s", member, number, want)
 		}
 	}
-	// Depth is the case a decoder-wide switch covers for free and a per-value
-	// unmarshaler has to be checked for.
 	list, isList := object["nested"].(map[string]any)["list"].([]any)
 	if !isList || len(list) != 3 {
 		t.Fatalf("nested list = %#v", object["nested"])
@@ -544,8 +538,6 @@ func TestNumbersKeepEveryLiteralItDecoded(t *testing.T) {
 		t.Errorf("non-numeric members changed: %#v", object)
 	}
 
-	// The literal survives the round trip, which is what makes a decoded
-	// document safe to hash, compare, and persist.
 	encoded, err := json.Marshal(decoded, json.Deterministic(true))
 	testcheck.ErrorIs(t, err, nil, "marshal")
 	const want = `{"absent":null,"bound":1e400,"flag":true,"id":9007199254740993,` +
@@ -566,8 +558,6 @@ func TestNumbersDoesNotExposeTheInternalDecoderSet(t *testing.T) {
 	testcheck.Equal(t, n, uint64(1000), "external options replaced the internal decoder")
 }
 
-// TestNumbersLeaveTypedDestinationsAlone keeps the option from becoming a second
-// decoding mode: a caller that named a concrete type still gets that type.
 func TestNumbersLeaveTypedDestinationsAlone(t *testing.T) {
 	t.Parallel()
 	var typed struct {
@@ -622,6 +612,7 @@ func TestIntegerDecodingUsesExactNumericValue(t *testing.T) {
 		{"-9.223372036854775808e18", int64(-9223372036854775808)},
 		{"9.223372036854775807e18", int64(9223372036854775807)},
 		{"1.8446744073709551615e19", unsignedAlias(18446744073709551615)},
+		{"-0", uint(0)},
 		{"-0.000e999999999999999999999", uint(0)},
 		{"0e-999999999999999999999", int(0)},
 	} {
@@ -945,8 +936,6 @@ func TestTypedSchemaKeepsOmissionOpaqueNullAndNarrowingConstraints(t *testing.T)
 	testcheck.Error(t, value.ValidateType(opaque), "nullable tag created a second nullability declaration")
 }
 
-// Standard codecs cross with the schema their encoder satisfies, and a plain
-// value is refused by the shape pass before any sibling codec runs.
 func TestStandardCodecsCrossWithTheirPublishedShape(t *testing.T) {
 	type record struct {
 		Ratio  float32           `json:"ratio"`

@@ -1,5 +1,5 @@
-// Package sqlite owns the single-authority durable submission and execution
-// boundaries. Applications retain ownership of their business tables.
+// Package sqlite stores installations, execution protection and submissions in
+// one SQLite file, in which applications also keep their own tables.
 package sqlite
 
 import (
@@ -28,11 +28,10 @@ var (
 const (
 	defaultMaxRequestBytes = 1 << 20
 	defaultMaxSubmissions  = 4096
-	// Write-ahead logging lets readers proceed beside the single writer.
-	walJournalMode  = "wal"
-	synchronousFull = 2
-	pragmaEnabled   = 1
-	pragmaDisabled  = 0
+	walJournalMode         = "wal"
+	synchronousFull        = 2
+	pragmaEnabled          = 1
+	pragmaDisabled         = 0
 )
 
 type Reader interface {
@@ -45,18 +44,17 @@ type Executor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-// OwnerSchema is a trusted application integration, never a plugin callback.
-// References reads the owner's authoritative business facts in the supplied
-// current transaction; Frame does not mirror those facts in a reference ledger.
+// OwnerSchema adds the tables of an application. References reads which
+// releases of an installation its rows still need.
 type OwnerSchema struct {
 	ID         string
 	Statements []string
 	References func(context.Context, Reader, frame.InstallationID) ([]framevalue.Digest, error)
-	// ReclaimSettledOnCapacity allows a new reservation to retire settled,
-	// unpinned receipts in the same transaction when this owner's ledger is full.
+	// ReclaimSettledOnCapacity lets a full ledger drop settled submissions that
+	// nobody holds.
 	ReclaimSettledOnCapacity bool
-	// ProjectInstallation writes this owner's projection in the original
-	// installation transaction, without authority over Frame's state.
+	// ProjectInstallation writes the application's view of an installation
+	// change in the same transaction.
 	ProjectInstallation func(context.Context, Executor, framehost.InstallationChange) error
 }
 
@@ -68,14 +66,11 @@ type Config struct {
 	MaxSubmissionsPerOwner int
 }
 
-// Store is a value handle. Passing it to a Host or driver captures the original
-// authority rather than a caller-owned variable that can later be rebound.
+// Store is the storage of one Host. Only one process can have its file open.
 type Store struct{ *storeAuthority }
 
-// Valid reports whether the handle names an opened store; the zero Store does not.
 func (s Store) Valid() bool { return s.storeAuthority != nil }
 
-// Issued capabilities retain this authority, never a caller-owned Store handle.
 type storeAuthority struct {
 	*databaseOwner
 	admission       framehost.Admission
@@ -86,8 +81,7 @@ type storeAuthority struct {
 	maxSubmissions  int
 }
 
-// Owner is a value capability for an admitted schema. Copies keep that original
-// authority even when a caller reassigns its handle after registering it.
+// Owner gives an application access to its own tables and submissions.
 type Owner struct {
 	store               *storeAuthority
 	id                  string
@@ -97,7 +91,6 @@ type Owner struct {
 	projectInstallation func(context.Context, Executor, framehost.InstallationChange) error
 }
 
-// Each generated column follows the wire member owned by its request type.
 var (
 	attemptRealmPath = "$." + wireMember[framehost.Attempt]("Realm")
 	attemptUnitsPath = "$." + wireMember[framehost.Attempt]("Units")
@@ -189,8 +182,6 @@ CREATE TABLE frame_realms (
 );
 `
 
-// sqlStrings renders closed state values as an SQL list; the values are
-// package constants, never caller input.
 func sqlStrings[T ~string](values ...T) string {
 	return strings.Join(lo.Map(values, func(value T, _ int) string { return "'" + string(value) + "'" }), ",")
 }
@@ -210,7 +201,6 @@ func schemaShape(ctx context.Context, statements []string) (framevalue.Digest, e
 	return readSchemaShape(ctx, database)
 }
 
-// schemaObject records the installed catalog definition and its ownership name.
 type schemaObject struct {
 	Type  string   `json:"type"`
 	Name  string   `json:"name"`
@@ -251,8 +241,6 @@ func readSchemaShape(ctx context.Context, executor interface {
 
 var _ framehost.Durable = Store{}
 
-// BindHost captures the issued Store even when the caller supplied a pointer
-// to a replaceable handle.
 func (s Store) BindHost() (framehost.Admission, framehost.Durable) { return s.Admission(), s }
 
 func (s Store) ID() string {
@@ -282,13 +270,12 @@ func (s *storeAuthority) Owner(id string) (Owner, error) {
 
 func (o Owner) ID() string { return o.id }
 
-// UseOwner binds retention reads to this Store and owner.
 func (o Owner) UseOwner() framehost.UseOwner {
 	return framehost.UseOwner{ID: o.id, Held: o.Held}
 }
 
-// Held starts a new read after admission. It must not be called from an owner
-// mutation callback; that callback already has the current transaction.
+// Held reads in a transaction of its own. Do not call it from a callback that
+// already has one.
 func (o Owner) Held(ctx context.Context, installation frame.InstallationID) ([]framevalue.Digest, error) {
 	if err := o.validate(); err != nil {
 		return nil, err
@@ -302,8 +289,8 @@ func (o Owner) Held(ctx context.Context, installation frame.InstallationID) ([]f
 	return dependencies, err
 }
 
-// Admission is the gate every Store transaction enters. A Host composed with
-// this Store as its Durable admits through the same gate.
+// Admission is the gate that changes to the Store enter. A Host on this Store
+// uses the same one.
 func (s Store) Admission() framehost.Admission {
 	if !s.Valid() {
 		return framehost.Admission{}
@@ -311,9 +298,8 @@ func (s Store) Admission() framehost.Admission {
 	return s.admission
 }
 
-// Recovery and diagnostics may read without reopening admission. Mutations
-// require an Owner so they cannot bypass the recovery barrier.
+// Read also works while recovery is required. Changes need an Owner.
 func (s *storeAuthority) Read(ctx context.Context, query func(Reader) error) error {
-	_, err := s.transact(ctx, readTransaction, func(tx Executor) error { return query(readAccess{access: tx}) }, nil)
+	_, err := s.transact(ctx, readTransaction, func(tx *transactionAccess) error { return query(readAccess{access: tx}) }, nil)
 	return err
 }

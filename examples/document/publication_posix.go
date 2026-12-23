@@ -11,7 +11,6 @@ func (s *PublicationStore) publish(from, to string) error {
 	return s.confirmPublication(to)
 }
 
-// confirmPublication makes the new directory entry durable.
 func (s *PublicationStore) confirmPublication(string) error {
 	directory, err := s.root.Open(".")
 	if err != nil {

@@ -114,8 +114,6 @@ func TestInstallationWriteRejectsEachChangedOriginalField(t *testing.T) {
 	assertFaultDocumentCount(t, store, 1)
 }
 
-// An owner commits its own writes with each transition, so the caller's intent
-// reaches the projection inside the transaction and a refusal rolls both back.
 func TestTransitionIntentReachesTheOwnerProjection(t *testing.T) {
 	admission := framehost.NewAdmission()
 	config := testConfig(filepath.Join(t.TempDir(), "installations.db"), admission)

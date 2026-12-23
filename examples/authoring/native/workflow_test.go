@@ -272,7 +272,6 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 			case <-ctx.Done():
 				return frame.ContextError(ctx)
 			}
-			// A callback may need to finish real work after observing cancellation.
 			<-release
 			if calls.Load() == 2 {
 				return failure
@@ -300,7 +299,6 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 								reported <- err
 								return
 							}
-							// Reset after completion gives a fixed delay without overlap.
 							timer.Reset(interval)
 						}
 					})

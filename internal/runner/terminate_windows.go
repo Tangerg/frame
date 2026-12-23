@@ -16,9 +16,8 @@ func requestChildTermination(child *exec.Cmd) error {
 	if errors.Is(err, os.ErrNoHandle) {
 		return err
 	}
-	// CreateProcess grants termination access on the original child handle.
-	// A retiring child can refuse a second termination before it signals exit;
-	// Wait alone owns exit evidence, including after it retires the handle.
+	// TerminateProcess fails with ERROR_ACCESS_DENIED for a process that is
+	// exiting.
 	if err != nil || errors.Is(termination, windows.ERROR_ACCESS_DENIED) {
 		return nil
 	}

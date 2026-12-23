@@ -5,7 +5,6 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -23,8 +22,7 @@ const (
 type storedAttempt struct {
 	Observation   Observation       `json:"observation"`
 	RequestDigest framevalue.Digest `json:"requestDigest"`
-	// Only a durable observation may leave the runner as evidence.
-	uncommitted bool
+	uncommitted   bool
 }
 
 type journal struct {
@@ -32,8 +30,6 @@ type journal struct {
 	Attempts map[string]storedAttempt `json:"attempts"`
 }
 
-// loadJournal reads the attempts of an earlier runner. A child it was still
-// waiting for becomes Unknown: no later runner holds that wait identity.
 func loadJournal(directory *os.Root, maxAttempts int) (journal, error) {
 	data, err := readRecord(directory, journalFilename)
 	if errors.Is(err, os.ErrNotExist) {
@@ -71,7 +67,6 @@ func (s *Server) persist() error {
 	projection := journal{Epoch: s.journal.Epoch, Attempts: make(map[string]storedAttempt, len(s.journal.Attempts))}
 	for id, item := range s.journal.Attempts {
 		if item.Observation.State == NotCreated {
-			// A refused launch stays replayable without occupying an active slot.
 			if err := s.storeReceipt(item); err != nil {
 				return err
 			}
@@ -92,12 +87,7 @@ func readRecord(directory *os.Root, path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// storeRecord replaces an immutable record by rename. Changes to the
-	// opened file itself cannot be part of a legitimate commit.
 	data, err := boundedio.ReadAll(file, info.Size(), info.Size())
-	if err == nil && int64(len(data)) != info.Size() {
-		err = io.ErrUnexpectedEOF
-	}
 	return data, errors.Join(err, file.Close())
 }
 

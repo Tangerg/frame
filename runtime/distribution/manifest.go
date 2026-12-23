@@ -1,5 +1,4 @@
-// Package distribution validates immutable plugin releases. It never chooses a
-// provider or grants an installation permission to execute.
+// Package distribution builds, verifies and stores immutable plugin releases.
 package distribution
 
 import (
@@ -47,9 +46,8 @@ type ModuleImport struct {
 	Shared    *HostModuleReference `json:"shared,omitempty"`
 }
 
-// HostModuleReference selects a versioned native realm profile. It is not a
-// claim about an interpreter binary or portable wire compatibility. The host
-// admits each specifier against its concrete implementation of this profile.
+// HostModuleReference resolves an import to a module that the host provides.
+// Profile names the set of host modules; it does not pin their content.
 type HostModuleReference struct {
 	Profile string `json:"profile"`
 }
@@ -59,7 +57,7 @@ type Module struct {
 	Imports []ModuleImport `json:"imports,omitempty"`
 }
 
-// Export attaches optional Point metadata to the unit export that owns it.
+// Export may carry Metadata only if its contract is a Point.
 type Export struct {
 	frame.ExportDeclaration
 	Metadata framevalue.JSON `json:"metadata,omitzero"`
@@ -76,8 +74,6 @@ type Unit struct {
 	RequestedCapabilities []string                  `json:"requestedCapabilities,omitempty"`
 }
 
-// Manifest is a release's one declaration. Its release digest is Identity, a
-// derivation the manifest never stores beside itself.
 type Manifest struct {
 	Package             string              `json:"package"`
 	Version             string              `json:"version"`
@@ -103,7 +99,6 @@ func (m Manifest) Artifact(path string) (Artifact, bool) {
 	return m.Artifacts[index], true
 }
 
-// Dependency pins another package to its exact release.
 type Dependency struct {
 	Package string            `json:"package"`
 	Release framevalue.Digest `json:"release"`
@@ -121,8 +116,6 @@ func parseRelease(data []byte) (Release, error) {
 	return releaseFromCanonicalManifest(canonical)
 }
 
-// The projection consumes the same bytes as the digest, so storage spelling
-// and caller-owned slices cannot change the release assessed by policy.
 func releaseFromCanonicalManifest(document framevalue.JSON) (Release, error) {
 	var manifest Manifest
 	if err := json.Unmarshal(document.Bytes(), &manifest); err != nil {
@@ -208,8 +201,6 @@ func (c releaseContracts) reference(ref frame.ContractRef) error {
 	return nil
 }
 
-// Declaration is the Host declaration of this unit; the Host owns the
-// validity of its identity, slots and exports.
 func (u Unit) Declaration() frame.UnitDeclaration {
 	d := frame.UnitDeclaration{ID: u.ID, Profile: u.Profile, Imports: frame.DeclareImports(u.Imports)}
 	if u.Exports != nil {
@@ -342,14 +333,13 @@ func (u Unit) profileShape() (bool, error) {
 			return true, fmt.Errorf("%w: native unit is supplied by the host build", frame.ErrInvalid)
 		}
 	default:
-		// Unknown profiles remain inspectable. Installation requires a registered validator.
 		return false, nil
 	}
 	return true, nil
 }
 
-// Canonical preserves all declaration order. Artifact order is a set and is
-// normalized; metadata is JSON syntax, not an inferred schema equivalence.
+// Canonical sorts the artifacts. Any other order is part of the release's
+// identity.
 func (m Manifest) Canonical() (framevalue.JSON, error) {
 	if err := m.Validate(); err != nil {
 		return framevalue.JSON{}, err
@@ -358,8 +348,8 @@ func (m Manifest) Canonical() (framevalue.JSON, error) {
 	return framevalue.EncodeJSON(m)
 }
 
-// Identity is the release digest: the canonical manifest's, covering the
-// declaration and its artifact inventory.
+// Identity is the release digest. It covers the artifacts through their
+// digests.
 func (m Manifest) Identity() (framevalue.Digest, error) {
 	canonical, err := m.Canonical()
 	return canonical.Digest(), err

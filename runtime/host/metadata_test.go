@@ -510,8 +510,6 @@ type metadataAccessHook struct {
 	entered atomic.Bool
 }
 
-// A codec has no context parameter; this test hook connects its invocation to
-// the one borrow being exercised. These tests do not run in parallel.
 var activeMetadataAccess atomic.Pointer[metadataAccessHook]
 
 func (m accessCodecMetadata) MarshalJSON() ([]byte, error) { return json.Marshal(string(m)) }

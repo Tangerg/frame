@@ -53,8 +53,7 @@ func insertUse(ctx context.Context, tx Executor, approval framehost.UseApproval,
 	return err
 }
 
-// UseRecord is one stored approval. Its release proof is present exactly when
-// the approval has been released.
+// UseRecord is one stored approval. Proof is nil until the Use is released.
 type UseRecord struct {
 	Approval framehost.UseApproval
 	Proof    *UseProof
@@ -88,7 +87,6 @@ func (s *storeAuthority) Use(ctx context.Context, id string) (UseRecord, error) 
 	return readRecord(ctx, s, useByID, (*protectedRecord).use, id)
 }
 
-// use decodes this row as a Use approval; any inconsistency is corruption.
 func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
 	if err := r.scan(row); err != nil {
 		return record, err
@@ -117,10 +115,8 @@ func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
 	return record, nil
 }
 
-// A Use exits once, so its first proof stands and a later one adds nothing.
 const settleUse = `UPDATE frame_use_approvals SET proof=coalesce(proof,?) WHERE id=?`
 
-// SettleUse records that the original Host finished closing a Use.
 func (s *storeAuthority) SettleUse(ctx context.Context, approval framehost.UseApproval, proof frame.ReleaseProof) error {
 	if proof.CloseID == 0 {
 		return frame.ErrInvalid

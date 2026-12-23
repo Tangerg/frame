@@ -15,15 +15,11 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// ErrNotDispatched proves that this invocation never wrote its request. It says
-// nothing about an earlier invocation of the same request.
 var ErrNotDispatched = errors.New("runner: request was not dispatched")
 
 type Client struct {
-	socket string
-	// ready runs after a request is admitted and before it is dispatched. A
-	// Daemon's client joins that daemon's one startup; a dialed endpoint has none.
-	ready func(context.Context) error
+	socket        string
+	ensureStarted func(context.Context) error
 }
 
 func NewClient(socket string) (*Client, error) {
@@ -81,8 +77,6 @@ func (c *Client) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 	return proof, err
 }
 
-// An observation can accompany a failure, but only the requested execution
-// can supply either its state or its exit evidence.
 func (ref AttemptRef) observation(observed Observation, err error) (Observation, error) {
 	if observed != (Observation{}) && observed.AttemptRef != ref {
 		return Observation{}, ErrUnknown
@@ -98,7 +92,6 @@ func (m controlMethod[P, R]) call(ctx context.Context, c *Client, params P) (R, 
 	return result, err
 }
 
-// open sends one request and returns the connection that carried its reply.
 func (m controlMethod[P, R]) open(ctx context.Context, c *Client, params P) (controlConnection, R, error) {
 	var result R
 	request, err := m.encode(params)
@@ -124,8 +117,8 @@ func (c *Client) connect(ctx context.Context) (controlConnection, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return controlConnection{}, err
 	}
-	if c.ready != nil {
-		if err := c.ready(ctx); err != nil {
+	if c.ensureStarted != nil {
+		if err := c.ensureStarted(ctx); err != nil {
 			return controlConnection{}, err
 		}
 	}
@@ -147,15 +140,12 @@ func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	return dialControl(ctx, filepath.Join(directory, filepath.Base(c.socket)))
 }
 
-// exchange closes the connection of a caller that stops waiting.
 func (c controlConnection) exchange(ctx context.Context, request []byte) ([]byte, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, errors.Join(ErrNotDispatched, err)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
-	// Once Write starts, a transport error cannot establish how much the original
-	// runner accepted. Only that runner's observation can settle this invocation.
 	if _, err := c.Write(request); err != nil {
 		return nil, controlTransportError(ctx, err)
 	}
@@ -166,8 +156,6 @@ func (c controlConnection) exchange(ctx context.Context, request []byte) ([]byte
 	return line, nil
 }
 
-// A disconnected control transport can return to the same authority. A
-// decoded refusal or malformed response supplies no such guarantee.
 func controlTransportError(ctx context.Context, err error) error {
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) ||
 		errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
@@ -200,11 +188,5 @@ func (c *Client) Attach(ctx context.Context, ref AttemptRef) (io.ReadWriteCloser
 		_ = control.Close()
 		return nil, err
 	}
-	attached := &clientAttachment{stream: stream, control: control}
-	// A cancellation that raced the last reply may have closed its connection.
-	if err := frame.ContextError(ctx); err != nil {
-		_ = attached.Close()
-		return nil, err
-	}
-	return attached, nil
+	return &clientAttachment{stream: stream, control: control}, nil
 }

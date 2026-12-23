@@ -31,7 +31,6 @@ const (
 	previewInstallationID   frame.InstallationID = "preview"
 )
 
-// App is a handle to one workbench and the resources it opened.
 type App struct{ *applicationState }
 
 type applicationState struct {
@@ -91,8 +90,6 @@ func Open(ctx context.Context, config Config) (_ App, err error) {
 	return a, nil
 }
 
-// openHost composes the Host, its content store and drivers over the opened
-// Store, then restores the documents. A failure closes what it opened.
 func (a App) openHost(ctx context.Context, config Config) (err error) {
 	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: a.store, UseOwners: []framehost.UseOwner{a.owner.UseOwner()}})
 	if err != nil {
@@ -147,8 +144,6 @@ func (t *previewTrust) check(_ context.Context, source distribution.Source, rele
 	return nil
 }
 
-// retainsRelease reports a release still installed or still protecting an
-// execution, whose content must therefore stay.
 func (a App) retainsRelease(ctx context.Context, release value.Digest) (bool, error) {
 	records, err := a.store.Installations(ctx)
 	if err != nil {
@@ -211,8 +206,6 @@ func (a App) initialized(ctx context.Context) (bool, error) {
 	return initialized, err
 }
 
-// bootstrap installs the initial plugins once; the bootstrap row records that
-// a restart must restore rather than install them again.
 func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(value.Digest)) (err error) {
 	directory, err = filepath.Abs(directory)
 	if err != nil {
@@ -250,9 +243,6 @@ func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(
 	})
 }
 
-// Recover does not replay a task that reached unsettled. Such a task remains an
-// application-owned unknown result until the user explicitly cancels it. Old
-// surviving Realms keep recovery closed until their original proofs arrive.
 func (a App) Recover(ctx context.Context) error {
 	a.recoveryMu.Lock()
 	defer a.recoveryMu.Unlock()
@@ -344,8 +334,6 @@ func (a App) Theme(ctx context.Context) (string, error) {
 	return text, errors.Join(err, closeErr)
 }
 
-// ActivatePreview prepares the preview in the Realm that the token
-// authenticates and names the execution that owns every Use of it.
 func (a App) ActivatePreview(ctx context.Context, token string) (browser.ExitScope, error) {
 	preview, err := a.previewInstallation()
 	if err != nil {

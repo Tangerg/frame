@@ -54,7 +54,6 @@ func (a *attachment) bindStream(connection net.Conn) error {
 func (a *attachment) closeUnconnected() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	// A connected reader owns draining the child's final output before closing.
 	if a.stream == nil {
 		_ = a.closeLocked()
 	}
@@ -131,8 +130,6 @@ func (s *Server) serveAttachmentControl(ctx context.Context, connection *servedC
 	if err := connection.keep(); err != nil {
 		return
 	}
-	// Stdin backpressure can hide data-stream EOF. This connection carries no
-	// payload, so losing the host always reaches the original attempt's close path.
 	var unexpected [1]byte
 	_, _ = io.ReadFull(connection, unexpected[:])
 }
@@ -154,11 +151,7 @@ func (s *Server) serveAttachmentStream(ctx context.Context, connection *servedCo
 		defer close(inputDone)
 		_, _ = io.Copy(attached.stdin, connection.reader)
 	}()
-	// The child can stop reading before its final output is delivered. The
-	// original control connection still detects a lost host during either copy.
 	_, _ = io.Copy(connection.Conn, attached.stdout)
 	_ = attached.Close()
-	// Closing control advances CloseAttempt independently of a blocked stdin
-	// writer. Its original owner closes stdin before this join can complete.
 	<-inputDone
 }

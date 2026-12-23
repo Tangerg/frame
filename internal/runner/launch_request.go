@@ -40,7 +40,6 @@ func (request LaunchRequest) Validate() error {
 	return validateEnvironment(request.Env)
 }
 
-// validateEnvironment requires unique names, compared as the platform compares them.
 func validateEnvironment(entries []string) error {
 	names := make(map[string]bool, len(entries))
 	for _, entry := range entries {
@@ -58,8 +57,6 @@ func validProgramText(text string) bool {
 	return utf8.ValidString(text) && !strings.ContainsRune(text, '\x00')
 }
 
-// durableIdentity excludes credential values. While the child is live, its
-// original injected environment is checked directly on replay.
 func (request LaunchRequest) durableIdentity() (framevalue.Digest, error) {
 	request.Env = nil
 	data, err := json.Marshal(request)

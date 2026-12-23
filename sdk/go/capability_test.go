@@ -175,7 +175,6 @@ func TestMethodOwnsStructuralAdmissionAndImmutableIdentity(t *testing.T) {
 			t.Fatalf("invalid output admitted: %s", invalid)
 		}
 	}
-	// Descriptors may be rendered while the same admitted schemas serve calls.
 	var workers sync.WaitGroup
 	for range 8 {
 		workers.Go(func() {
@@ -508,7 +507,6 @@ func TestPortableNumericLimitsKeepWideEvidenceWithoutExpandingHostileExponents(t
 }
 
 func TestPortableValueBudgetsPreserveLargeConsumerPayloads(t *testing.T) {
-	// This is the actual public embedding projection: a space and a batch of vectors.
 	type embeddings struct {
 		Space   string      `json:"space"`
 		Vectors [][]float32 `json:"vectors"`

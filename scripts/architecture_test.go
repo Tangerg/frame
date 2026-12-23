@@ -47,8 +47,6 @@ func TestArchitecture(t *testing.T) {
 	}
 }
 
-// goSources lists the module's Go files outside generated, vendored and
-// fixture trees.
 func goSources(t *testing.T) []string {
 	t.Helper()
 	var sources []string
@@ -72,9 +70,6 @@ func goSources(t *testing.T) []string {
 	return sources
 }
 
-// Go cannot enumerate a type's constants, so a JSONSchemaEnum list is a second
-// copy of the vocabulary. It must name exactly those constants, or a new
-// member would be refused by every schema and generated client.
 func TestSchemaEnumsNameEveryConstant(t *testing.T) {
 	t.Chdir("..")
 	type enumType struct{ dir, name string }
@@ -137,8 +132,7 @@ func TestSchemaEnumsNameEveryConstant(t *testing.T) {
 	}
 }
 
-// go test -run accepts a pattern that matches nothing, so a renamed test would
-// silently drop out of the platform jobs that select it by name.
+// go test -run passes when its pattern matches no test.
 func TestWorkflowsSelectExistingTests(t *testing.T) {
 	t.Chdir("..")
 	defined := map[string]bool{}
@@ -177,9 +171,6 @@ var (
 	selectedTests = regexp.MustCompile(`-run '\^\(?([A-Za-z0-9_|]+)\)?\$'`)
 )
 
-// The kernel and its values sit beneath every adapter, storage and execution
-// owner. They may import only the layers below them; packages above the kernel
-// choose their own collaborators and the compiler refuses cycles.
 var kernelLayers = map[string][]string{
 	"sdk/go/value":       {},
 	"sdk/go":             {"sdk/go/value"},
@@ -217,8 +208,6 @@ func importViolation(module, dir, target string, test bool) string {
 		if withinPackage(dependency, "examples") && !withinPackage(dir, "examples") {
 			return "framework packages and installed tools cannot depend on example applications"
 		}
-		// An example is copied out of this module; it can rely only on what a
-		// consumer can import.
 		if withinPackage(dir, "examples") && withinPackage(dependency, "internal") {
 			return "examples use only Frame's public packages"
 		}

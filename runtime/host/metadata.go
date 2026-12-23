@@ -8,8 +8,8 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// PreparedMetadata keeps incoming wire metadata authoritative because a local
-// Go decoder may project a different value.
+// PreparedMetadata keeps validated metadata as the JSON that arrived, because
+// decoding it into a Go type can lose parts of it.
 type PreparedMetadata struct {
 	contract       frame.ContractRef
 	projectionType reflect.Type

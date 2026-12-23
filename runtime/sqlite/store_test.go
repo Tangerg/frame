@@ -74,8 +74,6 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	}
 	_, err = owner.Commit(ctx, id, []byte("changed"), func(context.Context, Executor) ([]byte, error) { t.Fatal("conflict executed"); return nil, nil })
 	testcheck.ErrorIs(t, err, ErrConflict, "conflict")
-	// The business owner can release its reference without erasing its earlier
-	// admission evidence. The conclusion remains framehost.Committed after completion.
 	finish, err := owner.Prepare(ctx, []byte("finish"))
 	testcheck.NoError(t, err)
 	_, err = owner.Commit(ctx, finish, []byte("finish"), func(ctx context.Context, tx Executor) ([]byte, error) {

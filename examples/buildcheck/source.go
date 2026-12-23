@@ -16,9 +16,7 @@ type SourceRevision struct {
 type Source struct{ *sourceState }
 
 type sourceState struct {
-	mu sync.Mutex
-	// Each immutable revision is its own writeback identity. Independent
-	// sources can have the same sequence number.
+	mu   sync.Mutex
 	head *SourceRevision
 }
 

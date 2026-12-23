@@ -30,8 +30,6 @@ func (b *sessionBinding) Connect(ctx context.Context, channel io.ReadWriteCloser
 }
 
 func (b *sessionBinding) open(ctx context.Context, transport sdk.Transport) ([]frame.ExportValue, error) {
-	// An unsuccessful initialize already consumed this binding, even though
-	// the SDK never returned a ClientSession.
 	if b.claimed.Swap(true) {
 		return nil, frame.ErrClosed
 	}
@@ -44,8 +42,6 @@ func (b *sessionBinding) open(ctx context.Context, transport sdk.Transport) ([]f
 		return nil, errors.Join(err, frame.ContextError(ctx))
 	}
 	b.session = session
-	// A failed request can leave the session usable. Wait observes the terminal
-	// outcome shared by every export on this binding.
 	b.observer.Go(func() { b.lifetime.Cancel(errors.Join(frame.ErrClosed, session.Wait())) })
 	if err := b.admit(ctx, client, session); err != nil {
 		return nil, err

@@ -1,5 +1,3 @@
-// Package runner owns actual local child processes by durable attempt identity.
-// It has no installation, binding-selection or business-result authority.
 package runner
 
 import (
@@ -48,8 +46,6 @@ type Observation struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-// presence states whether an observation must carry, must omit or may carry
-// one member of its evidence.
 type presence uint8
 
 const (
@@ -62,8 +58,6 @@ func (p presence) admits(carried bool) bool { return p == either || (p == presen
 
 type observationEvidence struct{ pid, exitCode, proof presence }
 
-// evidence is the single statement of what each state carries. A runner that
-// lost its wait identity may still report the PID it last observed.
 func (s State) evidence() (observationEvidence, bool) {
 	switch s {
 	case Starting:
@@ -161,20 +155,16 @@ const (
 )
 
 type Server struct {
-	config    Config
-	id        string
-	directory *os.Root
-	lock      *os.File
-	mu        sync.Mutex
-	journal   journal
-	processes map[string]*process
-	listener  *controlListener
-	phase     authorityPhase
-	// Admission reads shutdown even while its attempt holds mu across a process
-	// or journal operation.
-	shutdown *operation.Retryable[error]
-	// temporary outlives the authority inside it, whose own close diagnostic is
-	// releaseErr until that directory is gone too.
+	config     Config
+	id         string
+	directory  *os.Root
+	lock       *os.File
+	mu         sync.Mutex
+	journal    journal
+	processes  map[string]*process
+	listener   *controlListener
+	phase      authorityPhase
+	shutdown   *operation.Retryable[error]
 	temporary  *localfile.TemporaryDirectory
 	releaseErr error
 }
@@ -262,9 +252,6 @@ func (c Config) resolve() (Config, error) {
 	return c, verifyAuthorityPath(c.Directory)
 }
 
-// Fence settles all earlier Launch entries before advancing the creation epoch.
-// Existing processes keep their original close and wait path. It never kills a
-// PID recovered from disk, nor permits a missing old attempt to be recreated.
 func (s *Server) Fence(_ context.Context, epoch uint64) error {
 	if err := (fenceRequest{Epoch: epoch}).Validate(); err != nil {
 		return err
@@ -283,8 +270,6 @@ func (s *Server) Fence(_ context.Context, epoch uint64) error {
 		}
 		return ErrFenced
 	}
-	// Persistence can lose its acknowledgement after replacing the journal.
-	// Keep the new epoch sealed and retryable without reopening its predecessor.
 	s.phase = authorityFencing
 	s.journal.Epoch = epoch
 	if err := s.persist(); err != nil {
@@ -368,8 +353,6 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ Observati
 	return observation, nil
 }
 
-// admitLaunchLocked refuses a request this runner may not dispatch: another
-// runner's or epoch's attempt, a fenced authority or a replaced directory.
 func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) error {
 	if s.shutdown.Started() || s.phase != authorityAdmitting || request.RunnerID != s.id || request.Epoch != s.journal.Epoch {
 		return ErrFenced
@@ -380,11 +363,9 @@ func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) e
 	return frame.ContextError(ctx)
 }
 
-// A diagnostic copy pipe could stall before Attach or make Wait depend on a
-// descendant that inherited the descriptor. A trusted caller may supply a file.
 func spawn(path string, request LaunchRequest, config Config) (*process, string, error) {
 	command := exec.Command(path, request.Args...)
-	// Multi-call executables select their operation from the approved command name.
+	// A multi-call program may select its operation by argv[0].
 	command.Args[0] = request.Command
 	// A nil Env would inherit the runner's environment.
 	command.Env = append([]string{}, request.Env...)
@@ -575,9 +556,6 @@ func (s *Server) publishTerminal(observation Observation) (Observation, error) {
 	return s.observeAttempt(item)
 }
 
-// Directory handles keep persistence and cleanup on the original inode even
-// after a pathname is replaced. Path-based process and socket creation must
-// still refuse a directory that no longer names this authority.
 func (s *Server) verifyDirectory() error {
 	original, err := s.directory.Stat(".")
 	if err != nil {

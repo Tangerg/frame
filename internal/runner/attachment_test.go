@@ -175,11 +175,11 @@ var attachMethods = []controlMethod[AttemptRef, accepted]{attachControlMethod, a
 func openAttachmentPipe(t *testing.T, server *Server, ctx context.Context, method controlMethod[AttemptRef, accepted], ref AttemptRef) (controlConnection, <-chan struct{}, error) {
 	t.Helper()
 	host, runner := net.Pipe()
-	done := make(chan struct{})
+	done, slotReturned := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		defer runner.Close()
-		server.handle(ctx, runner, func() {})
+		server.handle(ctx, runner, func() { close(slotReturned) })
 	}()
 	t.Cleanup(func() {
 		_ = host.Close()
@@ -194,6 +194,9 @@ func openAttachmentPipe(t *testing.T, server *Server, ctx context.Context, metho
 	line, err := connection.exchange(context.WithoutCancel(ctx), encoded(t, method, ref))
 	if err == nil {
 		_, err = decodeReply[accepted](line)
+	}
+	if err == nil {
+		testcheck.Await(t, ctx, slotReturned, "control slot of the open attachment")
 	}
 	return connection, done, err
 }
@@ -217,8 +220,6 @@ func (w *observedInput) Write(data []byte) (int, error) {
 func fillChildInput(t *testing.T, input *os.File) {
 	t.Helper()
 	data := bytes.Repeat([]byte("x"), 8<<20)
-	// A timed-out write establishes real OS-pipe backpressure before the test
-	// disconnects anything; production attachment shutdown has no write timeout.
 	testcheck.NoError(t, input.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
 	n, err := input.Write(data)
 	if !errors.Is(err, os.ErrDeadlineExceeded) || n == 0 || n == len(data) {

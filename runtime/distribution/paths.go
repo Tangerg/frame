@@ -10,13 +10,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Portable archive paths deliberately use ASCII. This rejects Unicode and
-// case-fold aliases rather than depending on a destination filesystem's rules.
 const maxArtifactPathBytes = 1024
 const maxArtifactPathSegmentBytes = 240
 
-// Release paths must stay valid on every platform a host may extract to, so
-// Windows device names and reserved characters are refused everywhere.
 var (
 	windowsDeviceNames            = []string{"con", "prn", "aux", "nul"}
 	windowsNumberedDevicePrefixes = []string{"com", "lpt"}
@@ -64,8 +60,6 @@ const (
 	ancestorEntry
 )
 
-// Implicit ancestors reserve their original spelling before a later explicit
-// directory can introduce a filesystem-dependent alias.
 type pathEntry struct {
 	name string
 	kind entryKind

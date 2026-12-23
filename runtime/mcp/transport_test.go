@@ -241,7 +241,6 @@ func TestCanceledBlockedWriteReleasesStream(t *testing.T) {
 	}
 }
 
-// Observing Done synchronizes the test with entry to the write queue.
 type queuedContext struct {
 	context.Context
 	observe func()
@@ -294,8 +293,6 @@ func TestCancelQueuedWriteKeepsActiveSenderAndReader(t *testing.T) {
 	testcheck.ErrorIs(t, <-read, nil, "other call lost its response")
 }
 
-// A custom protocol keeps its own client and methods while the stream gets
-// this package's frame admission.
 func TestCustomProtocolClientConnectsThroughTransport(t *testing.T) {
 	ctx := t.Context()
 	server := sdk.NewServer(&sdk.Implementation{Name: "custom", Version: "1"}, nil)
@@ -316,8 +313,6 @@ func TestCustomProtocolClientConnectsThroughTransport(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "reply above the frame budget")
 }
 
-// A call too large for the budget was never sent, so the session that refused
-// it still carries the next call.
 func TestOversizedCallIsRefusedBeforeDispatchAndTheSessionContinues(t *testing.T) {
 	ctx := t.Context()
 	server := sdk.NewServer(&sdk.Implementation{Name: "custom", Version: "1"}, nil)
@@ -340,6 +335,27 @@ func TestOversizedCallIsRefusedBeforeDispatchAndTheSessionContinues(t *testing.T
 	_, err = session.CallTool(ctx, &sdk.CallToolParams{Name: "echo", Arguments: map[string]any{}})
 	testcheck.ErrorIs(t, err, nil, "session after a refused call")
 	testcheck.Equal(t, calls.Load(), int32(1), "refused call reached the server")
+}
+
+func TestOversizedResponseEndsTheSession(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	server := sdk.NewServer(&sdk.Implementation{Name: "custom", Version: "1"}, nil)
+	clientPipe, serverPipe := net.Pipe()
+	serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
+	testcheck.NoError(t, err)
+	defer serverSession.Close()
+	client := sdk.NewClient(&sdk.Implementation{Name: "custom-host", Version: "1"}, &sdk.ClientOptions{
+		ElicitationHandler: func(context.Context, *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
+			return &sdk.ElicitResult{Action: "decline", Meta: sdk.Meta{"padding": json.RawMessage(`"` + strings.Repeat("x", 1<<10) + `"`)}}, nil
+		},
+	})
+	session, err := client.Connect(ctx, mustTransport(t, clientPipe, 1<<10), &sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+	testcheck.NoError(t, err)
+	defer session.Close()
+	_, err = serverSession.Elicit(ctx, &sdk.ElicitParams{Message: "continue"})
+	testcheck.Error(t, err, "server received a reply above the frame budget")
+	testcheck.NoError(t, ctx.Err())
 }
 
 type frameRead struct {

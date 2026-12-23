@@ -11,9 +11,8 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Handler exposes only an authenticated Realm's control port. The application
-// owns bootstrap authentication, TLS, origin policy and the URL where it mounts
-// this handler; no plugin can install a package or mint Realm credentials here.
+// Handler serves the control requests of authenticated Realms. Authentication
+// of the page, TLS and the origin policy are left to the application.
 func (b *Bridge) Handler() http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-store")

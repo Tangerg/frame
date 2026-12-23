@@ -43,7 +43,8 @@ func launchFixture(t *testing.T, owner interface {
 
 func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
 	t.Helper()
-	// Unix-domain paths have an OS limit independent of an archive's path limit.
+	// A Unix socket path must be short. t.TempDir would contain the name of
+	// the test.
 	directory, err := os.MkdirTemp("", "frame-runner-")
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
@@ -253,8 +254,6 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 	request := launchFixture(t, client, "retained-attempt", 1, t.TempDir())
 	first, err := client.Launch(ctx, request)
 	testcheck.NoError(t, err)
-	// A new Host connection observes the original process, without receiving any
-	// launch handle or replaying the effect.
 	reconnected, err := NewClient(filepath.Join(directory, "socket"))
 	testcheck.NoError(t, err)
 	seen, err := reconnected.Inspect(ctx, request.AttemptRef)
@@ -300,7 +299,6 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 }
 
 func TestRunnerProcessHelper(t *testing.T) {
-	// Arguments select this mode without adding variables to an empty environment.
 	if flag.Arg(0) == "report-environment" {
 		testcheck.NoError(t, os.WriteFile("observed", []byte(os.Getenv("FRAME_ENV_TEST_MARKER")), 0600))
 		return
@@ -365,6 +363,11 @@ func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
 	changed.Env[len(changed.Env)-1] = "FRAME_TEST_PRIVATE_TOKEN=changed"
 	_, err = client.Launch(ctx, changed)
 	testcheck.ErrorIs(t, err, ErrConflict, "live launch accepted changed credentials")
+	persisted, err := request.durableIdentity()
+	testcheck.NoError(t, err)
+	rotated, err := changed.durableIdentity()
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, rotated, persisted, "persisted identity depends on a secret")
 	if replay, err := client.Launch(ctx, request); err != nil || replay.PID != original.PID {
 		t.Fatalf("exact replay lost its original child: %+v %v", replay, err)
 	}
@@ -381,7 +384,7 @@ func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
 
 func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 	t.Setenv("FRAME_ENV_TEST_MARKER", "parent")
-	_, client, ctx := serveFixture(t)
+	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	for _, tc := range []struct {
 		name string
@@ -394,7 +397,7 @@ func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {
 		request := launchFixture(t, client, tc.name, 1, t.TempDir())
 		request.Env = tc.env
 		request.Args = append(request.Args, "--", "report-environment")
-		_, err := client.Launch(ctx, request)
+		_, err := server.Launch(ctx, request)
 		testcheck.NoError(t, err)
 		for {
 			o, err := client.Inspect(ctx, request.AttemptRef)
@@ -533,7 +536,6 @@ func TestHandedOffIdentitySurvivesRunnerRestartAndNewEpoch(t *testing.T) {
 	testcheck.NoError(t, first.AcknowledgeExit(ctx, receipt))
 	testcheck.NoError(t, first.Close())
 	replacement := open(2)
-	// The first acknowledgement reply was lost before the Host confirmed it.
 	testcheck.NoError(t, replacement.AcknowledgeExit(ctx, receipt))
 	replayed, err := replacement.Launch(ctx, req)
 	if err != nil || replayed.State != Exited || replayed.ProofID != exit.ProofID {
@@ -768,8 +770,6 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	withdrawn, stop := context.WithCancel(ctx)
 	stop()
 	_ = original.Close(withdrawn)
-	// Cancellation only abandons the caller's wait. The original close must
-	// finish without requiring a second caller to drive process termination.
 	process, err := original.startup.Wait(ctx)
 	testcheck.NoError(t, err)
 	testcheck.Await(t, ctx, process.exited.Done(), "exit of the original runner")

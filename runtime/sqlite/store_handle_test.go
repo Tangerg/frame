@@ -215,9 +215,6 @@ func (noModules) Module(context.Context, framehost.UnitBinding) (browser.Artifac
 	return browser.Artifact{}, framehost.ErrUnavailable
 }
 
-// openLastRealm has room for one Realm beside a resident one, so a second
-// opening tells whether the first still holds its place. The limit on concurrent
-// openings, which is the same number, leaves room for both.
 func openLastRealm(t *testing.T) (sqlite.Store, *browser.Bridge) {
 	t.Helper()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "realm.db"), Admission: framehost.NewAdmission()})

@@ -28,8 +28,6 @@ type PublicationReceipt struct {
 
 var ErrPublicationRefused = errors.New("document: validation refused publication")
 
-// Publisher owns the external effect and its receipt. A task whose reply was
-// lost may read the original receipt without making the write again.
 type Publisher interface {
 	Identity() value.Digest
 	Publish(context.Context, value.Digest, io.Reader) (PublicationReceipt, error)
@@ -65,8 +63,6 @@ func OpenPublicationStore(directory string) (*PublicationStore, error) {
 	return store, nil
 }
 
-// The seed travels with the receipts. Concurrent first opens must all read
-// the seed that won the directory's exclusive publication.
 func (s *PublicationStore) loadIdentity() (_ value.Digest, err error) {
 	const name = ".frame-publisher"
 	var seed [32]byte
@@ -211,7 +207,6 @@ func (a App) readPublication(ctx context.Context, id string) (_ []byte, err erro
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, content.Close()) }()
-	// Authorize the exact bytes before the response commits its headers.
 	var data bytes.Buffer
 	actual, err := measurePublication(ctx, &data, content)
 	if err != nil {
@@ -262,7 +257,6 @@ func (a App) recoverPublication(ctx context.Context, task Task) (Task, error) {
 }
 
 func (a App) confirmPublication(ctx context.Context, id string, receipt PublicationReceipt) (Task, error) {
-	// The original receipt has arrived. Its settlement outlives the waiter.
 	var completed Task
 	err := a.owner.Update(context.WithoutCancel(ctx), func(ctx context.Context, tx sqlite.Executor) error {
 		record, err := scanTaskRecord(tx.QueryRowContext(ctx,

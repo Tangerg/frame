@@ -10,11 +10,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// RunningUnit is one start handle of an instance. Only the final handle
-// requests retirement, so independent clients of the same grant cannot stop
-// each other. Copies share the original claim, and a stopped claim retains only
-// the instance's identity and completion. Authoritative instance retirement
-// ends every outstanding claim before joining the original resource exit.
+// RunningUnit is one claim on a started unit. The unit retires when its last
+// claim stops.
 type RunningUnit struct {
 	claim *startClaim
 }
@@ -26,8 +23,8 @@ type startClaim struct {
 	retired <-chan struct{}
 }
 
-// Start prepares the one root unit of a resolved plan under the grant of its
-// owner and claims the execution.
+// Start prepares the single root unit of plan and claims it. Fencing grant
+// stops the unit.
 func (h *hostState) Start(ctx context.Context, grant ScopeGrant, plan BindingPlan) (RunningUnit, error) {
 	declared, err := plan.declared()
 	if err != nil {
@@ -116,8 +113,6 @@ func (i *unitInstance) releaseStart(claim *startClaim) <-chan struct{} {
 	return i.retired
 }
 
-// Withdrawal ends start admission. Stop outside Host.mu so an already running
-// claim completion can acquire that same lock before joining its original exit.
 func (i *unitInstance) endStartClaims() {
 	h := i.host
 	h.mu.Lock()
@@ -128,7 +123,6 @@ func (i *unitInstance) endStartClaims() {
 	}
 }
 
-// Valid reports whether the handle names a start claim; the zero RunningUnit does not.
 func (r RunningUnit) Valid() bool { return r.claim != nil }
 
 func (r RunningUnit) ID() string {

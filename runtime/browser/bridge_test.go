@@ -192,13 +192,11 @@ func (e *bridgeEnvironment) start(id string) browser.LocalPlan {
 
 func (e *bridgeEnvironment) admit(plan browser.LocalPlan) {
 	e.t.Helper()
-	testcheck.NoError(e.t, e.serves(executionExit(plan)))
+	testcheck.NoError(e.t, e.admitScope(executionExit(plan)))
 	e.plans = append(e.plans, plan)
 }
 
-// serves asks for admission, which a repeat grants again for as long as the
-// scope may still take on work.
-func (e *bridgeEnvironment) serves(scope browser.ExitScope) error {
+func (e *bridgeEnvironment) admitScope(scope browser.ExitScope) error {
 	return e.bridge.Admit(e.ctx, e.credentials.Token, scope)
 }
 
@@ -218,14 +216,13 @@ func (e *bridgeEnvironment) selectionRequest(plan browser.LocalPlan) browser.Acq
 	return request
 }
 
-// acquire borrows for an execution and has its Runtime take the Use over.
 func (e *bridgeEnvironment) acquire(plan browser.LocalPlan) (browser.AcquireRequest, browser.AcquiredUse) {
 	e.t.Helper()
 	request := e.selectionRequest(plan)
 	acquired, err := e.bridge.Acquire(e.ctx, e.credentials.Token, request)
 	testcheck.NoError(e.t, err)
 	testcheck.Equal(e.t, acquired.Owner, request.Owner, "acquired Use changed its owner")
-	testcheck.NoError(e.t, e.serves(acquired.Scope()))
+	testcheck.NoError(e.t, e.admitScope(acquired.Scope()))
 	return request, acquired
 }
 
@@ -270,7 +267,7 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	testcheck.ErrorIs(t, e.bridge.Admit(e.ctx, other.Token, executionExit(plan)), framehost.ErrStaleBinding, "other Realm took over an execution")
 	for range 2 {
 		testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, acquired.Scope()))
-		testcheck.ErrorIs(t, e.serves(acquired.Scope()), framehost.ErrStaleBinding, "released Use accepted")
+		testcheck.ErrorIs(t, e.admitScope(acquired.Scope()), framehost.ErrStaleBinding, "released Use accepted")
 	}
 	uses, err = e.store.Uses(e.ctx)
 	if err != nil || !uses[0].Released() {
@@ -289,7 +286,7 @@ func TestExitMustNameAScopeOfItsOwnExecution(t *testing.T) {
 	} {
 		testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, exited), framehost.ErrStaleBinding, name)
 	}
-	testcheck.ErrorIs(t, e.serves(acquired.Scope()), nil, "a refused exit released the original Use")
+	testcheck.ErrorIs(t, e.admitScope(acquired.Scope()), nil, "a refused exit released the original Use")
 }
 
 func TestExecutionProofSettlesUnknownUseOnlyInOriginalExecution(t *testing.T) {
@@ -311,7 +308,7 @@ func TestExecutionProofSettlesUnknownUseOnlyInOriginalExecution(t *testing.T) {
 			t.Fatal("another execution's Use was released")
 		}
 	}
-	testcheck.ErrorIs(t, e.serves(live.Scope()), nil, "independent execution was fenced")
+	testcheck.ErrorIs(t, e.admitScope(live.Scope()), nil, "independent execution was fenced")
 	testcheck.ErrorIs(t, e.bridge.Prove(e.ctx, e.credentials.Token, proof), nil, "lost proof ACK could not be repeated")
 }
 
@@ -328,9 +325,9 @@ func TestExactBindingChildKeepsOriginalParentExecutionOwner(t *testing.T) {
 	if child.Owner != parent.Scope() || !slices.Equal(child.Objects, []string{"provider:preview"}) {
 		t.Fatalf("child ownership was replaced by provider ownership: %+v", child)
 	}
-	testcheck.NoError(t, e.serves(child.Scope()))
+	testcheck.NoError(t, e.admitScope(child.Scope()))
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, child.Scope()))
-	testcheck.ErrorIs(t, e.serves(parent.Scope()), nil, "child close revoked parent")
+	testcheck.ErrorIs(t, e.admitScope(parent.Scope()), nil, "child close revoked parent")
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(parentPlan)))
 	attempts, err := e.store.Attempts(e.ctx)
 	testcheck.NoError(t, err)
@@ -353,7 +350,7 @@ func TestParentUseProofClosesUnknownDescendantWithoutClosingExecution(t *testing
 	testcheck.NoError(t, err)
 	_, err = e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), binding, child.Scope())
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a Use without its Runtime took on another")
-	testcheck.NoError(t, e.serves(child.Scope()))
+	testcheck.NoError(t, e.admitScope(child.Scope()))
 	grandchild, err := e.bridge.AcquirePlan(e.ctx, e.credentials.Token, e.command(), binding, child.Scope())
 	testcheck.NoError(t, err)
 	_, unrelated := e.acquire(parentPlan)
@@ -365,7 +362,7 @@ func TestParentUseProofClosesUnknownDescendantWithoutClosingExecution(t *testing
 			t.Fatalf("delegated Use remained pending: %s", acquired.ID)
 		}
 	}
-	testcheck.NoError(t, e.serves(unrelated.Scope()))
+	testcheck.NoError(t, e.admitScope(unrelated.Scope()))
 	attempts, err := e.store.Attempts(e.ctx)
 	testcheck.NoError(t, err)
 	for _, attempt := range attempts {
@@ -385,7 +382,7 @@ func TestPublicationWithdrawalPreservesAcceptedUse(t *testing.T) {
 		t.Fatalf("dynamic Point was not captured: %+v", acquired.Objects)
 	}
 	testcheck.NoError(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, request.Command))
-	testcheck.ErrorIs(t, e.serves(acquired.Scope()), nil, "withdrawal revoked an already admitted Use")
+	testcheck.ErrorIs(t, e.admitScope(acquired.Scope()), nil, "withdrawal revoked an already admitted Use")
 	if snapshot := e.snapshot(e.first.Ref()); len(snapshot.Candidates) != 1 {
 		t.Fatalf("withdrawn candidate remained visible: %+v", snapshot)
 	}
@@ -407,7 +404,7 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 			t.Fatalf("original execution exit: %v", err)
 		}
 	}
-	testcheck.ErrorIs(t, e.serves(acquired.Scope()), framehost.ErrStaleBinding, "execution exit left its original delegated Use active")
+	testcheck.ErrorIs(t, e.admitScope(acquired.Scope()), framehost.ErrStaleBinding, "execution exit left its original delegated Use active")
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
 		t.Fatalf("execution exit was acknowledged before its attempt released: %+v %v", attempts, err)
@@ -421,7 +418,6 @@ func TestExecutionExitCoversAcceptedPublicationWithoutSeparateWithdrawal(t *test
 	}
 }
 
-// controlBody frames the remaining members of an envelope for this Host.
 func controlBody(members string) string {
 	return `{"protocol":"` + browser.Protocol + `",` + members + `}`
 }
@@ -471,8 +467,6 @@ func TestBridgeRecoveryHelper(t *testing.T) {
 	plan := e.start("old")
 	_, acquired := e.acquire(plan)
 	if os.Getenv("FRAME_BRIDGE_DESTROYED") == "1" {
-		// The host observed its dedicated child exit, then crashed before its
-		// in-memory resources could finish retiring.
 		testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, e.credentials.Realm))
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan, Use: acquired}); err != nil {
@@ -564,7 +558,7 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	_, err = e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "destroyed document resumed")
 	assertRetained(map[browser.ExitScope]framehost.RealmID{executionExit(ordinary): e.credentials.Realm, ordinaryUse.Scope(): e.credentials.Realm})
-	testcheck.ErrorIs(t, e.serves(ordinaryUse.Scope()), nil, "same installation lost its independent live Use")
+	testcheck.ErrorIs(t, e.admitScope(ordinaryUse.Scope()), nil, "same installation lost its independent live Use")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, local.ExecutionID))
 	record, err := e.store.Attempt(e.ctx, local.ExecutionID)
 	if err != nil || !record.ExitProven() || record.Proof.Kind != "browser-document-destroyed" {
@@ -585,7 +579,6 @@ func TestDocumentDestructionLeavesRecoveryForOtherRealms(t *testing.T) {
 	plan := previous.start("previous-document")
 	_, use := previous.acquire(plan)
 	defer func() { testcheck.Check(t, earlier.Destroyed(e.ctx)) }()
-	// The original caller recorded its witness and lost the rest of its work.
 	testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, credentials.Realm))
 
 	_, current, err := e.bridge.OpenDocument(e.ctx)
@@ -662,7 +655,7 @@ func TestBridgeRejectsUnusableConfiguration(t *testing.T) {
 	}
 }
 
-func TestWaitingPollHoldsAnObservedProjectionUntilItGainsAPlanOrFence(t *testing.T) {
+func TestWaitingPollHoldsAnObservedProjectionUntilItsPlansOrFencesChange(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "poll.sqlite"), true)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "wait-realm", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
@@ -700,16 +693,24 @@ func TestWaitingPollHoldsAnObservedProjectionUntilItGainsAPlanOrFence(t *testing
 	e.admit(plan)
 	testcheck.NoError(t, e.bridge.Ready(e.ctx, credentials.Token, e.readyReport(plan)))
 	testcheck.NoError(t, <-activated)
-	e.plans = append(e.plans, plan)
+	plans = next(observed.poll)
+	_, cancelled := e.beginUnitActivation("cancelled")
+	observed = <-plans
+	if observed.err != nil || len(observed.poll.Plans) != 1 {
+		t.Fatalf("plan=%+v error=%v", observed.poll, observed.err)
+	}
+	withdrawal := next(observed.poll)
+	testcheck.NoError(t, e.host.RetireInstance(e.ctx, observed.poll.Plans[0].ExecutionID))
+	testcheck.Error(t, <-cancelled, "retired preparation succeeded")
+	observed = <-withdrawal
+	if observed.err != nil || len(observed.poll.Plans) != 0 {
+		t.Fatalf("withdrawn plan=%+v error=%v", observed.poll, observed.err)
+	}
 	fences := next(observed.poll)
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, credentials.Token))
 	observed = <-fences
-	if observed.err != nil {
-		t.Fatal(observed.err)
-	}
-
-	if len(observed.poll.Fences) != 1 || observed.poll.Fences[0] != executionExit(plan) {
-		t.Fatalf("lost original fence: %+v", observed.poll)
+	if observed.err != nil || len(observed.poll.Fences) != 1 || observed.poll.Fences[0] != executionExit(plan) {
+		t.Fatalf("fence=%+v error=%v", observed.poll, observed.err)
 	}
 	held(observed.poll)
 }
@@ -761,6 +762,17 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 	if response := controlReply(t, e.bridge, credentials.Token, "poll", browser.PollRequest{}); response.Code != http.StatusOK {
 		t.Fatalf("valid empty input refused: status=%d body=%s", response.Code, response.Body.String())
 	}
+}
+
+func TestUnknownOutcomeIsNotReportedAsARefusal(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
+	plan := e.start("view")
+	e.host.Admission().RequireRecovery(errors.Join(frame.ErrInvalid, sqlite.ErrIndeterminate))
+	response := controlReply(t, e.bridge, e.credentials.Token, "admit", executionExit(plan))
+	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
+	var problem browser.HTTPProblem
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+	testcheck.Equal(t, problem.Code, "outcome_unknown", "refusal joined to an unknown outcome")
 }
 
 type failingBody struct{ err error }

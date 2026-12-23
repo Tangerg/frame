@@ -9,12 +9,12 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Inspect checks a verified staging tree before publication. The read-only files
-// are valid for this call. A refusal leaves the store and its leases untouched.
+// Inspect may refuse a verified release before the Store keeps it. The files
+// are readable only during the call.
 type Inspect func(context.Context, Release, fs.FS) error
 
-// ImportDirectory publishes a release from a source directory and returns the
-// lease that holds it; the caller closes that lease.
+// ImportDirectory stores a copy of the release in directory. The caller
+// closes the Lease.
 func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string, inspect Inspect) (lease Lease, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
@@ -50,10 +50,9 @@ func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string, 
 	return s.publishHeld(ctx, staged, Source{Location: directory}, inspect)
 }
 
-// Networking and trust policy belong to the application. This operation keeps
-// the digest-pinned archive and its installed content under one original lease.
-// ImportArchive checks the expected digest when supplied. A locally selected
-// archive without an external pin still records the captured digest on its lease.
+// ImportArchive refuses an archive that does not match expected, unless
+// expected is nil. Trust receives the measured digest in its Source. The
+// caller closes the Lease.
 func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, expected *value.Digest, inspect Inspect) (lease Lease, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {

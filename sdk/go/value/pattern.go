@@ -17,9 +17,6 @@ const (
 	hexEscapeWidth        = 2
 )
 
-// PatternAtom is what one published escape matches. An assertion consumes no
-// input and is not admitted inside a character class; a set matches several
-// characters and cannot end a range.
 type PatternAtom string
 
 const (
@@ -28,15 +25,12 @@ const (
 	PatternSet       PatternAtom = "set"
 )
 
-// PatternEscape is the meaning of one escape.
 type PatternEscape struct {
 	Name       string      `json:"name"`
 	Expression string      `json:"expression"`
 	Atom       PatternAtom `json:"atom"`
 }
 
-// PatternSyntax is the portable pattern dialect. VariableWidth lists the
-// metacharacters whose match length would depend on the input.
 type PatternSyntax struct {
 	LiteralEscapes string          `json:"literalEscapes"`
 	HexWidth       int             `json:"hexWidth"`
@@ -45,8 +39,6 @@ type PatternSyntax struct {
 	Dot            string          `json:"dot"`
 }
 
-// The SDK consumes explicit rune sets from the Go compiler, so its engine
-// cannot reinterpret whitespace or Unicode atoms.
 func ProfilePatternSyntax() PatternSyntax {
 	profile := PatternSyntax{LiteralEscapes: patternLiteralEscapes, HexWidth: hexEscapeWidth, VariableWidth: variableWidthSyntax, Dot: `[^\n]`}
 	for _, name := range patternEscapes {
@@ -60,7 +52,7 @@ func ProfilePatternSyntax() PatternSyntax {
 			escape.Expression, escape.Atom = `\`+string(name), PatternAssertion
 			if node.Op == syntax.OpNoWordBoundary {
 				// JavaScript's Unicode \B can match inside a surrogate pair.
-				// A positive rune-or-end assertion confines it to Go's rune boundaries.
+				// This lookahead confines it to rune boundaries.
 				escape.Expression += `(?=[\s\S]|$)`
 			}
 		case syntax.OpLiteral:
@@ -85,8 +77,6 @@ func ProfilePatternSyntax() PatternSyntax {
 	return profile
 }
 
-// Fixed repetitions bound author-controlled backtracking. Admission excludes
-// engine-specific syntax before either runtime can attach its own meaning.
 func compilePattern(pattern string) (*regexp.Regexp, error) {
 	limits := PortableLimits()
 	if len(pattern) > limits.MaxPatternBytes {
@@ -103,8 +93,6 @@ func compilePattern(pattern string) (*regexp.Regexp, error) {
 
 const variableWidthSyntax = "*+?|()}"
 
-// patternSyntax is the dialect compilePattern admits; ProfilePatternSyntax
-// derives it from the Go compiler once.
 var patternSyntax = sync.OnceValue(ProfilePatternSyntax)
 
 func (p PatternSyntax) lookup(name byte) (PatternEscape, bool) {
@@ -115,8 +103,6 @@ func (p PatternSyntax) lookup(name byte) (PatternEscape, bool) {
 	return p.Escapes[index], true
 }
 
-// patternScanner walks a pattern once. repeatable records whether the atom
-// just scanned consumes input, the only kind of atom a repetition may follow.
 type patternScanner struct {
 	pattern    string
 	index      int
@@ -190,8 +176,7 @@ func (s *patternScanner) hexEscape() error {
 	return nil
 }
 
-// repetition admits only an exact decimal count. RE2 can repeat zero-width
-// assertions; Unicode JavaScript cannot, so a count must follow a consuming atom.
+// Go can repeat an assertion. JavaScript's Unicode mode cannot.
 func (s *patternScanner) repetition() error {
 	if !s.repeatable {
 		return errors.New("portable: repetition requires a consuming atom")

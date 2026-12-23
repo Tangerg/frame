@@ -61,8 +61,6 @@ func NewContracts() (*Contracts, error) {
 	return &Contracts{inspect, label, reportRef, labelRef, reports, labels}, nil
 }
 
-// Unit has one session-owned attribution import. Each connection gets its own
-// service closure; a replacement cannot take over an earlier connection's grant.
 func (c *Contracts) Unit() process.Unit {
 	return process.Unit{
 		ID: inspectorUnit, Imports: map[string]frame.Capability{attributionSlot: c.label}, Exports: map[string]frame.Capability{inspectionExport: c.report},

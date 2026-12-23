@@ -6,8 +6,7 @@ import (
 	"errors"
 )
 
-// A number owns its original lexeme; neither decoding nor a generated named
-// wrapper may silently round it through a machine numeric representation.
+// Number keeps the original spelling of a JSON number.
 type Number struct{ document JSON }
 
 func ParseNumber(data []byte) (Number, error) {
@@ -15,7 +14,7 @@ func ParseNumber(data []byte) (Number, error) {
 	if err != nil {
 		return Number{}, err
 	}
-	if document.view().Kind() != '0' {
+	if document.unsafeView().Kind() != '0' {
 		return Number{}, errors.New("value: numeric value is required")
 	}
 	return Number{document: document}, nil

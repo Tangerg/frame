@@ -2,7 +2,6 @@ package frame
 
 import "context"
 
-// Slots bind an author's language type to the same declaration inspected by the host.
 type RequiredSlot[T any] struct {
 	name     string
 	contract Contract[T]
@@ -86,8 +85,8 @@ func (s PointExport[M, V]) Value(metadata M, implementation V) ExportValue {
 	return ExportValue{ExportDeclaration: s.Declaration(), Metadata: metadata, Value: implementation}
 }
 
-// AcquireResource reserves release capacity before opening the resource. The
-// opener transfers ownership only on success; on failure it owns its rollback.
+// AcquireResource reserves release capacity before it opens the resource. A
+// failed open owns its own rollback.
 func AcquireResource[T any](setup Setup, name string, open func(context.Context) (T, error), closeResource func(T) error) (T, ResourceHandle, error) {
 	var value T
 	if setup == nil || open == nil || closeResource == nil {

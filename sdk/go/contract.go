@@ -35,8 +35,8 @@ func (ContractMode) JSONSchemaEnum() []string {
 	return []string{string(NativeMode), string(PortableMode)}
 }
 
-// ContractRef is a transport and persistence projection of a declaration. Its
-// digest is derived from the original descriptor, not from implementation types.
+// ContractRef identifies a published declaration. Digest is the hash of its
+// descriptor and never depends on implementation types.
 type ContractRef struct {
 	Name    string            `json:"name"`
 	Version string            `json:"version"`
@@ -66,8 +66,8 @@ func (r ContractRef) Validate() error {
 
 func (r ContractRef) String() string { return r.Name + "@" + r.Version }
 
-// ContractKey groups declarations that must agree on one exact ContractRef.
-// Native and portable implementations cannot independently claim that name.
+// ContractKey groups declarations that must agree on one exact ContractRef,
+// whether they are native or portable.
 type ContractKey struct {
 	Kind    ContractKind
 	Name    string
@@ -83,15 +83,12 @@ type declaration struct {
 	descriptor []byte
 }
 
-// Declaration holds a verified descriptor and any local Go type binding.
 type Declaration interface {
 	Ref() ContractRef
 	Descriptor() []byte
 	definition() *declaration
 }
 
-// ContractInfo describes a verified declaration without granting access to its
-// backing descriptor. Only the returned copy belongs to the caller.
 type ContractInfo struct {
 	Ref                     ContractRef
 	ValueContract           ContractRef
@@ -129,7 +126,6 @@ func (d *declaration) Ref() ContractRef {
 	return d.info.Ref
 }
 
-// Descriptor returns the original identity document independently of its Go projection.
 func (d *declaration) Descriptor() []byte {
 	if d == nil {
 		return nil
@@ -137,8 +133,8 @@ func (d *declaration) Descriptor() []byte {
 	return bytes.Clone(d.descriptor)
 }
 
-// ValueContract identifies a portable Point's callable or data-value contract.
-// A native Point binds V directly in its owning language and returns a zero ref.
+// ValueContract identifies the callable or data value of a portable Point. A
+// native Point returns a zero ref.
 func (p Point[M, V]) ValueContract() ContractRef {
 	if p.declaration == nil {
 		return ContractRef{}
@@ -146,8 +142,6 @@ func (p Point[M, V]) ValueContract() ContractRef {
 	return p.info.ValueContract
 }
 
-// PointDescriptor keeps membership metadata separate from the exact value
-// contract. A callable service descriptor is never relabelled as a Point.
 type PointDescriptor struct {
 	Protocol      string         `json:"protocol"`
 	Name          string         `json:"name"`
@@ -210,8 +204,6 @@ func NewPortablePoint[M, V any](name, version string, metadataSchema []byte, val
 	return BindPoint[M, V](ref, identity.Bytes())
 }
 
-// nativeDescriptor is the identity document of a native contract. Language
-// types are deliberately absent: they never change a contract's identity.
 type nativeDescriptor struct {
 	Name    string       `json:"name"`
 	Version string       `json:"version"`
@@ -236,8 +228,8 @@ func NewContract[T any](name, version string) (Contract[T], error) {
 	return Contract[T]{declaration: value}, err
 }
 
-// NewPortableContract binds a published capability to its local implementation type.
-// The owner supplies the contract version. Name and content identity come from the capability.
+// NewPortableContract binds a published capability to a local type. The
+// contract takes its name and digest from the capability.
 func NewPortableContract[T any](version string, capability Capability) (Contract[T], error) {
 	if !capability.Valid() {
 		return Contract[T]{}, ErrInvalid
@@ -262,8 +254,8 @@ func NewEvent[T any](name, version string) (Event[T], error) {
 	return Event[T]{declaration: value}, err
 }
 
-// ParseDeclaration verifies a published identity and descriptor without attaching a Go type.
-// Its result can be registered in the same atomic batch as native declarations.
+// ParseDeclaration verifies a published descriptor against its identity
+// without attaching a Go type.
 func ParseDeclaration(ref ContractRef, descriptor []byte) (Declaration, error) {
 	definition, err := descriptorDeclaration(ref, descriptor)
 	if err != nil {
@@ -319,15 +311,15 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 	return definition, nil
 }
 
-// NewDescriptorContract binds a published portable descriptor to its local
-// type and derives the contract identity from those exact bytes. A received
-// ContractRef goes through BindContract, which verifies the claimed identity.
+// NewDescriptorContract derives the contract identity from a portable
+// descriptor. Use BindContract to verify an identity that was received with
+// it.
 func NewDescriptorContract[T any](name, version string, descriptor []byte) (Contract[T], error) {
 	return BindContract[T](ContractRef{Name: name, Version: version, Digest: framevalue.Hash(descriptor), Kind: ServiceKind, Mode: PortableMode}, descriptor)
 }
 
-// BindContract uses an already published portable descriptor. Local types do
-// not derive another identity or alter the original contract's validation.
+// BindContract verifies a published portable descriptor against its identity
+// and binds it to a local type.
 func BindContract[T any](ref ContractRef, descriptor []byte) (Contract[T], error) {
 	if ref.Kind != ServiceKind || ref.Mode != PortableMode {
 		return Contract[T]{}, ErrContractMismatch

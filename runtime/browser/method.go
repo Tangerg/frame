@@ -8,8 +8,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// methodEffect tells a Runtime what a lost reply leaves open: nothing, or
-// whether the request took effect.
 type methodEffect uint8
 
 const (

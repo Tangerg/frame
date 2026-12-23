@@ -1,4 +1,3 @@
-// Package tsmodel projects Go wire models into TypeScript declarations.
 package tsmodel
 
 import (
@@ -20,8 +19,6 @@ const (
 	EnumValuesSuffix = "Values"
 )
 
-// Emitter renders the named Go types reachable from its roots. Each
-// TypeScript name must denote exactly one Go type.
 type Emitter struct {
 	strings.Builder
 	Types                 map[string]Declaration
@@ -124,8 +121,8 @@ func TypeName(t reflect.Type) string {
 		}, name)
 		name = strings.TrimRight(name, "_")
 	}
-	// Names must work in both module declarations and bare type references.
-	// Type operators cannot be references even when their declarations parse.
+	// TypeScript reads these names as keywords or operators in a type, even
+	// where it accepts their declaration.
 	switch name {
 	case "any", "as", "await", "bigint", "boolean", "break", "case", "catch", "class", "const", "continue",
 		"debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function",
@@ -193,8 +190,6 @@ func (e *Emitter) Finish(out io.Writer) error {
 	return err
 }
 
-// writeEnum emits the runtime values of an enum and derives its type from
-// them, so TypeScript code checks membership against the same Go-owned list.
 func (e *Emitter) writeEnum(name string, values []string) {
 	quoted := tsliteral.Strings(values)
 	list := name + EnumValuesSuffix

@@ -1,5 +1,6 @@
-// Package mcp binds explicitly declared Frame services to MCP peers on the
-// process driver's attached stream. Neither discovery nor a peer chooses grants.
+// Package mcp connects the exports of a unit to the tools, prompts and text
+// resources of an MCP server. What the server offers beyond the unit's
+// declaration stays unreachable.
 package mcp
 
 import (
@@ -19,22 +20,15 @@ import (
 	"github.com/samber/lo"
 )
 
-// Transport carries one MCP session over the stream a process driver attached
-// for one execution, under this package's wire profile. Each inbound frame is
-// admitted whole, terminator included, within the frame budget and as exactly
-// one strict JSON-RPC object before the SDK interprets it; each outbound frame stays
-// within the same budget. Canceling a queued write leaves the active sender and
-// readers alone. Canceling a write whose bytes are moving closes the stream,
-// because the peer may already hold part of the frame.
+// Transport carries one MCP session over a stream. It rejects an inbound frame
+// that exceeds the frame limit or is not one JSON-RPC object. Canceling a write
+// that has started closes the stream, because the peer may hold part of the
+// frame. Closing the stream does not stop the process behind it.
 //
-// A custom [transport.Protocol] connects its own SDK client through Transport in
-// [transport.Connection.Connect], so its methods and handlers get the same
-// admission as [Tools]. Transport neither launches nor releases the process:
-// closing it closes the attached stream, and the driver alone establishes exit.
+// A custom [transport.Protocol] connects its own SDK client through a Transport
+// in [transport.Connection.Connect].
 type Transport struct{ attachment *streamAttachment }
 
-// Copies of a Transport share the transfer. Two SDK connections would start
-// two independent readers on the same original stream.
 type streamAttachment struct {
 	mu      sync.Mutex
 	channel io.ReadWriteCloser
@@ -49,8 +43,8 @@ func (a *streamAttachment) take() io.ReadWriteCloser {
 	return channel
 }
 
-// NewTransport binds the attached channel to the frame budget the driver passed
-// to [transport.Protocol.Prepare].
+// NewTransport wraps the stream of an attached process. maxFrameBytes is the
+// limit that the driver passed to [transport.Protocol.Prepare].
 func NewTransport(channel io.ReadWriteCloser, maxFrameBytes int) (*Transport, error) {
 	if lo.IsNil(channel) {
 		return nil, fmt.Errorf("%w: transport requires an attached stream", frame.ErrInvalid)
@@ -75,13 +69,11 @@ func (t *Transport) Connect(ctx context.Context) (sdk.Connection, error) {
 		return nil, fmt.Errorf("%w: MCP stream was already attached", frame.ErrClosed)
 	}
 	maximum := t.attachment.maximum
-	writer := &frameWriter{channel: channel, maximum: maximum}
+	writer := &frameWriter{stream: channel, maximum: maximum}
 	transport := &sdk.IOTransport{Reader: newFrameReader(channel, maximum), Writer: writer, MaxLineLength: sdkFrameLimitDisabled}
 	return transport.Connect(ctx)
 }
 
-// Admit the complete newline-delimited frame before the SDK can decode a prefix.
-// The adapter owns byte admission; the SDK alone owns JSON-RPC interpretation.
 type frameReader struct {
 	mu      sync.Mutex
 	channel io.ReadCloser
@@ -91,12 +83,10 @@ type frameReader struct {
 	err     error
 }
 
-// One read drains a full pipe, so a large frame does not cost a system call
-// for every few kilobytes.
-const streamReadBytes = 64 << 10
+const pipeCapacity = 64 << 10
 
 func newFrameReader(channel io.ReadCloser, maximum int) *frameReader {
-	return &frameReader{channel: channel, lines: bufio.NewReaderSize(channel, streamReadBytes), maximum: maximum}
+	return &frameReader{channel: channel, lines: bufio.NewReaderSize(channel, pipeCapacity), maximum: maximum}
 }
 
 func (r *frameReader) Read(p []byte) (int, error) {
@@ -128,9 +118,6 @@ func (r *frameReader) readFrame() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Batch decoding would retain requests and unfinished replies outside
-	// the SDK's original request budget. Strict JSON also prevents ambiguous
-	// names and malformed Unicode from changing during SDK decoding.
 	payload := jsontext.Value(line)
 	if !payload.IsValid() || payload.Kind() != '{' {
 		return nil, fmt.Errorf("%w: MCP frame must contain one complete JSON-RPC object", frame.ErrContractMismatch)
@@ -139,7 +126,6 @@ func (r *frameReader) readFrame() ([]byte, error) {
 }
 
 func (r *frameReader) Close() error {
-	// Interrupt the blocked read before joining its access to the frame buffer.
 	err := r.channel.Close()
 	r.mu.Lock()
 	r.pending, r.lines, r.err = nil, nil, io.EOF
@@ -147,43 +133,35 @@ func (r *frameReader) Close() error {
 	return err
 }
 
-// ErrNotSent marks a request the transport refused before writing it, so the
-// peer never received it. Any other failure of a sent call leaves its outcome
-// to the caller.
+// ErrNotSent means that the transport refused a request before writing it, so
+// the peer never received it. After any other error the outcome of a call is
+// unknown.
 var ErrNotSent = errors.New("mcp: request was not sent")
 
 func frameSizeError(maximum int) error {
 	return fmt.Errorf("%w: MCP frame exceeds %d bytes", frame.ErrCapacity, maximum)
 }
 
-// The SDK issues one synchronous Write per complete JSON-RPC frame and owns
-// its cancellation: a canceled queued write never starts, and canceling the
-// active one closes the transport, which interrupts this shared stream through
-// its read half. The adapter owns only the outbound frame budget.
 type frameWriter struct {
-	channel io.ReadWriteCloser
+	stream  io.Writer
 	maximum int
 }
 
-// An oversized request or notification was never dispatched, so its sender
-// receives the refusal and the session continues. An oversized response
-// answers a call that already ran; the stream fails, as on the process wire,
-// rather than leave the peer waiting for a reply that cannot arrive.
 func (w *frameWriter) Write(frameBytes []byte) (int, error) {
 	if len(frameBytes) > w.maximum {
-		if dispatchable(frameBytes) {
+		if isRequest(frameBytes) {
 			return 0, fmt.Errorf("%w: %w: %w", ErrNotSent, frameSizeError(w.maximum), jsonrpc.ErrRejected)
 		}
 		return 0, frameSizeError(w.maximum)
 	}
-	n, err := w.channel.Write(frameBytes)
+	n, err := w.stream.Write(frameBytes)
 	if err == nil && n != len(frameBytes) {
 		err = io.ErrShortWrite
 	}
 	return n, err
 }
 
-func dispatchable(frameBytes []byte) bool {
+func isRequest(frameBytes []byte) bool {
 	decoder := jsontext.NewDecoder(bytes.NewReader(frameBytes))
 	if token, err := decoder.ReadToken(); err != nil || token.Kind() != '{' {
 		return false
@@ -203,5 +181,4 @@ func dispatchable(frameBytes []byte) bool {
 	return false
 }
 
-// A duplex stream has a single descriptor. The SDK closes it via its read half.
 func (*frameWriter) Close() error { return nil }

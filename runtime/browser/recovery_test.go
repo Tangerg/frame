@@ -56,8 +56,6 @@ func TestBridgeChildRecoveryHelper(t *testing.T) {
 	_, other := e.acquire(otherPlan)
 	fixture.Unrelated = childRecoveryProvider{Plan: otherPlan, Use: other}
 	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(fixture))
-	// The parent kills the actual process after it receives the durable Uses.
-	// No Host, Store, Use or execution cleanup runs before the crash.
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	t.Fatal("parent ended helper input instead of killing the original Host")
 }
@@ -190,7 +188,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	assertDependencies("parent", "provider-b", "unrelated")
 	parentProof := fixture.Parent.Use.Scope()
 	prove(parentProof)
-	prove(parentProof) // Lost acknowledgement reuses the same original evidence.
+	prove(parentProof)
 	uses = readUses()
 	if !uses[fixture.Parent.Use.ID].Released() || !uses[second.Use.ID].Released() || uses[fixture.Unrelated.Use.ID].Released() {
 		t.Fatalf("parent proof failed to settle exactly its delegated closure: %+v", uses)

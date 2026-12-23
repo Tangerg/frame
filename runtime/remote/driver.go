@@ -1,3 +1,4 @@
+// Package remote connects units to servers that already run, over mutual TLS.
 package remote
 
 import (
@@ -20,8 +21,8 @@ import (
 
 const Profile frame.Profile = "remote-tls"
 
-// ErrEndpointUnavailable identifies a failed TCP connection before any
-// authentication or Frame request crossed the boundary.
+// ErrEndpointUnavailable means that no TCP connection was established, so
+// nothing was authenticated or sent.
 var ErrEndpointUnavailable = errors.New("remote: endpoint unavailable")
 
 type Target struct {
@@ -64,8 +65,8 @@ func New(config Config) (*Driver, error) {
 
 func (*Driver) Profile() frame.Profile { return Profile }
 
-// SetTargets publishes one complete configuration for future admissions.
-// Each accepted preparation retains its captured endpoint and credentials.
+// SetTargets replaces every target. A preparation that has started keeps the
+// endpoint it began with.
 func (d *Driver) SetTargets(targets []Target) error {
 	configured := make(map[frame.UnitRef]endpoint, len(targets))
 	for _, target := range targets {

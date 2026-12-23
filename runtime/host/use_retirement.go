@@ -12,8 +12,8 @@ type UseObservation struct {
 	SettlementError error
 }
 
-// ObserveUse keeps the original Lifetime's close separate from the outcome of
-// settling its durable approval. Observation cannot retry or release either.
+// ObserveUse reports the close of a Use and the settlement of its approval
+// separately. It returns false after the Use has retired.
 func (h *hostState) ObserveUse(id string) (UseObservation, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -28,13 +28,9 @@ func (h *hostState) ObserveUse(id string) (UseObservation, bool) {
 	return observed, true
 }
 
-// retire ends the Use: its Lifetime closes, its approval settles and the Host
-// drops its references. Only an explicit Use or Host close may repeat a failed
-// settlement, which keeps the original approval and proof.
 func (u *useBorrow) retire() (struct{}, error) {
-	<-u.initialized
+	<-u.admissionConcluded
 	exit := u.lifetime.BeginClose(frame.ErrClosed)
-	// This join cannot be cancelled; cleanup diagnostics cannot invalidate its proof.
 	outcome, _ := exit.WaitReleased(context.Background())
 	proof, _ := exit.ReleaseProof()
 	if err := u.settle(proof); err != nil {
@@ -64,8 +60,6 @@ func (u *useBorrow) settle(proof frame.ReleaseProof) error {
 	return nil
 }
 
-// Release the original holds and their index entries together before
-// notifying the parent lifetimes that this Use has retired.
 func (u *useBorrow) release(diagnostic error) {
 	for _, stop := range u.stops {
 		stop()
@@ -80,7 +74,7 @@ func (u *useBorrow) release(diagnostic error) {
 	u.members = nil
 	u.index = memberIndex{}
 	u.instanceHolds = nil
-	u.reach = nil
+	u.reachable = nil
 	u.stops = nil
 	u.hostResource = frame.ResourceHandle{}
 	u.ownerResource = frame.ResourceHandle{}
@@ -105,7 +99,6 @@ func (u Use) Close(ctx context.Context) (frame.CloseOutcome, error) {
 	return u.borrow.join(ctx, u.borrow.retirement.Attempt(), causes)
 }
 
-// join reports the close of the Use's Lifetime and then how this attempt ended.
 func (u *useBorrow) join(ctx context.Context, attempt *operation.Completion[struct{}], causes *frame.CloseCauses) (frame.CloseOutcome, error) {
 	outcome, err := u.lifetime.BeginClose(frame.ErrClosed).Wait(ctx)
 	if !outcome.Released {
@@ -119,8 +112,8 @@ func (u *useBorrow) join(ctx context.Context, attempt *operation.Completion[stru
 	return outcome, causes.Join(err)
 }
 
-// WaitRetired joins the original exit, including stable execution-protection
-// settlement and removal of Host references. It never starts a second cleanup.
+// WaitRetired waits until the Use has released its instances and settled its
+// approval. It does not start the close.
 func (u Use) WaitRetired(ctx context.Context) (frame.CloseOutcome, error) {
 	if u.borrow == nil {
 		return frame.CloseOutcome{}, frame.ErrInvalid

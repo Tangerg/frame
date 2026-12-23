@@ -8,8 +8,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// UseApproval is the durable record of one surviving execution's Use. Its
-// member names are a storage contract: a store may index them.
+// UseApproval is the stored record of one surviving execution's Use. A store
+// may index the JSON names, so changing them breaks stored data.
 type UseApproval struct {
 	ID              string          `json:"id"`
 	ParentID        string          `json:"parentId,omitzero"`
@@ -65,13 +65,11 @@ func (a UseApproval) Validate() error {
 	return a.Binding.Validate()
 }
 
-// ExecutionProtection persists an approved range before a surviving execution
-// domain receives it. ApproveUse reports the original commit conclusion; only
-// NotCommitted proves that no approval can commit later. A committed approval or
-// an indeterminate response requires SettleUse after physical exit. SettleUse must
-// release the exact original approval in its Host epoch or prove it cannot
-// commit. It runs after ApproveUse returns or its goroutine exits. Both methods
-// must finish their writes before settlement can be conclusive.
+// ExecutionProtection stores the approval of a Use before its surviving
+// execution may start. ApproveUse may return NotCommitted only when the
+// approval can never commit. SettleUse runs after ApproveUse has ended, for
+// an approval that committed or may have committed, and must release it or
+// prove that it can never commit.
 type ExecutionProtection interface {
 	ApproveUse(context.Context, UseApproval) (CommitState, error)
 	SettleUse(context.Context, UseApproval, frame.ReleaseProof) error

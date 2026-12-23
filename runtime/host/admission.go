@@ -14,17 +14,13 @@ import (
 	"github.com/samber/lo"
 )
 
-// UseOwner binds an identity to a reader of the original business records.
-// Held must read the current committed releases for the queried installation.
-// Registration copies the binding. The reader must keep the same authority
-// for its lifetime, even as its business records change.
+// UseOwner reports which releases a business owner still holds. Held must read
+// the committed records every time.
 type UseOwner struct {
 	ID   string
 	Held func(context.Context, frame.InstallationID) ([]framevalue.Digest, error)
 }
 
-// RetainedDependency identifies the original business owner that still requires
-// an exact release. It is a fresh read projection, not another retention record.
 type RetainedDependency struct {
 	OwnerID    string           `json:"ownerId"`
 	Dependency frame.ReleaseRef `json:"dependency"`
@@ -40,8 +36,7 @@ const (
 	defaultMaxUseOwners = 256
 )
 
-// Admission serializes new uses with changes and bounded storage commits. Its
-// state mutex is never held during storage, execution or consumer code.
+// Admission serializes new uses with installation changes and storage commits.
 type Admission struct{ *admissionState }
 
 type admissionState struct {
@@ -55,8 +50,6 @@ type admissionState struct {
 	recovery     *recoveryReport
 }
 
-// Reports are immutable recovery identities. Additional reports retain the
-// original cause, so old observations cannot retain later error graphs.
 type recoveryReport struct {
 	cause      error
 	detail     func() string
@@ -82,8 +75,6 @@ const (
 	maintenanceAdmission admissionKind = "maintenance"
 )
 
-// The proof expires with its original gate interval. Maintenance must not
-// authorize new mutations while recovery has sealed normal admission.
 type admissionProof struct {
 	owner  *admissionState
 	kind   admissionKind
@@ -98,8 +89,8 @@ func NewAdmission() Admission {
 	return admission
 }
 
-// NewAdmissionWithLimits bounds scope and business-owner records. A fenced
-// scope retains its generation and still occupies capacity.
+// NewAdmissionWithLimits selects the default for a zero limit. A fenced scope
+// still counts against MaxScopes.
 func NewAdmissionWithLimits(limits AdmissionLimits) (Admission, error) {
 	var err error
 	if limits.MaxScopes, err = frame.ResolveLimit("scopes", limits.MaxScopes, defaultMaxScopes); err != nil {
@@ -115,9 +106,7 @@ func NewAdmissionWithLimits(limits AdmissionLimits) (Admission, error) {
 	}}, nil
 }
 
-// acquire takes the single admission slot; the caller must call the returned
-// release exactly once.
-func (a *admissionState) acquire(ctx context.Context) (func(), error) {
+func (a *admissionState) acquire(ctx context.Context) (release func(), err error) {
 	if a == nil {
 		return nil, frame.ErrInvalid
 	}
@@ -129,7 +118,7 @@ func (a *admissionState) acquire(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, frame.ContextError(ctx)
 	}
-	release := func() { <-a.slot }
+	release = func() { <-a.slot }
 	if err := frame.ContextError(ctx); err != nil {
 		release()
 		return nil, err
@@ -137,15 +126,16 @@ func (a *admissionState) acquire(ctx context.Context) (func(), error) {
 	return release, nil
 }
 
-// Admit supplies proof of this exact bounded admission to trusted storage and
-// binding validation. Its callback must not reenter the gate or invoke a plugin.
-// A retained context stops authorizing work when the callback returns.
+// Admit runs apply alone: nothing else is admitted until it returns. The
+// context that apply receives proves the admission and stops proving it when
+// apply returns. apply must not call the Admission again or run plugin code.
 func (a *admissionState) Admit(ctx context.Context, apply func(context.Context) error) error {
 	return a.run(ctx, mutationAdmission, apply)
 }
 
-// Maintenance uses the same gate while recovery is required. Its caller may
-// only settle original operations, seal authority or release existing resources.
+// Maintenance is Admit, except that it also works while recovery is required.
+// apply may only settle existing operations, fence authority or release
+// resources.
 func (a *admissionState) Maintenance(ctx context.Context, apply func(context.Context) error) error {
 	return a.run(ctx, maintenanceAdmission, apply)
 }
@@ -201,8 +191,6 @@ func (a *admissionState) RequireRecovery(cause error) {
 	if cause == nil {
 		cause = ErrRecoveryRequired
 	}
-	// Publish the fence before running caller code. Every snapshot shares
-	// the first cause's immutable diagnostic, even as the count advances.
 	a.recovery = &recoveryReport{cause: cause, detail: sync.OnceValue(func() string { return frame.Diagnostic(cause) })}
 }
 
@@ -219,8 +207,8 @@ func (a *admissionState) recoveryErrorLocked() error {
 	return a.recovery
 }
 
-// Recover supplies maintenance admission while restore checks the original
-// evidence. It only clears the barrier it observed before calling restore.
+// Recover runs restore under Maintenance and ends the required recovery if
+// restore succeeds. A failure that is reported meanwhile keeps it required.
 func (a *admissionState) Recover(ctx context.Context, restore func(context.Context) error) error {
 	if restore == nil {
 		return frame.ErrInvalid
@@ -272,7 +260,6 @@ func (a *admissionState) registerUseOwners(owners []UseOwner) error {
 	if len(owners) > a.limits.MaxUseOwners-len(a.owners) {
 		return fmt.Errorf("%w: use owners", frame.ErrCapacity)
 	}
-	// A storage read can still be traversing the previous registration.
 	next := slices.Concat(a.owners, owners)
 	slices.SortFunc(next, func(x, y UseOwner) int { return cmp.Compare(x.ID, y.ID) })
 	for i := 1; i < len(next); i++ {
@@ -284,9 +271,8 @@ func (a *admissionState) registerUseOwners(owners []UseOwner) error {
 	return nil
 }
 
-// Retained observes the current business records even during recovery. Only
-// the destructive decision that relies on absence may turn a read failure
-// into a recovery barrier.
+// Retained also works while recovery is required. Unlike CheckUnused, it does
+// not require recovery when a read fails.
 func (a *admissionState) Retained(ctx context.Context, id frame.InstallationID) ([]RetainedDependency, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
@@ -334,8 +320,6 @@ func (a *admissionState) untrusted(failure error) error {
 	return errors.Join(ErrRecoveryRequired, failure)
 }
 
-// Cancellation can accompany a real storage failure. Only an error composed
-// entirely of this request's cancellation is safe to leave outside recovery.
 func onlyRequestCancellation(ctx context.Context, err error) bool {
 	if ctx.Err() == nil || err == nil {
 		return false
@@ -351,8 +335,9 @@ func onlyRequestCancellation(ctx context.Context, err error) bool {
 	}
 }
 
-// Destructive decisions rely on the complete owner set. Once one can observe
-// absence, a late owner cannot introduce references to an already removed release.
+// CheckUnused refuses while a business owner holds a release of the
+// installation. RegisterUseOwner fails after the first check. A failed read
+// requires recovery.
 func (a *admissionState) CheckUnused(ctx context.Context, id frame.InstallationID) error {
 	if err := frame.ContextError(ctx); err != nil {
 		return err

@@ -58,11 +58,9 @@ func (s *Server) serve(ctx context.Context, listener *controlListener) (returned
 	}
 }
 
-// servedConnection is one admitted client of a Server.
 type servedConnection struct {
 	controlConnection
 	timeout time.Duration
-	// release returns the slot that this connection occupies.
 	release func()
 }
 
@@ -82,8 +80,6 @@ func (s *Server) handle(ctx context.Context, connection net.Conn, release func()
 	client.refuse(frame.ErrInvalid)
 }
 
-// request bounds only the arrival of the request. The operation that it selects
-// may take longer.
 func (c *servedConnection) request() (controlRequest[jsontext.Value], error) {
 	var request controlRequest[jsontext.Value]
 	if err := c.SetReadDeadline(time.Now().Add(c.timeout)); err != nil {
@@ -91,9 +87,6 @@ func (c *servedConnection) request() (controlRequest[jsontext.Value], error) {
 	}
 	line, err := c.readLine()
 	if err != nil {
-		return request, err
-	}
-	if err := c.SetReadDeadline(time.Time{}); err != nil {
 		return request, err
 	}
 	return decodeControl[controlRequest[jsontext.Value]](line)
@@ -113,8 +106,6 @@ func reply[R controlResult](c *servedConnection, result R, failure error) error 
 	return err
 }
 
-// keep confirms the attachment that now owns this connection. It lasts as long
-// as its process, so it occupies no slot and has no deadline.
 func (c *servedConnection) keep() error {
 	if err := reply(c, accepted(true), nil); err != nil {
 		return err

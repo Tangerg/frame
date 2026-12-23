@@ -8,14 +8,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// directoryLockName is the file whose handle excludes other owners of a
-// directory: Windows cannot lock a directory handle without also excluding
-// the owner's own writes inside it.
+// Windows cannot lock a directory without also excluding the owner's own writes
+// inside it.
 const directoryLockName = ".frame-lock"
 
-// LockFile holds the original regular file at path, creating it if necessary,
-// without write or delete sharing until the returned handle closes. No other
-// owner can open or replace it meanwhile.
 func LockFile(path string) (*os.File, error) {
 	file, err := openAuthority(path, windows.FILE_SHARE_READ)
 	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
@@ -24,8 +20,6 @@ func LockFile(path string) (*os.File, error) {
 	return file, err
 }
 
-// LockDirectory holds root's lock file. The name is resolved again by path, so
-// the opened file must be the entry inside the original root.
 func LockDirectory(root *os.Root) (*os.File, error) {
 	lock, err := LockFile(filepath.Join(root.Name(), directoryLockName))
 	if err != nil {
@@ -42,8 +36,6 @@ func LockDirectory(root *os.Root) (*os.File, error) {
 	return lock, nil
 }
 
-// AdmitFile creates path if necessary and refuses anything but an original
-// regular file. Sharing reads and writes leaves the file to its live owner.
 func AdmitFile(path string) error {
 	file, err := openAuthority(path, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE)
 	if err != nil {

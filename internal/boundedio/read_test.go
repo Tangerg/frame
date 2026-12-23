@@ -76,7 +76,6 @@ func TestCopyKeepsTheProbeOutOfTheDestination(t *testing.T) {
 	}
 }
 
-// A borrowed line is copied here because its buffer returns to the reader.
 func borrowLine(reader *bufio.Reader, limit int) ([]byte, error) {
 	var line []byte
 	err := boundedio.BorrowLine(reader, func(size int, _ bool) bool { return size <= limit }, func(borrowed []byte) error {

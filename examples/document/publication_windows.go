@@ -9,9 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// NTFS offers no directory flush, so publication renames with write-through.
-// The original root pins the directory name; the rename stays on its volume and
-// refuses an existing destination.
+// NTFS has no directory flush, so the rename itself writes through.
 func (s *PublicationStore) publish(from, to string) error {
 	if !filepath.IsLocal(from) || !filepath.IsLocal(to) || filepath.Base(from) != from || filepath.Base(to) != to {
 		return fs.ErrInvalid

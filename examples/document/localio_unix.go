@@ -4,6 +4,5 @@ package document
 
 import "syscall"
 
-// A FIFO may replace a checked path. Opening must not wait for a writer before
-// the regular-file check.
+// Without it, opening a FIFO waits for a writer.
 const nonblockingOpen = syscall.O_NONBLOCK

@@ -15,8 +15,6 @@ const (
 	functionRefType  = 0x70
 )
 
-// Wazero validates the module. The profile bounds tables separately from
-// linear memory and reserves all guest execution for the original query.
 func (d *Driver) admitModuleSections(module []byte) error {
 	sections, ok := bytes.CutPrefix(module, []byte(coreModuleHeader))
 	if !ok {
@@ -47,14 +45,14 @@ func (d *Driver) admitFunctionTable(table []byte) error {
 	if width > 0 && count == 0 {
 		return nil
 	}
-	if d.abi.tableElements == 0 {
+	if d.abi.maxTableElements == 0 {
 		return fmt.Errorf("%w: %s forbids tables", frame.ErrContractMismatch, d.abi.profile)
 	}
 	if count != 1 || width < 1 || len(table[width:]) < 3 || table[width] != functionRefType {
 		return fmt.Errorf("%w: %s admits at most one function table", frame.ErrContractMismatch, d.abi.profile)
 	}
 	initial, width := binary.Uvarint(table[width+2:])
-	if width < 1 || width > binary.MaxVarintLen32 || initial > uint64(d.abi.tableElements) {
+	if width < 1 || width > binary.MaxVarintLen32 || initial > uint64(d.abi.maxTableElements) {
 		return fmt.Errorf("%w: %s table elements", frame.ErrCapacity, d.abi.profile)
 	}
 	return nil

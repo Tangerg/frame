@@ -22,8 +22,6 @@ const (
 	sqliteReservedPrefix = "sqlite_"
 )
 
-// The grant is derived from the original schema declaration, never supplied as
-// a second list of tables. Once Open returns, it cannot acquire new relations.
 type schemaWriteSet struct {
 	relations map[string]struct{}
 }
@@ -62,8 +60,7 @@ func (s schemaWriteSet) authorize(action modernc.AuthorizerActionCode, first, se
 	}
 }
 
-// SQLite folds ASCII identifiers; Unicode case folding would grant authority
-// over distinct names that SQLite itself does not consider equivalent.
+// SQLite ignores case in identifiers only for ASCII letters.
 func sqliteIdentifier(name string) string {
 	return strings.Map(func(character rune) rune {
 		if character >= 'A' && character <= 'Z' {
@@ -83,8 +80,7 @@ func (a *schemaAdmission) authorize(action modernc.AuthorizerActionCode, first, 
 	if sqliteIdentifier(database) == mainDatabaseName {
 		switch action {
 		case modernc.AuthCreateTable, modernc.AuthCreateView:
-			// Virtual modules can write outside their declared relation, so
-			// only SQLite-owned tables and views can acquire this grant.
+			// A virtual table module can write to other tables.
 			return a.admitRelation(first)
 		case modernc.AuthCreateIndex, modernc.AuthCreateTrigger:
 			if a.writes.contains(second) {
@@ -98,8 +94,8 @@ func (a *schemaAdmission) authorize(action modernc.AuthorizerActionCode, first, 
 				return modernc.AuthorizerOK
 			}
 		case modernc.AuthInsert, modernc.AuthUpdate, modernc.AuthDelete:
-			// SQLite's DDL writes its own catalog. Direct catalog DML remains
-			// prohibited by SQLite; this grant cannot enable writable_schema.
+			// CREATE writes SQLite's own catalog. SQLite itself refuses
+			// direct writes to it.
 			name := sqliteIdentifier(first)
 			if name == sqliteMasterName || name == sqliteSchemaName {
 				return modernc.AuthorizerOK
@@ -112,8 +108,7 @@ func (a *schemaAdmission) authorize(action modernc.AuthorizerActionCode, first, 
 func (a *schemaAdmission) admitRelation(name string) modernc.AuthorizerReturnCode {
 	name = sqliteIdentifier(name)
 	if name == sqliteSequenceName {
-		// AUTOINCREMENT owns this engine-maintained projection; applications
-		// must not gain authority to reset another table's sequence.
+		// SQLite writes this table itself for AUTOINCREMENT.
 		return modernc.AuthorizerOK
 	}
 	if strings.HasPrefix(name, sqliteReservedPrefix) || a.existing.contains(name) {
@@ -191,10 +186,6 @@ func readSchemaRelations(ctx context.Context, connection *sql.Conn) (schemaWrite
 	return result, rows.Err()
 }
 
-func (o Owner) withinSchema(tx Executor, apply func(Executor) error) error {
-	access, ok := tx.(*transactionAccess)
-	if !ok {
-		return errors.New("sqlite: schema grant requires its original transaction")
-	}
-	return access.withPolicy(o.schema.authorize, apply)
+func (o Owner) withinSchema(tx *transactionAccess, apply func(Executor) error) error {
+	return tx.withPolicy(o.schema.authorize, apply)
 }

@@ -34,7 +34,6 @@ func TestBoundedArchiveDirectory(t *testing.T) {
 	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, frame.ErrCapacity) {
 		t.Fatal(err)
 	}
-	// A small count in the end record must not hide additional physical entries.
 	const endBytes = 22
 	end := data.Bytes()[data.Len()-endBytes:]
 	binary.LittleEndian.PutUint16(end[8:], 1)
@@ -152,6 +151,9 @@ func TestStagingWritesEachChunkBeforeReadingTheNext(t *testing.T) {
 		return 0, io.EOF
 	}))
 	testcheck.NoError(t, staged.writeFile(t.Context(), name, privateFileMode, reader))
+	staged.limits.MaxExpandedBytes = staged.bytes + 1
+	err = staged.writeFile(t.Context(), "larger.txt", privateFileMode, strings.NewReader("larger"))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "staging beyond the expanded bytes")
 }
 
 func TestBoundedReadReportsCapacityAndPreservesCancellation(t *testing.T) {

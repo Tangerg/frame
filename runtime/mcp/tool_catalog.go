@@ -33,8 +33,6 @@ const listToolsMethod = "tools/list"
 
 func refuseCatalogRefresh(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
-		// An SDK header refresh must not reopen the bounded discovery or replay
-		// a command after its binding was admitted.
 		if method == listToolsMethod {
 			return nil, fmt.Errorf("%w: MCP catalog discovery is closed", frame.ErrClosed)
 		}
@@ -42,7 +40,6 @@ func refuseCatalogRefresh(next sdk.MethodHandler) sdk.MethodHandler {
 	}
 }
 
-// Discovery can verify or refuse the frozen contract, never add a callable name.
 func (c toolCatalog) discover(ctx context.Context, session *sdk.ClientSession) error {
 	found := make(map[string]bool, len(c.required))
 	cursor := ""
@@ -76,8 +73,6 @@ type toolRequirement struct {
 	readOnly bool
 }
 
-// A server has one tool per name even when several exports expose it.
-// Full-result views impose no requirement on its structured output schema.
 type toolRequirements map[string]toolRequirement
 
 func (r toolRequirements) admit(export string, method frame.Method, result ToolResult) error {
@@ -120,19 +115,11 @@ func (r toolRequirements) admit(export string, method frame.Method, result ToolR
 	return nil
 }
 
-// bindPage binds one page's declared tools; found carries the names earlier
-// pages bound, so a tool repeated across pages is refused.
 func (r toolRequirements) bindPage(tools []*sdk.Tool, found map[string]bool) error {
 	for _, tool := range tools {
-		if tool == nil {
-			return fmt.Errorf("%w: null MCP tool", frame.ErrContractMismatch)
-		}
 		required, declared := r[tool.Name]
 		if !declared {
 			continue
-		}
-		if found[tool.Name] {
-			return fmt.Errorf("%w: duplicate MCP tool %q", frame.ErrContractMismatch, tool.Name)
 		}
 		if err := required.bind(tool); err != nil {
 			return err
@@ -165,6 +152,6 @@ func (r toolRequirement) bind(tool *sdk.Tool) error {
 }
 
 func matchesSchema(declared value.JSON, advertised any) bool {
-	actual, err := sdkValue(advertised)
+	actual, err := value.EncodeJSON(advertised)
 	return err == nil && declared == actual
 }

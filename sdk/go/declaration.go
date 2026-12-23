@@ -9,8 +9,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// ReleaseRef names the exact release installed under one installation. Unit
-// and export references compose it, so every reference spells it once.
 type ReleaseRef struct {
 	InstallationID InstallationID    `json:"installationId"`
 	Release        framevalue.Digest `json:"release"`
@@ -30,8 +28,7 @@ func (r ReleaseRef) compare(other ReleaseRef) int {
 	return cmp.Or(cmp.Compare(r.InstallationID, other.InstallationID), r.Release.Compare(other.Release))
 }
 
-// CompactReleases orders releases and drops repeats, so equal retention reads
-// compare equal however their owners listed them.
+// CompactReleases sorts releases and drops repeats.
 func CompactReleases(values []ReleaseRef) []ReleaseRef {
 	result := slices.Clone(values)
 	slices.SortFunc(result, ReleaseRef.compare)
@@ -56,7 +53,6 @@ func (r UnitRef) Compare(other UnitRef) int {
 	return cmp.Or(r.ReleaseRef.compare(other.ReleaseRef), cmp.Compare(r.UnitID, other.UnitID))
 }
 
-// Export names one export of this exact unit release.
 func (r UnitRef) Export(name string, contract ContractRef) ExportRef {
 	return ExportRef{UnitRef: r, Export: name, Contract: contract}
 }
@@ -83,7 +79,6 @@ func (r ExportRef) Compare(other ExportRef) int {
 	return cmp.Or(r.UnitRef.Compare(other.UnitRef), cmp.Compare(r.Export, other.Export))
 }
 
-// ImportRequirement is the portable slot a package describes and a binding satisfies.
 type ImportRequirement struct {
 	Slot     string      `json:"slot"`
 	Contract ContractRef `json:"contract"`
@@ -97,14 +92,13 @@ func (r ImportRequirement) Validate() error {
 	return r.Contract.Validate()
 }
 
-// ImportDeclaration can fix the providers for a slot in this Host. A nil Fixed
-// leaves selection open. An explicit empty slice fixes an optional slot to absence.
+// ImportDeclaration can fix the providers of a slot. A nil Fixed leaves
+// selection open. An empty Fixed leaves an optional slot without a provider.
 type ImportDeclaration struct {
 	ImportRequirement
 	Fixed []ExportRef `json:"fixed,omitzero"`
 }
 
-// DeclareImports projects package requirements into a Host without fixing installation identities.
 func DeclareImports(requirements []ImportRequirement) []ImportDeclaration {
 	if requirements == nil {
 		return nil
@@ -131,7 +125,7 @@ var (
 	ErrServiceCardinality = fmt.Errorf("%w: service import has multiple providers", ErrInvalid)
 )
 
-// An empty provider set is an explicit absence, admitted only for optional slots.
+// ValidateProviders accepts an empty set only for an optional slot.
 func (d ImportRequirement) ValidateProviders(providers []ExportRef) error {
 	if !d.Optional && len(providers) == 0 {
 		return ErrRequiredProvider
@@ -160,8 +154,8 @@ type ExportDeclaration struct {
 	Contract ContractRef `json:"contract"`
 }
 
-// UnitDeclaration is immutable release metadata. Fixed slots are wired by the
-// declaration itself; every other import is resolved when a binding is planned.
+// UnitDeclaration describes one unit of a release. The imports it does not
+// fix are resolved when a binding is planned.
 type UnitDeclaration struct {
 	ID      UnitID              `json:"id"`
 	Profile Profile             `json:"profile"`
@@ -182,8 +176,7 @@ func (d UnitDeclaration) ImportSlot(slot string) (ImportDeclaration, bool) {
 	return lo.Find(d.Imports, func(declared ImportDeclaration) bool { return declared.Slot == slot })
 }
 
-// RequirePortable refuses a native contract in any slot or export. A unit that
-// runs outside the Host process cannot share a native Go value with it.
+// RequirePortable refuses a native contract in any slot or export.
 func (d UnitDeclaration) RequirePortable() error {
 	for _, required := range d.Imports {
 		if required.Contract.Mode != PortableMode {
@@ -198,7 +191,6 @@ func (d UnitDeclaration) RequirePortable() error {
 	return nil
 }
 
-// DeclaresPoint reports whether these exports authorize additional members of the Point.
 func DeclaresPoint(exports []ExportDeclaration, contract ContractRef) bool {
 	return contract.Kind == PointKind && slices.ContainsFunc(exports, func(export ExportDeclaration) bool { return export.Contract == contract })
 }

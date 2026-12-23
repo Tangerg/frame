@@ -39,8 +39,8 @@ func dialControl(ctx context.Context, path string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A predictable pipe name is routing information. Authenticate the exact
-	// kernel object before writing credentials or an attempt to it.
+	// Any local process can create a pipe of this name, so its owner is
+	// checked.
 	handle := windows.Handle(connection.(interface{ Fd() uintptr }).Fd())
 	descriptor, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {

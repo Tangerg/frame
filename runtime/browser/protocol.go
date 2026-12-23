@@ -1,6 +1,6 @@
-// Package browser defines the Go-owned browser execution protocol. A Runtime
-// materializes approved plans; these messages never delegate provider selection.
-// They name what the other side already holds and copy none of its facts.
+// Package browser runs plugin units in browser documents. The Runtime in a
+// document prepares the plans that the Host approved and never chooses a
+// provider.
 package browser
 
 import (
@@ -10,8 +10,8 @@ import (
 )
 
 // ExitScope names what exits as one: an execution with all its Uses, or one Use
-// with the Uses delegated through it. A Runtime is admitted to a scope before it
-// runs anything there, and states the scope's exit once.
+// with the Uses delegated through it. The Runtime needs Admit before it runs
+// anything in a scope, and states the scope's exit once.
 type ExitScope struct {
 	ExecutionID string `json:"executionId"`
 	UseID       string `json:"useId,omitempty"`
@@ -22,9 +22,9 @@ type RemoteImport struct {
 	Token  string          `json:"token"`
 }
 
-// An approved slot carries exactly one source. Local names an object that this
-// Runtime has already prepared. An absent optional slot retains the contract the
-// Host approved without a provider.
+// Import is one approved slot with exactly one source. Local names an object
+// that this Runtime has prepared. Absent is the contract of an optional slot
+// that has no provider.
 type Import struct {
 	Slot   string             `json:"slot"`
 	Local  string             `json:"local,omitempty"`
@@ -50,19 +50,16 @@ type LocalPlan struct {
 	Unit        PlannedUnit `json:"unit"`
 }
 
-// PollRequest reads the current projection. After names the Revision a caller
-// has already observed; the Host then holds the read for a bounded time until
-// the projection advances past it.
+// PollRequest asks for the projection. With After, the Host waits a bounded
+// time for a revision other than After.
 type PollRequest struct {
 	After string `json:"after,omitzero"`
 }
 
-// Poll is a complete pending projection, not an event log. A missed response
-// cannot lose a plan or fence; their original owners remove settled entries.
-// Revision advances whenever the projection gains a plan or fence or its Realm
-// seals, so a caller holding a projection waits only for work it has not seen.
-// A fence asks for the exit of exactly the scope it names. A Realm is Sealed for
-// good, including once an earlier Host opened it, and then admits only cleanup.
+// Poll is everything that is pending, not a list of events, so a lost
+// response loses nothing. Revision changes when a plan or fence is added and
+// when the Realm is sealed. A fence asks for the exit of exactly the scope
+// that it names. A sealed Realm starts nothing new and stays sealed.
 type Poll struct {
 	Realm    framehost.RealmID `json:"realm"`
 	Revision string            `json:"revision"`
@@ -89,14 +86,14 @@ type Candidate struct {
 	MetadataJSON  string          `json:"metadataJson"`
 }
 
-// PointRead names the membership of one Point that a choice was made from.
+// PointRead names the revision of a Point that a choice was made from.
 type PointRead struct {
 	Point    frame.ContractRef `json:"point"`
 	Revision string            `json:"revision"`
 }
 
-// Snapshot is one consistent read of the requested Points. It reserves nothing:
-// an acquisition repeats its Reads, and the Host refuses them once one has moved.
+// Snapshot is one consistent read of some Points. It reserves nothing: the Host
+// refuses an acquisition when one of its Reads is no longer current.
 type Snapshot struct {
 	Reads      []PointRead `json:"reads"`
 	Candidates []Candidate `json:"candidates"`
@@ -108,19 +105,18 @@ type Selection struct {
 	PublicationIDs []string          `json:"publicationIds"`
 }
 
-// CommandID names one creation that a Runtime asks its Host for: a Use or a
-// publication. A slot holds one command at a time, and the next one in it takes
-// a higher Turn, counted from one. The last Turn of a slot therefore refuses
-// every copy of an earlier request, however late it arrives. A Runtime moves a
-// slot on once it will neither repeat nor withdraw the command in it. The range
-// of Slot bounds what the Host remembers of one Realm.
+// CommandID names one creation that a Runtime asks for: a Use or a
+// publication. A slot holds one command at a time. The next one takes a
+// higher Turn, counted from one, and the Host then refuses every late copy of
+// the earlier ones. Reuse a slot only when its command needs neither a repeat
+// nor a withdrawal any more.
 type CommandID struct {
 	Slot uint16 `json:"slot"`
 	Turn uint32 `json:"turn"`
 }
 
-// AcquireRequest asks for one Use of the selected publications. Reads covers
-// every Point the choice looked at, including those it selected nothing from.
+// AcquireRequest asks for one Use of the selected publications. Reads names
+// every Point that the choice looked at, also those it selected nothing from.
 // The exit of Owner also ends the Use.
 type AcquireRequest struct {
 	Command    CommandID   `json:"command"`
@@ -129,20 +125,19 @@ type AcquireRequest struct {
 	Selections []Selection `json:"selections"`
 }
 
-// AcquiredUse names one Use and its objects in selection order. It carries no
-// authority: a Runtime may touch the objects only once it is admitted to the Use.
+// AcquiredUse names one Use and its objects in selection order. The Runtime
+// needs Admit before it touches the objects.
 type AcquiredUse struct {
 	ID      string    `json:"id"`
 	Owner   ExitScope `json:"owner"`
 	Objects []string  `json:"objects"`
 }
 
-// Scope names this Use for admission, delegation and exit.
 func (u AcquiredUse) Scope() ExitScope {
 	return ExitScope{ExecutionID: u.Owner.ExecutionID, UseID: u.ID}
 }
 
-// PublicationRequest offers one more member of a Point the Unit declares.
+// PublicationRequest adds a member to a Point that the unit declares.
 type PublicationRequest struct {
 	Command      CommandID               `json:"command"`
 	ExecutionID  string                  `json:"executionId"`
@@ -152,7 +147,7 @@ type PublicationRequest struct {
 }
 
 // RouteGrant names the Use that carries a native event between two of its
-// members. The application delivers it; no control method returns one.
+// members. No control method returns it: the application must deliver it.
 type RouteGrant struct {
 	Contract frame.ContractRef `json:"contract"`
 	Use      ExitScope         `json:"use"`

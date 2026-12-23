@@ -11,9 +11,6 @@ import (
 
 var errIncompleteRetainedEvidence = errors.New("sqlite: incomplete retained submission evidence")
 
-// scanSubmission reads one retained submission and its original request. The
-// schema refuses a record that no transition can write; only the digest tells
-// whether the request is still the one that was prepared.
 func (o Owner) scanSubmission(row rowScanner) (Settlement, []byte, error) {
 	settlement := Settlement{ID: SubmissionID{Store: o.store.id, Owner: o.id}}
 	var digest string
@@ -34,9 +31,6 @@ func (o Owner) scanSubmission(row rowScanner) (Settlement, []byte, error) {
 	return settlement, request, nil
 }
 
-// Submissions are issued in sequence and compacted from the front. The two
-// watermarks therefore name every retained one, and a matching number of rows
-// proves that none is lost.
 type submissionRange struct {
 	issued    uint64
 	compacted uint64
@@ -76,8 +70,6 @@ type submissionLedger struct {
 	settledThrough uint64
 }
 
-// scanLedger proves that every retained submission is present with its original
-// request. It leaves their evidence unread, which can be as large.
 func (o Owner) scanLedger(ctx context.Context, tx Reader) (submissionLedger, error) {
 	submissions, err := o.readSubmissionRange(ctx, tx)
 	if err != nil {

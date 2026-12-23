@@ -1,3 +1,3 @@
-// Package value defines immutable wire values, their content identities and
-// the portable JSON and schema profile every runtime admits them against.
+// Package value defines immutable wire values and the portable JSON and
+// schema profile that admits them.
 package value

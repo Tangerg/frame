@@ -9,8 +9,6 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// emptyConfiguration is the public configuration of a unit whose installation
-// projects nothing to the browser.
 const emptyConfiguration = `{}`
 
 func (b *Bridge) plannedUnit(ctx context.Context, setup framehost.Setup) (PlannedUnit, error) {
@@ -60,9 +58,6 @@ func (b *Bridge) publicConfiguration(ctx context.Context, setup framehost.Setup)
 	return string(configuration), nil
 }
 
-// plannedImport projects one approved import: an object of this Realm, a
-// Portable transport bound by RemoteSource, or an accepted absence. The Host
-// has already matched each provider's contract to the requirement.
 func (b *Bridge) plannedImport(ctx context.Context, setup framehost.Setup, declaration frame.ImportRequirement) (Import, error) {
 	values, err := setup.Imports(declaration.Slot)
 	if err != nil {

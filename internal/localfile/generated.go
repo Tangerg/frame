@@ -9,8 +9,6 @@ import (
 
 const generatedFilePattern = ".frame-generated-*"
 
-// Readers and existing hard links must retain the previous file until all bytes
-// are ready, so replacement happens only after the staged file is closed.
 func WriteGenerated(path string, body []byte) (err error) {
 	info, err := os.Lstat(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

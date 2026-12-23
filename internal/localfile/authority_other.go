@@ -7,8 +7,6 @@ import (
 	"os"
 )
 
-// Platforms without a supported lock fail closed rather than claiming
-// exclusive ownership.
 var errUnsupportedLock = errors.New("localfile: this platform has no supported authority lock")
 
 func LockFile(string) (*os.File, error)        { return nil, errUnsupportedLock }

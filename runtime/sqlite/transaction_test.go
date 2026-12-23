@@ -27,9 +27,6 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// The Store keeps its original authority and gate. Only the database/sql
-// connection boundary is decorated; every successful SQL statement still runs
-// against the real SQLite file, including commits whose acknowledgement is lost.
 type transactionFault struct {
 	opened          func()
 	beforeExec      func(string) error
@@ -56,8 +53,6 @@ func (c *faultConnection) RegisterAuthorizer(authorizer modernc.AuthorizerFn) er
 	return nil
 }
 
-// sqliteConnection is every driver capability the database/sql pool and the
-// Store's statement policy use on a modernc connection.
 type sqliteConnection interface {
 	driver.Conn
 	driver.ConnBeginTx
@@ -148,8 +143,6 @@ func installTransactionFault(t *testing.T, store Store, fault transactionFault) 
 	return path
 }
 
-// InstallTransactionFault lets external tests compose the public Bridge with the
-// same real fault boundary, without adding an injection port to production.
 func InstallTransactionFault(t *testing.T, store Store, before, after func(string) error) {
 	t.Helper()
 	installTransactionFault(t, store, transactionFault{beforeExec: before, afterExec: after})
@@ -383,20 +376,20 @@ func TestUnacknowledgedPreparationIsDecidedByItsDurableRecord(t *testing.T) {
 	lost := errors.New("intent allocation acknowledgement lost")
 	for _, test := range []struct {
 		name           string
-		executed       bool // whether SQLite received the COMMIT
+		commitReceived bool
 		unreadable     bool
 		sequence, next uint64
 	}{
-		{name: "committed", executed: true, sequence: 1, next: 2},
+		{name: "committed", commitReceived: true, sequence: 1, next: 2},
 		{name: "rolled back", next: 1},
-		{name: "unreadable", executed: true, unreadable: true},
+		{name: "unreadable", commitReceived: true, unreadable: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store, owner, admission := testStore(t)
 			var committing, rolledBack atomic.Bool
 			installTransactionFault(t, store, transactionFault{
 				beforeExec: func(query string) error {
-					if query == "COMMIT" && !test.executed && committing.CompareAndSwap(false, true) ||
+					if query == "COMMIT" && !test.commitReceived && committing.CompareAndSwap(false, true) ||
 						query == "ROLLBACK" && rolledBack.CompareAndSwap(false, true) ||
 						query == "BEGIN" && test.unreadable {
 						return lost
@@ -732,6 +725,35 @@ func cursorFaultDatabase(t *testing.T, fault transactionFault) Database {
 	database.db.SetMaxIdleConns(1)
 	t.Cleanup(func() { testcheck.Check(t, database.Close()) })
 	return database
+}
+
+func TestInitializerKeepsWhatAnotherOneHasDoneSince(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.db")
+	schema := []string{`CREATE TABLE IF NOT EXISTS facts (value TEXT NOT NULL)`, `INSERT INTO facts VALUES('seed')`}
+	var initialized atomic.Bool
+	competitor := func(query string) error {
+		if query != "BEGIN IMMEDIATE" || !initialized.CompareAndSwap(false, true) {
+			return nil
+		}
+		database, err := OpenSchema(t.Context(), path, schema)
+		if err != nil {
+			return err
+		}
+		return errors.Join(database.RunInTx(t.Context(), func(ctx context.Context) error {
+			_, err := database.Executor(ctx).ExecContext(ctx, `DELETE FROM facts`)
+			return err
+		}), database.Close())
+	}
+	database := Database{databaseOwner: &databaseOwner{db: sql.OpenDB(&faultConnector{
+		driver: &modernc.Driver{}, dsn: storeDataSource(path), fault: transactionFault{beforeExec: competitor},
+	})}}
+	defer database.Close()
+	testcheck.NoError(t, database.installSchema(t.Context(), schema))
+	var count int
+	testcheck.NoError(t, databaseQuery(database, t.Context(), `SELECT count(*) FROM facts`).Scan(&count))
+	if !initialized.Load() || count != 0 {
+		t.Fatalf("a late initializer repeated the seed of another: initialized=%t count=%d", initialized.Load(), count)
+	}
 }
 
 func TestReadSnapshotJoinsOriginalNextAndCloseBeforeRestoringWriter(t *testing.T) {

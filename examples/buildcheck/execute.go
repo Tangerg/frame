@@ -65,14 +65,10 @@ func wrap(source SourceRevision, wrapper Around, next Next) Next {
 	}
 }
 
-// continuation is the single call an around wrapper may make to the next
-// stage while its own call is open. The wrapper's return joins that call, so a
-// continuation can never outlive or run after the wrapper that admitted it.
 type continuation struct {
-	mu    sync.Mutex
-	next  Next
-	owner context.Context
-	// original receives how the admitted call ended.
+	mu       sync.Mutex
+	next     Next
+	owner    context.Context
 	original chan error
 }
 
@@ -109,8 +105,6 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 	original := make(chan error, 1)
 	c.original, c.next = original, nil
 	c.mu.Unlock()
-	// A wrapper may run next in another goroutine and return its own report.
-	// Only an actual return from next can establish success.
 	err = frame.ErrCallbackExited
 	defer func() {
 		if recovered := recover(); recovered != nil {

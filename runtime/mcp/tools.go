@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -13,26 +12,26 @@ import (
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
-// ToolResult is what a member returns from its tool call.
+// ToolResult selects what a member returns from its tool call.
 type ToolResult uint8
 
 const (
 	// StructuredResult returns structuredContent and requires the tool to
 	// advertise the member's exact output schema.
 	StructuredResult ToolResult = iota
-	// EnvelopeResult returns the entire MCP result envelope, including
-	// unstructured content; the member's output declares that envelope.
+	// EnvelopeResult returns the whole MCP result, including its content. The
+	// member's output schema describes that result.
 	EnvelopeResult
 )
 
 func (r ToolResult) valid() bool { return r == StructuredResult || r == EnvelopeResult }
 
-// ToolConfig selects catalog admission and result projection.
-// MaxCatalogPages must be positive and bounds discovery, including empty pages.
+// ToolConfig configures Tools. MaxCatalogPages limits how many pages of the
+// tool list are read and must be positive.
 type ToolConfig struct {
 	MaxCatalogPages int
-	// Result chooses each member's result; nil chooses StructuredResult for
-	// every member. The choice is frozen at setup.
+	// Result is called during setup for each member. If it is nil, every member
+	// uses StructuredResult.
 	Result func(frame.ExportDeclaration, string) ToolResult
 }
 
@@ -69,18 +68,10 @@ func (p ToolConfig) bind(setup framehost.Setup, metadata transport.ExportMetadat
 	})
 }
 
-// Preserve the SDK's json.Number and its content-specific wire marshaling.
-func sdkValue(v any) (value.JSON, error) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return value.JSON{}, err
-	}
-	return value.ParseJSON(data)
-}
-
 const commandIDMetadataKey = frame.ProtocolNamespace + "commandID"
 
-// ToolError is an MCP tool's explicit failure. Result includes its content and metadata.
+// ToolError reports that the tool itself failed. Result is the whole MCP
+// result.
 type ToolError struct{ Result value.JSON }
 
 func (*ToolError) Error() string { return "mcp tool reported an error" }
@@ -113,7 +104,7 @@ func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, inv
 	if result.StructuredContent == nil {
 		return value.JSON{}, fmt.Errorf("%w: MCP tool %q omitted structuredContent", frame.ErrOutcomeUnknown, name)
 	}
-	reply, err = sdkValue(result.StructuredContent)
+	reply, err = value.EncodeJSON(result.StructuredContent)
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
 	}

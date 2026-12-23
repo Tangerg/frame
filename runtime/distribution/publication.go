@@ -41,8 +41,6 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		if err := localfile.SyncDirectory(s.root, "."); err != nil {
 			return err
 		}
-		// Publication and its original content claim are one admission. No
-		// collector can remove a candidate between publication and installation.
 		lease = s.claimRelease(release, &source)
 		return nil
 	})
@@ -57,12 +55,9 @@ func (s *storeAuthority) publishStaged(staged *staging, destination string) erro
 	if err := s.renameRelease(staged.name, destination); err != nil {
 		return err
 	}
-	// Some filesystems require a writable source directory for rename.
 	return sealEntry(staged.root, ".", staged.identity, sealedDirectoryMode)
 }
 
-// The admission gate keeps the original cached root in place through repair.
-// Sealing restores modes only; the sealed tree then has to prove its content.
 func (s *storeAuthority) resealCached(ctx context.Context, release Release, original fs.FileInfo) (err error) {
 	if original.Mode()&specialFileModes != 0 || !modesMatch(original.Mode(), sealedDirectoryMode) && !modesMatch(original.Mode(), privateDirectoryMode) {
 		return ErrIntegrity
@@ -85,7 +80,6 @@ func (s *storeAuthority) resealCached(ctx context.Context, release Release, orig
 	return nil
 }
 
-// Policy receives only detached metadata; it cannot rewrite verified content.
 func (s *storeAuthority) checkTrust(ctx context.Context, source Source, release Release) error {
 	return s.trust(ctx, source, release.snapshot())
 }

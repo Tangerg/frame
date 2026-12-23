@@ -29,7 +29,6 @@ const inputSchema = `{"type":"object","additionalProperties":false,"properties":
 const outputSchema = `{"type":"object","required":["n"],"properties":{"n":{"type":"integer"}}}`
 const exactResult = `{"n":9007199254740993}`
 
-// Invoked as a separate executable by the real Frame runner.
 func TestStdioPeer(t *testing.T) {
 	dir := os.Getenv("FRAME_MCP_TOOLS_FIXTURE")
 	if dir == "" {
@@ -184,7 +183,6 @@ func TestToolCannotWeakenApprovedContract(t *testing.T) {
 	testcheck.ErrorIs(t, fullResult[method.Name()].bind(&tool), nil, "host-selected result envelope")
 }
 
-// resultWhen chooses the envelope for the members a test selects.
 func resultWhen(envelope bool) ToolResult {
 	if envelope {
 		return EnvelopeResult
@@ -360,7 +358,6 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 }
 
 func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {
-	// Differently cased members are extensions; they cannot reclassify the outcome.
 	const result = `{"content":[{"type":"text","text":"ok","vendor":{"exact":9007199254740993}}],"runId":"original-run","isError":false,"IsError":true,"ResultType":"input_required"}`
 	service := toolWireService(t, "2025-11-25", result, EnvelopeResult, `{"type":"object","required":["content","runId"],"properties":{"content":{"type":"array"},"runId":{"type":"string"}}}`)
 	input, _ := value.ParseJSON([]byte(`{}`))
@@ -440,7 +437,6 @@ func (s fixtureSource) Program(context.Context, framehost.UnitBinding) (managed.
 	return s.program, nil
 }
 
-// Exercise the installed declaration, approved binding, durable launch and final exit proof.
 func checkExecution(t *testing.T, protocol transport.Protocol, capability frame.Capability, source func(*testing.T, string) managed.Program, want error, check func(context.Context, frame.Service, string)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

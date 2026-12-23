@@ -296,6 +296,35 @@ func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *test
 	}
 }
 
+func TestExitStaysOutstandingUntilItsReceiptIsStored(t *testing.T) {
+	server, _, ref := capacityFixture(t)
+	exit, err := server.Inspect(t.Context(), ref)
+	testcheck.NoError(t, err)
+	receipt, err := exit.ExitReceipt()
+	testcheck.NoError(t, err)
+	receipts := filepath.Join(server.config.Directory, receiptDirectory)
+	testcheck.NoError(t, os.WriteFile(receipts, nil, 0600))
+	testcheck.Error(t, server.AcknowledgeExit(t.Context(), receipt), "acknowledged without a receipt")
+	if retained, err := server.Inspect(t.Context(), ref); err != nil || retained.ProofID != exit.ProofID {
+		t.Fatalf("failed handoff lost the original exit: %+v %v", retained, err)
+	}
+	testcheck.NoError(t, os.Remove(receipts))
+	testcheck.NoError(t, server.AcknowledgeExit(t.Context(), receipt))
+}
+
+func TestARefusedStopDoesNotSpareTheOtherChildren(t *testing.T) {
+	server := openListenerServer(t, t.TempDir())
+	refusal := errors.New("stop was refused")
+	stops := 0
+	for _, id := range []string{"first", "second"} {
+		_, input := io.Pipe()
+		server.processes[id] = &process{stdin: input, kill: func() error { stops++; return refusal }}
+	}
+	testcheck.ErrorIs(t, server.Close(), refusal, "shutdown hid a refused stop")
+	testcheck.Equal(t, stops, 2, "children asked to stop")
+	clear(server.processes)
+}
+
 func TestShutdownRequestsEveryChildBeforeJoiningExit(t *testing.T) {
 	server, client, ctx := serveFixture(t)
 	testcheck.NoError(t, client.Fence(ctx, 1))
@@ -448,7 +477,6 @@ func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 	if ready, err := bufio.NewReader(live.stdout).ReadString('\n'); err != nil || ready != "ready\n" {
 		t.Fatalf("original child readiness: %q %v", ready, err)
 	}
-	// Keep the original Wait pending after accepting termination, independently of scheduling.
 	server.mu.Lock()
 	live.kill = func() error { return nil }
 	server.mu.Unlock()

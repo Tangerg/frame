@@ -12,13 +12,14 @@ import (
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
-// Protocol binds the same approved operations on managed stdio and HTTPS.
+// Protocol maps the exports of a unit to one kind of MCP operation. A
+// managed.Driver uses it over stdio, an HTTPDriver over HTTPS.
 type Protocol struct {
 	name string
 	bind func(framehost.Setup, transport.ExportMetadata, int) (*sessionBinding, error)
 }
 
-// Profile identifies the managed stdio declaration.
+// Profile is the profile of units whose MCP server runs as a managed process.
 func (p Protocol) Profile() frame.Profile {
 	if p.name == "" {
 		return ""
@@ -26,7 +27,7 @@ func (p Protocol) Profile() frame.Profile {
 	return frame.Profile("mcp-" + p.name)
 }
 
-// HTTPProfile identifies the streamable HTTPS declaration.
+// HTTPProfile is the profile of units whose MCP server is reached over HTTPS.
 func (p Protocol) HTTPProfile() frame.Profile {
 	if p.name == "" {
 		return ""

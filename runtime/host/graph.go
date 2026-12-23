@@ -22,8 +22,7 @@ func (h *hostState) unitLocked(ref frame.UnitRef) (*frame.Unit, *installed, erro
 	return unit, installation, nil
 }
 
-// UnitDriver returns the registered driver of an enabled unit at this release.
-// A native Go unit has no external driver.
+// UnitDriver returns ErrUnavailable for a native Go unit, which has no driver.
 func (h *hostState) UnitDriver(ref frame.UnitRef) (Driver, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -54,8 +53,8 @@ func (h *hostState) exportLocked(ref frame.ExportRef) error {
 	return fmt.Errorf("%w: exact export %s", frame.ErrContractMismatch, ref.Export)
 }
 
-// DeclaredExports lists the exports enabled installations declare for contract.
-// It is a declaration read: no instance has necessarily published them.
+// DeclaredExports lists what enabled installations declare for contract. Their
+// instances may not have published it.
 func (h *hostState) DeclaredExports(contract frame.ContractRef) []frame.ExportRef {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -65,8 +64,8 @@ func (h *hostState) DeclaredExports(contract frame.ContractRef) []frame.ExportRe
 	return slices.Clone(h.installations.candidates(contract))
 }
 
-// BindingChoice is a consumer's explicit providers for one reachable slot left
-// open by its unit. An empty provider set chooses absence.
+// BindingChoice selects the providers of one slot. Without Providers the slot
+// stays empty.
 type BindingChoice struct {
 	Unit      frame.UnitRef
 	Slot      string
@@ -78,8 +77,6 @@ type slotKey struct {
 	slot string
 }
 
-// bindingRead records the candidates a resolution observed for an unresolved
-// slot, including their absence; admission rejects the plan if they change.
 type bindingRead struct {
 	unit       frame.UnitRef
 	slot       string
@@ -96,21 +93,20 @@ func (h *hostState) validateBindingReadsLocked(reads []bindingRead) error {
 	return nil
 }
 
-// PlanRequest names what a plan makes available and how to resolve it.
 type PlanRequest struct {
-	// Realm is where units run whose driver keeps one instance per Realm.
+	// Realm is where a RealmDriver runs its units.
 	Realm RealmID
 	// Roots are the exports that a Use of the plan can borrow.
 	Roots []frame.ExportRef
-	// UnitRoots are units that need no public export, such as a background entry.
+	// UnitRoots are units that need no public export, such as a background
+	// entry.
 	UnitRoots []frame.UnitRef
-	// Choices are an input to this plan, never another mutable routing table.
-	Choices []BindingChoice
+	Choices   []BindingChoice
 }
 
-// Plan resolves declarations without starting code or granting a Use. The
-// returned plan retains candidate reads, including absence, for admission. An
-// existing instance keeps its original setup binding or rejects the request.
+// Plan resolves providers without starting code or granting a Use. A later
+// admission refuses the plan when its candidates have changed. A running
+// instance keeps its binding: Plan fails when the request needs another one.
 func (h *hostState) Plan(ctx context.Context, request PlanRequest) (BindingPlan, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return BindingPlan{}, err
@@ -188,8 +184,6 @@ func (h *hostState) indexChoicesLocked(choices []BindingChoice) (map[slotKey][]f
 	return chosen, nil
 }
 
-// bindingResolution walks provider edges from the roots, binding each reached
-// unit once and refusing a dependency cycle.
 type bindingResolution struct {
 	host                    *hostState
 	realm                   RealmID
@@ -221,7 +215,6 @@ func (r *bindingResolution) resolve(ref frame.UnitRef) error {
 	r.path = append(r.path, ref)
 	defer func() { r.path = r.path[:len(r.path)-1] }()
 	bound := UnitBinding{Source: ref, Configuration: installation.configuration}
-	// A live instance of the same configuration keeps its original providers.
 	if existing := h.resident.current(ref, realm); existing != nil && existing.binding.Configuration == bound.Configuration {
 		r.reads = append(r.reads, existing.preparation.reads...)
 		bound.Imports, err = r.retained(ref, existing.binding.Imports)
@@ -311,8 +304,8 @@ func (r *bindingResolution) providers(ref frame.UnitRef, requirement frame.Impor
 	return slices.Clone(providers), nil
 }
 
-// ValidateBindingUnder checks an original durable identity against current
-// installation authority. It never chooses a new provider or updates absence.
+// ValidateBindingUnder checks a stored binding against the current
+// installations and never picks another provider. Call it inside Admit.
 func (h *hostState) ValidateBindingUnder(ctx context.Context, binding BindingSnapshot) error {
 	_, err := h.bindingOrderUnder(ctx, binding)
 	return err
@@ -331,8 +324,6 @@ func (h *hostState) bindingOrderUnder(ctx context.Context, binding BindingSnapsh
 	return ordered, h.validateBindingLocked(binding)
 }
 
-// validateBindingLocked checks a caller's binding, already shaped by
-// providerOrder, against current installation authority.
 func (h *hostState) validateBindingLocked(binding BindingSnapshot) error {
 	if h.lifetime.IsClosing() {
 		return frame.ErrClosed

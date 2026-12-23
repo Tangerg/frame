@@ -16,16 +16,14 @@ type CapabilityDescriptor struct {
 	Methods   []MethodDescriptor `json:"methods"`
 }
 
-// Producer identity, execution location and availability cannot change the
-// consumer's required semantics; those facts belong to the concrete binding.
 type Capability struct {
 	reference string
 	methods   []Method
 	identity  value.JSON
 }
 
-// NewCapability composes already admitted methods. The complete publication,
-// including descriptions, must still fit the descriptor budget.
+// NewCapability checks the descriptor budget with every method description
+// included.
 func NewCapability(reference string, methods ...Method) (Capability, error) {
 	if err := checkCapability(reference, len(methods)); err != nil {
 		return Capability{}, err
@@ -53,7 +51,6 @@ func ParseCapability(data []byte) (Capability, error) {
 	if err := descriptor.checkHeader(); err != nil {
 		return Capability{}, err
 	}
-	// The original document budget already covers every nested raw field.
 	return descriptor.compile()
 }
 

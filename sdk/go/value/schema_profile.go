@@ -45,8 +45,6 @@ const (
 	SchemaValueArray          SchemaValueShape = "array"
 )
 
-// Schema keywords of the portable dialect. Every package that reads or rewrites
-// a schema uses these names; the keyword table declares their meaning.
 const (
 	KeywordSchema               = "$schema"
 	KeywordComment              = "$comment"
@@ -95,8 +93,6 @@ const (
 	KeywordMaxProperties        = "maxProperties"
 )
 
-// SchemaKeyword separates schema children from application data: a const or
-// annotation containing "$ref" must never become a traversal edge.
 type SchemaKeyword struct {
 	Children   SchemaChildren   `json:"children,omitempty"`
 	Edge       SchemaEdge       `json:"edge,omitempty"`
@@ -110,13 +106,11 @@ type SchemaProfile struct {
 	Keywords map[string]SchemaKeyword `json:"keywords"`
 }
 
-// LookupSchemaKeyword returns the portable traversal and value rules for one keyword.
 func LookupSchemaKeyword(name string) (SchemaKeyword, bool) {
 	keyword, ok := schemaKeywords[name]
 	return keyword, ok
 }
 
-// ProfileSchema returns a detached projection for tools and SDKs.
 func ProfileSchema() SchemaProfile {
 	return SchemaProfile{
 		Dialect:  SchemaDialect,

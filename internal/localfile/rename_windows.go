@@ -8,8 +8,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The original root pins the Windows directory name. Publication stays on its
-// volume and refuses an existing destination.
 func RenameWriteThrough(root *os.Root, from, to string) error {
 	if !filepath.IsLocal(from) || !filepath.IsLocal(to) || filepath.Base(from) != from || filepath.Base(to) != to {
 		return fs.ErrInvalid

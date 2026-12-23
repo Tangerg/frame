@@ -13,24 +13,17 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// maxControlBytes bounds one line of the protocol, including its line feed.
 const maxControlBytes = 4 << 20
 
-// controlParameters are validated before a client dispatches them. The Server's
-// own operations validate what arrives.
 type controlParameters interface{ Validate() error }
 
-// controlResult reports nothing while it is zero, which only a failure may do.
 type controlResult interface {
 	comparable
 	validate() error
 }
 
-// controlMethod is one operation of the control protocol. The client that calls
-// it and the Server that answers it read the same declaration.
 type controlMethod[P controlParameters, R controlResult] struct {
-	name string
-	// answer replies on the connection, which an attachment then keeps.
+	name   string
 	answer func(*Server, context.Context, *servedConnection, P)
 }
 
@@ -50,7 +43,6 @@ var (
 	attachStreamMethod    = controlMethod[AttemptRef, accepted]{"attach_stream", (*Server).serveAttachmentStream}
 )
 
-// servedMethods is every operation that a Server answers.
 var servedMethods = []interface {
 	operation() string
 	serve(*Server, context.Context, *servedConnection, jsontext.Value)
@@ -123,8 +115,6 @@ type controlReply[R any] struct {
 	Error  controlFailure `json:"error,omitzero"`
 }
 
-// decodeReply admits a result beside a failure, because a close that failed
-// still reports the state of its attempt.
 func decodeReply[R controlResult](line []byte) (R, error) {
 	var nothing R
 	reply, err := decodeControl[controlReply[R]](line)
@@ -141,7 +131,6 @@ func decodeReply[R controlResult](line []byte) (R, error) {
 	return reply.Result, failure
 }
 
-// accepted is the result of an operation that only succeeds or fails.
 type accepted bool
 
 func (a accepted) validate() error {
@@ -151,7 +140,6 @@ func (a accepted) validate() error {
 	return nil
 }
 
-// controlFailure is the category of a failure. Its detail stays with the runner.
 type controlFailure string
 
 const unclassifiedFailure controlFailure = "failed"
@@ -204,8 +192,6 @@ func decodeControl[T any](data []byte) (T, error) {
 	return decoded, nil
 }
 
-// controlConnection carries one request line and one reply line. Bytes that
-// arrived behind a line belong to the attachment that it opened.
 type controlConnection struct {
 	net.Conn
 	reader *bufio.Reader

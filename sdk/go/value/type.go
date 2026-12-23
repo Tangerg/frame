@@ -10,8 +10,7 @@ import (
 	"sync"
 )
 
-// Generated projections cannot reproduce shadowing or custom field encodings.
-// Admit one explicit declaration before any consumer walks its field graph.
+// ValidateType refuses a Go type that has no single portable JSON shape.
 func ValidateType(target reflect.Type) error {
 	_, err := admitTypes(target)
 	return err
@@ -23,16 +22,12 @@ type typeShape struct {
 	byName map[string]int
 }
 
-// A declaration is frozen for one admission. Recursive fields can refer to a
-// shape as soon as its model is known.
 type wireModel struct {
 	shapes  map[reflect.Type]typeShape
 	numbers json.Options
 }
 
-// A Go type's declarations are fixed for the life of the process, so its
-// admitted shapes are derived once and then only read.
-var admittedTypes sync.Map // reflect.Type -> *wireModel
+var admittedTypes sync.Map
 
 func admitTypes(target reflect.Type) (*wireModel, error) {
 	if admitted, ok := admittedTypes.Load(target); ok {
@@ -104,9 +99,6 @@ func (wire *wireModel) admit(target reflect.Type) error {
 	}
 }
 
-// byteSequence is the standard base64 text encoding/json/v2 gives a sequence
-// of plain bytes. A named element type keeps the array encoding a schema
-// derives for it, so it needs an explicit codec.
 func byteSequence(model reflect.Type) bool {
 	return (model.Kind() == reflect.Slice || model.Kind() == reflect.Array) && model.Elem() == reflect.TypeFor[byte]()
 }
@@ -123,8 +115,6 @@ const (
 	jsonCodec
 )
 
-// For a concrete non-pointer type, the pointer method set includes both receiver forms.
-// A JSON method takes precedence over a text method in the same direction.
 func encoderFor(target reflect.Type) codecKind {
 	methods := reflect.PointerTo(target)
 	switch {
@@ -149,8 +139,6 @@ func decoderFor(target reflect.Type) codecKind {
 	}
 }
 
-// Embedded fields share one namespace. Each wire name and Go selector must
-// have one owner for decoding and generated projections to agree.
 func (s *typeShape) addFields(owner reflect.Type, visiting map[reflect.Type]bool, selectors map[string]bool) error {
 	if visiting[owner] {
 		return fmt.Errorf("value: recursive embedding of %s", owner)
@@ -191,7 +179,6 @@ func (s *typeShape) addFields(owner reflect.Type, visiting map[reflect.Type]bool
 func embeddedType(owner reflect.Type, field reflect.StructField) (reflect.Type, error) {
 	embedded := field.Type
 	if embedded.Kind() == reflect.Pointer {
-		// Fresh decoding cannot allocate through an unexported pointer field.
 		if !field.IsExported() {
 			return nil, fmt.Errorf("value: field %s.%s: embedded pointer must be exported", owner, field.Name)
 		}

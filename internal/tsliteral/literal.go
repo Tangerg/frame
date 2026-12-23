@@ -11,7 +11,6 @@ import (
 
 var identifier = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 
-// JSON escapes preserve JavaScript string values; Go can emit a different syntax.
 func String(value string) string {
 	encoded, err := json.Marshal(value, jsontext.EscapeForJS(true))
 	if err != nil {
@@ -27,7 +26,7 @@ func PropertyKey(name string) string {
 	return String(name)
 }
 
-// ComputedKey keeps names such as __proto__ as own data members.
+// As a plain key, __proto__ would set the prototype.
 func ComputedKey(name string) string {
 	return "[" + String(name) + "]"
 }

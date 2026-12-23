@@ -7,8 +7,6 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Each nominal key admits one exact descriptor and an optional Host-local type
-// binding. Entries are immutable so metadata preparation can use one outside Host.mu.
 type registeredContract frame.ContractInfo
 
 type contractRegistry map[frame.ContractKey]*registeredContract
@@ -90,8 +88,8 @@ func (r contractRegistry) valueDefinition(ref frame.ContractRef) *registeredCont
 	return definition
 }
 
-// ValueContract identifies the callable contract behind a reference: a service
-// is its own value contract, a portable Point names its member contract.
+// ValueContract returns the contract to call: a service is its own, a portable
+// Point names the contract of its members.
 func (h *hostState) ValueContract(ref frame.ContractRef) (frame.ContractRef, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -102,7 +100,6 @@ func (h *hostState) ValueContract(ref frame.ContractRef) (frame.ContractRef, err
 	return definition.Ref, nil
 }
 
-// The returned handle cannot replace the admitted model retained by this Host.
 func (h *hostState) Capability(ref frame.ContractRef) (frame.Capability, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

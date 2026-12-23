@@ -8,8 +8,6 @@ import (
 	"syscall"
 )
 
-// LockFile holds an exclusive lock on the original regular file at path,
-// creating it if necessary, until the returned handle closes.
 func LockFile(path string) (*os.File, error) {
 	file, err := openAuthority(path)
 	if err != nil {
@@ -18,8 +16,6 @@ func LockFile(path string) (*os.File, error) {
 	return lock(file)
 }
 
-// LockDirectory locks root's actual directory inode rather than a replaceable
-// child name, so moving entries cannot evade the lock.
 func LockDirectory(root *os.Root) (*os.File, error) {
 	directory, err := root.Open(".")
 	if err != nil {
@@ -28,9 +24,6 @@ func LockDirectory(root *os.Root) (*os.File, error) {
 	return lock(directory)
 }
 
-// AdmitFile creates path if necessary and refuses anything but an original
-// regular file, without keeping a descriptor that closing could later use to
-// drop another owner's process-wide byte-range locks.
 func AdmitFile(path string) error {
 	file, err := openAuthority(path)
 	if err != nil {

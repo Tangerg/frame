@@ -35,9 +35,7 @@ func createWindowsJob() (processGroup, error) {
 }
 
 func (j *windowsJob) start(command *exec.Cmd) error {
-	// Go's launcher exposes the original process handle, but closes its initial
-	// thread handle. Suspend creation so the original job gains membership before
-	// any plugin instruction can start a descendant.
+	// A suspended child joins the job before it can start a descendant.
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
 	if err := command.Start(); err != nil {
 		return err

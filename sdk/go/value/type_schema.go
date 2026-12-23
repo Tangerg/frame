@@ -6,7 +6,6 @@ import (
 	"github.com/Tangerg/scope/jsonschema"
 )
 
-// SchemaFor admits the Go codec and preserves the reflector's published schema.
 func SchemaFor[T any]() ([]byte, error) {
 	if err := ValidateType(reflect.TypeFor[T]()); err != nil {
 		return nil, err

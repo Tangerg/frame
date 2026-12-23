@@ -8,9 +8,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Attempt is one durable execution request. It pins the exact preparation,
-// including the scope generation and instance generation it runs under, so a
-// fenced scope or a successor instance cannot reuse its protection.
+// Attempt is one stored request to execute a prepared unit. Its generations tie
+// it to one preparation: a fenced scope or a later instance cannot use it.
 type Attempt struct {
 	ID              string        `json:"id"`
 	Epoch           uint64        `json:"epoch"`
@@ -23,8 +22,8 @@ type Attempt struct {
 	Generation      uint64        `json:"generation"`
 }
 
-// NewAttempt projects the original preparation onto the request that protects
-// its execution; realm names the authority that will own that execution.
+// NewAttempt describes the execution of setup. realm names the authority that
+// will own the execution.
 func NewAttempt(setup Setup, realm string) Attempt {
 	grant := setup.ScopeGrant()
 	return Attempt{
@@ -44,27 +43,21 @@ func (a Attempt) Validate() error {
 	return a.Binding().Validate()
 }
 
-// Binding projects the protected graph from its one execution root.
-// Its unit bindings belong to the caller's attempt.
+// Binding shares its Units with the attempt.
 func (a Attempt) Binding() BindingSnapshot {
 	return BindingSnapshot{UnitRoots: []frame.UnitRef{a.Source}, Units: a.Units}
 }
 
-// LocalExit is the exit proof of an attempt that never started: its driver
-// knows that outcome without external evidence.
+// LocalExit is the proof for an attempt that never started. Its driver knows
+// that without external evidence.
 func (a Attempt) LocalExit(kind, evidence string) ExitProof {
 	return ExitProof{AttemptID: a.ID, Realm: a.Realm, Kind: kind, Evidence: []byte(evidence)}
 }
 
-// MaxExitEvidenceBytes bounds the opaque evidence of one exit proof. Every
-// other proof field is a bounded name, so any valid proof is storable: an
-// execution admitted today can always record the proof that releases it,
-// independently of the business request budget.
 const MaxExitEvidenceBytes = 1 << 20
 
-// ExitProof is accepted only from a trusted driver after it verifies its actual
-// owner's evidence. Timeout, disconnect, a new epoch or an old PID is not proof.
-// An attempt exits once, so its address also names the exit.
+// ExitProof must come from the driver that verified the exit. A timeout, a lost
+// connection, a new epoch or an old PID proves nothing.
 type ExitProof struct {
 	AttemptID string `json:"attemptId"`
 	Realm     string `json:"realm"`
@@ -72,20 +65,17 @@ type ExitProof struct {
 	Evidence  []byte `json:"evidence"`
 }
 
-// Valid reports whether every address and the original evidence are storable.
 func (p ExitProof) Valid() bool {
 	return frame.ValidName(p.AttemptID) && frame.ValidName(p.Realm) && frame.ValidName(p.Kind) &&
 		len(p.Evidence) != 0 && len(p.Evidence) <= MaxExitEvidenceBytes
 }
 
-// Proves matches complete evidence to both parts of the execution address.
 func (p ExitProof) Proves(attemptID, realm string) bool {
 	return p.AttemptID == attemptID && p.Realm == realm && p.Valid()
 }
 
-// AttemptState records how far an attempt's protection has been released.
-// Exit may be proven before the runner acknowledges it, so handoff must
-// survive reconstruction without resurrecting execution protection.
+// AttemptState is a handoff while the exit is proven but the runner has not
+// acknowledged it.
 type AttemptState string
 
 const (
@@ -94,7 +84,7 @@ const (
 	AttemptReleased AttemptState = "released"
 )
 
-// Pending includes exits awaiting acknowledgement from their original runner.
+// Pending includes a handoff.
 func (s AttemptState) Pending() bool {
 	return s == AttemptApproved || s == AttemptHandoff
 }
@@ -103,7 +93,6 @@ func (AttemptState) JSONSchemaEnum() []string {
 	return []string{string(AttemptApproved), string(AttemptHandoff), string(AttemptReleased)}
 }
 
-// AttemptRecord is the durable view of one attempt and its release.
 type AttemptRecord struct {
 	Attempt      Attempt    `json:"attempt"`
 	Proof        *ExitProof `json:"proof,omitempty"`
@@ -124,22 +113,20 @@ func (r AttemptRecord) State() AttemptState {
 	return AttemptHandoff
 }
 
-// AttemptStore persists what a driver needs before it may start an execution
-// that can outlive this Host. SettleAttempt also concludes an approval whose
-// commit was never acknowledged.
+// AttemptStore persists an attempt before its execution may start.
+// SettleAttempt must also settle an attempt for which RecordAttempt never
+// reported a result.
 type AttemptStore interface {
 	RecordAttempt(context.Context, Attempt) (CommitState, error)
 	SettleAttempt(context.Context, Attempt, ExitProof) error
 }
 
-// AttemptProtection is the durable protection of one attempt. Nothing may run
-// before Approve succeeds, and only a proven exit may settle it.
+// AttemptProtection protects one attempt durably. Nothing may run before
+// Approve succeeds, and only a proven exit may settle it.
 type AttemptProtection struct {
 	store   AttemptStore
 	attempt Attempt
 
-	// mu spans each write, so a settlement sees how the approval concluded even
-	// when a panic interrupted it.
 	mu    sync.Mutex
 	state CommitState
 }
@@ -157,8 +144,7 @@ func (p *AttemptProtection) Approve(ctx context.Context) error {
 	return err
 }
 
-// Settle releases the attempt. An approval that never committed left nothing
-// to release.
+// Settle does nothing when the approval never committed.
 func (p *AttemptProtection) Settle(ctx context.Context, proof ExitProof) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -45,8 +45,6 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 		settled <- result{db, err}
 	}()
 	var opened result
-	// The error category alone cannot prove cancellation while the peer keeps
-	// its lock: implicit driver setup can return the same error after waiting.
 	select {
 	case opened = <-settled:
 	case <-time.After(time.Second):
@@ -78,6 +76,31 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 	if err := databaseQuery(db, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil || value != "original" {
 		t.Fatalf("original owner fact = %q, %v", value, err)
 	}
+}
+
+func TestWALAdmissionWaitsForAnotherWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollback.db")
+	blocker, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate")
+	testcheck.NoError(t, err)
+	defer blocker.Close()
+	writer, err := blocker.BeginTx(t.Context(), nil)
+	testcheck.NoError(t, err)
+	defer writer.Rollback()
+	opened := make(chan error, 1)
+	go func() {
+		db, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
+		if err == nil {
+			err = db.Close()
+		}
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		t.Fatalf("WAL admission did not wait for the other writer: %v", err)
+	case <-time.After(25 * time.Millisecond):
+	}
+	testcheck.NoError(t, writer.Rollback())
+	testcheck.NoError(t, <-opened)
 }
 
 func TestSchemaAdmissionSupportsExplicitMemoryDatabase(t *testing.T) {

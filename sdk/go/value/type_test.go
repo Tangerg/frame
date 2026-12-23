@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/scope/jsonschema"
@@ -58,7 +59,8 @@ func (v jsonStreamEncoderOnly) MarshalJSONTo(encoder *jsontext.Encoder) error {
 }
 
 func TestTypeAdmissionRefusesUndecodableDeclarations(t *testing.T) {
-	// Construct malformed declarations dynamically so vet still checks real DTOs.
+	// The vet structtag check refuses a declared struct with a duplicate JSON
+	// name.
 	duplicate := reflect.StructOf([]reflect.StructField{
 		{Name: "First", Type: reflect.TypeFor[string](), Tag: `json:"id"`},
 		{Name: "Second", Type: reflect.TypeFor[string](), Tag: `json:"id"`},
@@ -85,14 +87,16 @@ func TestTypeAdmissionRefusesUndecodableDeclarations(t *testing.T) {
 
 func TestDecodeValuePublishesOnlyCompleteValues(t *testing.T) {
 	type input struct {
-		Name string   `json:"name"`
-		IDs  []string `json:"ids"`
+		Name string    `json:"name"`
+		IDs  []string  `json:"ids"`
+		At   time.Time `json:"at,omitzero"`
 	}
 	for _, raw := range []string{
 		`{"name":"changed"}`,
 		`{"name":"changed","ids":null}`,
 		`{"name":"changed","ids":[1]}`,
 		`{"name":"changed","ids":[],"unexpected":true}`,
+		`{"name":"changed","ids":[],"at":"refused by its codec"}`,
 	} {
 		value := input{Name: "original", IDs: []string{"preserved"}}
 		if err := DecodeValue(jsontext.Value(raw), &value, "params"); err == nil {

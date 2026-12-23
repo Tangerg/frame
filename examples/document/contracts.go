@@ -1,5 +1,3 @@
-// Package document is a document-workbench consumer of Frame. Document identity,
-// source revisions, conversion policy and task results belong to this application.
 package document
 
 import (
@@ -76,15 +74,11 @@ func NewContracts() (Contracts, error) {
 	return contracts, err
 }
 
-// Selection rules name the consumer policies a capture applies. A rule name
-// identifies exactly one ordering, so a changed policy needs a new name.
 const (
 	markdownConverterRule = "documents.markdown-priority/1"
 	ValidationOrderRule   = "documents.validation-order/1"
 )
 
-// PreferredConverter selects the highest-priority converter for format. Equal
-// priorities keep snapshot order, which is the catalog's stable source order.
 func PreferredConverter(format string) func([]framehost.Candidate[ConverterMetadata, Converter]) (framehost.Candidate[ConverterMetadata, Converter], error) {
 	return func(candidates []framehost.Candidate[ConverterMetadata, Converter]) (framehost.Candidate[ConverterMetadata, Converter], error) {
 		matching := slices.DeleteFunc(candidates, func(candidate framehost.Candidate[ConverterMetadata, Converter]) bool {
@@ -99,8 +93,6 @@ func PreferredConverter(format string) func([]framehost.Candidate[ConverterMetad
 	}
 }
 
-// OrderValidators runs validators by declared order, then name. Equal metadata
-// keeps snapshot order.
 func OrderValidators(candidates []framehost.Candidate[ValidatorMetadata, Validator]) ([]framehost.Candidate[ValidatorMetadata, Validator], error) {
 	slices.SortStableFunc(candidates, func(a, b framehost.Candidate[ValidatorMetadata, Validator]) int {
 		return cmp.Or(cmp.Compare(a.Metadata.Order, b.Metadata.Order), cmp.Compare(a.Metadata.Name, b.Metadata.Name))

@@ -6,7 +6,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// AttemptRef binds creation and control to the authority approved before dispatch.
 type AttemptRef struct {
 	AttemptID string `json:"attemptId"`
 	Epoch     uint64 `json:"epoch"`
@@ -20,8 +19,6 @@ func (r AttemptRef) Validate() error {
 	return nil
 }
 
-// AbsenceProof states that the attempt's own runner held no record of it after
-// sealing its epoch, so the attempt never started and never will.
 type AbsenceProof struct {
 	AttemptRef
 	FenceEpoch uint64 `json:"fenceEpoch"`
@@ -34,9 +31,6 @@ func (p AbsenceProof) validate() error {
 	return nil
 }
 
-// ProveAbsent reads the original journal and its durable creation fence under
-// one lock. A replacement authority cannot prove absence for its predecessor,
-// including when it replaces that authority between a client's control calls.
 func (s *Server) ProveAbsent(ctx context.Context, request AttemptRef) (AbsenceProof, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return AbsenceProof{}, err

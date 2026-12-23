@@ -13,11 +13,11 @@ import (
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
-// ErrHandshake means the opening exchange failed before the Host could
-// send Prepare. It says nothing about process exit or earlier sessions.
+// ErrHandshake means that the opening exchange failed, so the unit was never
+// asked to prepare.
 var ErrHandshake = errors.New("process: handshake failed")
 
-// Stdio negotiates the Frame protocol on an attached child channel.
+// Stdio is the Frame protocol. A managed driver uses it by default.
 type Stdio struct{}
 
 var spec = wire.Current()
@@ -77,8 +77,6 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 	return connection, nil
 }
 
-// offer grants the child one handle per provider the Host bound to slot. A
-// provider inside the same unit is served back through the child itself.
 func (a *wireConnection) offer(slot frame.ImportDeclaration) error {
 	s := a.session
 	contract, err := a.setup.Capability(slot.Contract)
@@ -141,7 +139,6 @@ func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]
 
 func (a *wireConnection) activate(ctx context.Context) error {
 	s := a.session
-	// The activation callback can already use the exact reverse imports.
 	s.Enabled.Store(true)
 	err := s.Peer.Acknowledge(ctx, spec.Methods.Activate, struct{}{})
 	if err != nil {
@@ -154,7 +151,6 @@ func (a *wireConnection) Close(ctx context.Context) error {
 	s := a.session
 	s.Enabled.Store(false)
 	var err error
-	// Preparation may have acquired resources before reverse imports opened.
 	if a.negotiated && s.Peer.Context().Err() == nil {
 		err = s.Peer.Acknowledge(ctx, spec.Methods.Close, struct{}{})
 	}

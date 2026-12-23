@@ -10,8 +10,6 @@ import (
 
 const MaxCommandIDCharacters = 256
 
-// The business caller owns command identity. Transports carry this immutable
-// invocation without inventing a new identity after cancellation or relay.
 type Invocation struct {
 	member         string
 	input          value.JSON
@@ -54,9 +52,9 @@ func (i Invocation) Kind() MethodKind {
 	return Query
 }
 
-// AdmitInvocation binds an immutable input to the exact callable contract.
-// A relay can reuse that admission but cannot retarget it. The proof stays
-// local: a receiving process admits wire input against its own bound handle.
+// AdmitInvocation validates an invocation against this exact method. An
+// admitted invocation passes again unchanged, and never through another
+// method.
 func (m Method) AdmitInvocation(i Invocation) (Invocation, error) {
 	if !m.Valid() {
 		return Invocation{}, ErrContractMismatch

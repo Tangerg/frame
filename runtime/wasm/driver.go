@@ -1,3 +1,4 @@
+// Package wasm runs units as WebAssembly guests inside the Host process.
 package wasm
 
 import (
@@ -40,14 +41,11 @@ type Driver struct {
 	abi    guestABI
 }
 
-// guestABI is what one profile admits from a guest: the core features it
-// compiles, its function-table budget and the entry its query calls.
 type guestABI struct {
-	profile  frame.Profile
-	features api.CoreFeatures
-	// tableElements bounds the one function table; zero forbids tables.
-	tableElements uint32
-	bind          func(context.Context, wazero.Runtime, wazero.CompiledModule, uint32) (guestExecution, error)
+	profile          frame.Profile
+	features         api.CoreFeatures
+	maxTableElements uint32
+	bind             func(context.Context, wazero.Runtime, wazero.CompiledModule, uint32) (guestExecution, error)
 }
 
 func New(store distribution.Store, limits Limits) (*Driver, error) {
@@ -64,12 +62,10 @@ func NewWASI(store distribution.Store, limits WASILimits) (*Driver, error) {
 		return nil, fmt.Errorf("%w: wasi command requires a function table limit", frame.ErrInvalid)
 	}
 	return newDriver(store, limits.Limits, guestABI{
-		profile: WASIProfile,
-		// Go WASI needs bulk memory. Reference types would also permit guest
-		// table growth outside the linear memory limit.
-		features:      api.CoreFeaturesV2.SetEnabled(api.CoreFeatureReferenceTypes, false),
-		tableElements: limits.TableElements,
-		bind:          bindWASI,
+		profile:          WASIProfile,
+		features:         api.CoreFeaturesV2.SetEnabled(api.CoreFeatureReferenceTypes, false),
+		maxTableElements: limits.TableElements,
+		bind:             bindWASI,
 	})
 }
 
@@ -140,8 +136,6 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.Ex
 	if err != nil {
 		return nil, err
 	}
-	// Start sections are forbidden and no exported function runs here. Only
-	// the runtime can prove that imports link and initial memory and tables fit.
 	guest, err := runtime.InstantiateModule(ctx, compiled, isolatedGuest())
 	if err != nil {
 		return nil, fmt.Errorf("%w: instantiate approved module: %w", frame.ErrContractMismatch, err)

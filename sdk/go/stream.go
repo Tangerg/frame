@@ -1,6 +1,7 @@
 package frame
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -19,8 +20,6 @@ const (
 	streamClosed
 )
 
-// Each endpoint owns its accepted deliveries. A producer's final result cannot
-// erase the consumer's rejection or overtake an acknowledgement still in flight.
 type streamCall[Chunk any] struct {
 	receive Send[Chunk]
 	ctx     context.Context
@@ -31,9 +30,9 @@ type streamCall[Chunk any] struct {
 	failure error
 }
 
-// RunStream gives a producer a sender valid only for this call. Even when the
-// producer ignores a rejected delivery or returns while one is pending, the
-// caller waits for the receiver and gets an unknown outcome, never a result.
+// RunStream gives produce a sender that is valid only for this call. It waits
+// for the receiver, and returns ErrOutcomeUnknown if any delivery was
+// rejected or still pending, even when produce returned a result.
 func RunStream[Chunk, Result any](ctx context.Context, produce func(context.Context, Send[Chunk]) (Result, error), receive Send[Chunk]) (result Result, err error) {
 	if produce == nil || receive == nil {
 		return result, ErrInvalid
@@ -98,17 +97,11 @@ func (s *streamCall[Chunk]) deliver(wait context.Context, chunk Chunk) (err erro
 	}
 	ctx, cancel := context.WithCancelCause(s.ctx)
 	defer cancel(nil)
-	// The producer normally sends with the stream context, already our parent.
-	if wait != s.ctx && wait.Done() != nil {
-		stop := context.AfterFunc(wait, func() { cancel(ContextError(wait)) })
-		defer stop()
+	if wait != s.ctx {
+		defer context.AfterFunc(wait, func() { cancel(ContextError(wait)) })()
 	}
 	err = s.receive(ctx, chunk)
-	if cause := ContextError(ctx); cause != nil {
-		return errors.Join(err, cause)
-	}
-	// The wait can end before its cancellation callback runs.
-	return errors.Join(err, ContextError(wait))
+	return errors.Join(err, cmp.Or(ContextError(s.ctx), ContextError(wait)))
 }
 
 func (s *streamCall[Chunk]) finish(err error) error {
@@ -127,7 +120,6 @@ func (s *streamCall[Chunk]) finish(err error) error {
 		err = errors.Join(err, s.failure)
 	}
 	s.abort(ErrClosed)
-	// An escaped sender retains no receiver or request after the last delivery.
 	s.receive, s.ctx, s.abort, s.failure = nil, nil, nil, nil
 	return err
 }

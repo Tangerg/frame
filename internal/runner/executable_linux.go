@@ -8,10 +8,9 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
-// A concurrent fork can inherit the writable snapshot until exec closes
-// descriptors. Closing only our copy can then leave execve reporting ETXTBSY.
-// The lock belongs to that open file description. A separate reader can
-// acquire its lock once the last inherited writer closes.
+// A concurrent fork keeps the writable descriptor until it calls exec, and
+// executing the file meanwhile fails with ETXTBSY. Locking it through another
+// descriptor waits until the last copy of the writer is closed.
 func closeExecutable(root *os.Root, path string, writer *os.File) error {
 	if err := syscall.Flock(int(writer.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.Join(err, writer.Close())

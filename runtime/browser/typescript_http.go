@@ -17,8 +17,8 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// The application binds its handlers from these same declarations. Projection
-// must not introduce a separately maintained client schema or response type.
+// HTTPOperation is one request of an application's own HTTP API. Mount the
+// handlers and generate the client from the same values.
 type HTTPOperation struct {
 	Name          string
 	Method        string

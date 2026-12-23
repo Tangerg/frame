@@ -28,8 +28,6 @@ func (TaskRunStatus) JSONSchemaEnum() []string {
 	return []string{string(TaskRunActive), string(TaskSettlementPending), string(TaskOutcomeUnknown)}
 }
 
-// A nil conclusion means the outcome is unknown. Only an explicit cancellation
-// after exit can settle it without either a result or a failure.
 type taskConclusion struct {
 	result []byte
 	cause  error
@@ -57,22 +55,15 @@ func encodeTaskResult(result TaskResult) ([]byte, error) {
 	return data, nil
 }
 
-// runPhase records who must settle a run's task when its execution exits.
 type runPhase uint8
 
 const (
-	// runClaimed has not started the task, so nothing awaits settlement.
 	runClaimed runPhase = iota
-	// runStarted owes the settlement of the task it started.
 	runStarted
-	// runSettled recorded the conclusion of that task.
 	runSettled
-	// runPublishing handed settlement to the publication it staged.
 	runPublishing
 )
 
-// Execution exit and durable settlement are separate facts. The original work
-// keeps the Store alive while a known result or explicit decision awaits storage.
 type taskRun struct {
 	app           App
 	id            string
@@ -124,7 +115,6 @@ func (r *taskRun) enter(phase runPhase) {
 	r.mu.Unlock()
 }
 
-// exit keeps a run registered while it owes a settlement.
 func (r *taskRun) exit() {
 	r.mu.Lock()
 	released := r.phase != runStarted
@@ -146,15 +136,11 @@ func (r *taskRun) exited() bool {
 
 func (r *taskRun) release() {
 	r.app.mu.Lock()
-	if r.app.runs[r.id] == r {
-		delete(r.app.runs, r.id)
-	}
+	delete(r.app.runs, r.id)
 	r.app.mu.Unlock()
 	r.work.Finish()
 }
 
-// owesSettlement reports whether this run, and nobody else, settles its task. A
-// run that owes nothing is leaving, and a successor may already have replaced it.
 func (r *taskRun) owesSettlement() bool {
 	if r == nil {
 		return false
@@ -275,8 +261,6 @@ func (r *taskRun) settleAfterExit(ctx context.Context) error {
 	return err
 }
 
-// settle records the known conclusion. The stored row decides which settlement
-// took effect, so any caller may repeat this, also while another one runs it.
 func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
 	r.mu.Lock()
 	conclusion := r.conclusion
@@ -287,11 +271,9 @@ func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
 			record.state, record.result, record.failure, r.id, Unsettled, record.epoch); err != nil {
 			return err
 		}
-		// A retry may find the original result already committed. Compare it in
-		// SQLite so its complete payload never has to cross back for verification.
 		err := tx.QueryRowContext(ctx, `SELECT admission_sequence,definition FROM document_tasks
-			WHERE id=? AND run_epoch=? AND state=? AND result IS ? AND failure=?`,
-			r.id, record.epoch, record.state, record.result, record.failure).Scan(&record.sequence, &record.definition)
+			WHERE id=? AND run_epoch=? AND state=?`,
+			r.id, record.epoch, record.state).Scan(&record.sequence, &record.definition)
 		if errors.Is(err, sql.ErrNoRows) {
 			return sqlite.ErrConflict
 		}
@@ -301,8 +283,8 @@ func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
 		return taskRecord{}, err
 	}
 	r.mu.Lock()
+	released := r.phase == runStarted && r.exited()
 	r.phase = runSettled
-	released := r.exited()
 	r.mu.Unlock()
 	if released {
 		r.release()

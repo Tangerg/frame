@@ -14,6 +14,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
+// A zero limit selects its default.
 type Limits struct {
 	MaxEntries          int
 	MaxExpandedBytes    int64
@@ -34,8 +35,6 @@ func DefaultLimits() Limits {
 	return Limits{MaxEntries: defaultMaxEntries, MaxExpandedBytes: defaultMaxExpandedBytes, MaxArchiveBytes: defaultMaxArchiveBytes, MaxManifestBytes: defaultMaxManifestBytes, MaxCompressionRatio: defaultMaxCompressionRatio}
 }
 
-// resolve selects the default of each zero bound independently, so narrowing
-// one limit keeps the others at their defaults.
 func (l Limits) resolve() (Limits, error) {
 	defaults := DefaultLimits()
 	var err error
@@ -66,8 +65,8 @@ type Source struct {
 	ArchiveDigest value.Digest
 }
 
-// Trust is supplied by the application. A digest fixes bytes but cannot decide
-// whether their author, source or requested capabilities are trusted.
+// Trust refuses a release by returning an error. It is asked at every import
+// and again by Install.
 type Trust func(context.Context, Source, Release) error
 
 type Config struct {
@@ -78,10 +77,9 @@ type Config struct {
 	Retained  func(context.Context, value.Digest) (bool, error)
 }
 
-// Store is a value handle; copies and issued leases retain one directory owner.
+// Store is a handle. Its copies share one directory and one Close.
 type Store struct{ *storeAuthority }
 
-// Valid reports whether the handle names an opened store; the zero Store does not.
 func (s Store) Valid() bool { return s.storeAuthority != nil }
 
 type storeAuthority struct {
@@ -100,7 +98,7 @@ type storeAuthority struct {
 	released   *operation.Completion[struct{}]
 }
 
-// Release is a verified release: Digest is its Manifest's Identity.
+// Digest is the Identity of the Manifest.
 type Release struct {
 	Digest   value.Digest
 	Manifest Manifest
@@ -132,8 +130,8 @@ func Open(config Config) (Store, error) {
 	return Store{store}, nil
 }
 
-// Path projects an immutable release location for diagnostics and declarations.
-// It performs no admission: actual reads and execution require an acquired Lease.
+// Path does not check that the release is stored. Reading or running it needs a
+// Lease.
 func (s *storeAuthority) Path(digest value.Digest) (string, error) {
 	done, err := s.beginOperation(leaseOperation)
 	if err != nil {

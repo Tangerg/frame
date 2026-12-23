@@ -142,8 +142,6 @@ type environment struct {
 	directory string
 }
 
-// Keep the socket path independent of test names and the server available
-// until the Host has finished its cleanup calls.
 func startTestRunner(t testing.TB) *runner.Client {
 	t.Helper()
 	supervisor, err := managed.OpenLocal(nil)
@@ -160,7 +158,8 @@ func localSupervisorFixture(t *testing.T) (*managed.Supervisor, string, context.
 		t.Setenv("TMP", parent)
 		t.Setenv("TEMP", parent)
 	} else {
-		// Keep the nested temporary directory within the Unix socket path limit.
+		// A Unix socket path must be short. t.TempDir would contain the name
+		// of the test.
 		var err error
 		parent, err = os.MkdirTemp("/tmp", "frame-test-")
 		testcheck.NoError(t, err)
@@ -304,8 +303,6 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol transport.Protoc
 	return &environment{ctx: ctx, store: store, runner: client, driver: driver, host: host, source: source, ref: frame.ExportRef{InstallationID: "echo", Release: plugin.Revision(), UnitID: "backend", Export: "echo", Contract: ref}, directory: directory}
 }
 
-// storedExit reads what the runner said about an exit from the proof that the
-// Host stored, which must not carry any of the runner's diagnostics.
 func storedExit(t testing.TB, record framehost.AttemptRecord) runner.ExitReceipt {
 	t.Helper()
 	if !record.ExitProven() {
@@ -467,7 +464,6 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 		declaration := frame.UnitDeclaration{ID: "backend", Profile: frame.LocalProcess, Exports: []frame.ExportDeclaration{{Name: "native", Contract: native.Ref()}}}
 		if direction == "import" {
 			declaration.Exports = []frame.ExportDeclaration{{Name: "echo", Contract: e.ref.Contract}}
-			// Bound to the other installation, this unit would fail with its provider.
 			declaration.Imports = []frame.ImportDeclaration{{Slot: "shared", Contract: native.Ref(), Optional: true, Fixed: []frame.ExportRef{}}}
 		}
 		plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(direction)), Units: []frame.Unit{{Declaration: declaration}}})
@@ -482,8 +478,6 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 	testcheck.Equal(t, e.source.programCalls.Load(), 0, "incompatible profile reached executable selection")
 	_, err = os.Stat(filepath.Join(e.directory, "prepared"))
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "incompatible profile reached the actual backend setup")
-	// The same real runner, store and driver must still admit Portable
-	// execution after rejecting the native contracts.
 	prepared, err := activate(e.ctx, e.host, exportRoots(e.ref))
 	testcheck.NoError(t, err)
 	binding, err := prepared.Snapshot()

@@ -9,7 +9,7 @@ import (
 	"github.com/samber/lo"
 )
 
-// Snapshot reads the configured Points a Realm may choose from.
+// Snapshot reads Points that BridgeConfig.Points allows.
 func (b *Bridge) Snapshot(ctx context.Context, token string, points []frame.ContractRef) (Snapshot, error) {
 	session, err := b.liveSession(token)
 	if err != nil {
@@ -51,8 +51,6 @@ func readPoint(catalog framehost.Snapshot, point frame.ContractRef) (PointRead, 
 	return PointRead{Point: point, Revision: strconv.FormatUint(revision, 10)}, members, err
 }
 
-// capture freezes the choice a Realm made from its reads. A Point that has moved
-// refuses the whole choice, because its rules never saw the current members.
 func (b *Bridge) capture(ctx context.Context, realm framehost.RealmID, request AcquireRequest) (framehost.BindingPlan, error) {
 	points := lo.Map(request.Reads, func(read PointRead, _ int) frame.ContractRef { return read.Point })
 	catalog, err := b.readCatalog(ctx, realm, points)

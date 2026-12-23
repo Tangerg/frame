@@ -26,8 +26,8 @@ type Artifact struct {
 func (a Artifact) Release() value.Digest { return a.plugin.Revision() }
 func (a Artifact) Plugin() *frame.Plugin { return new(a.plugin) }
 
-// ReadArtifact admits a self-contained browser bundle from a Frame source package.
-// The project client is the Host application and stays outside the plugin release.
+// ReadArtifact reads the built bundle of an author project. It must be one
+// self-contained browser module.
 func ReadArtifact(ctx context.Context, directory string) (Artifact, error) {
 	manifest, err := distribution.ReadSourceManifest(filepath.Join(directory, distribution.ManifestName), maxDeclarationBytes)
 	if err != nil {

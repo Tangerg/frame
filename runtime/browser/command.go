@@ -11,22 +11,15 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// creation names what a command made and holds none of it. Its resource may end
-// earlier, by the exit that covers it, which leaves nothing to withdraw.
 type creation interface {
 	withdraw(context.Context) error
 }
 
-// commands decides which creations of one Realm can still take effect. A copy of
-// a request may arrive long after what it created is gone, so this outlives every
-// resource. The latest command of a slot is enough to refuse all earlier ones.
 type commands struct {
 	mu    sync.Mutex
 	slots map[uint16]*command
 }
 
-// at finds the command that a message names, which begins with the first message
-// about it, or nil once its slot has moved on to a later one.
 func (c *commands) at(id CommandID) *command {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -44,18 +37,13 @@ func (c *commands) at(id CommandID) *command {
 	return latest
 }
 
-// command is one creation that a Runtime asks for, any number of times. What it
-// created or why the Host refused it is its answer from then on. An attempt that
-// ended in any other way decided nothing, so whoever still asks makes another.
 type command struct {
 	turn uint32
-	// open ends once the command is withdrawn, along with an attempt in progress.
 	open context.Context
 	end  context.CancelFunc
 
 	mu      sync.Mutex
 	request value.Digest
-	// attempt is the one in progress or the one that gave the answer.
 	attempt *operation.Completion[creation]
 }
 
@@ -69,8 +57,6 @@ var (
 	errCommandInterrupted = fmt.Errorf("%w: command interrupted", framehost.ErrUnavailable)
 )
 
-// perform answers a request. An attempt runs in the request that began it and
-// ends with that one, which a request that joined it must not suffer from.
 func (c *command) perform(ctx context.Context, request value.Digest, create func(context.Context) (creation, error)) (creation, error) {
 	for {
 		attempt, begun, err := c.claim(request)
@@ -109,8 +95,6 @@ func (c *command) run(ctx context.Context, attempt *operation.Completion[creatio
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(c.open, func() { cancel(errCommandOver) })()
-	// A metadata decoder may panic or exit this goroutine, so only a creation
-	// that returns replaces the interruption it started with.
 	err = errCommandInterrupted
 	defer func() {
 		if !decides(err) {
@@ -127,11 +111,8 @@ func (c *command) forget() {
 	c.attempt = nil
 }
 
-// decides reports whether an attempt that ended with err answers its command.
 func decides(err error) bool { return err == nil || problemOf(err).refuses }
 
-// withdraw ends the command, so that no request takes effect any more, and then
-// what it created. A repeat takes up what an interrupted call left open.
 func (c *command) withdraw(ctx context.Context) error {
 	attempt := c.revoke()
 	if attempt == nil {
@@ -147,7 +128,6 @@ func (c *command) withdraw(ctx context.Context) error {
 	return created.withdraw(ctx)
 }
 
-// revoke excludes claim, so every attempt either sees the end or is seen here.
 func (c *command) revoke() *operation.Completion[creation] {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -155,8 +135,6 @@ func (c *command) revoke() *operation.Completion[creation] {
 	return c.attempt
 }
 
-// perform answers the request that a command makes of the token's Realm. All
-// that can refuse it belongs to create, because a refusal has to stand as well.
 func (b *Bridge) perform(ctx context.Context, token string, id CommandID, request any, create func(context.Context, *realmSession) (creation, error)) (creation, error) {
 	session, err := b.anySession(token)
 	if err != nil {
@@ -177,8 +155,8 @@ func (b *Bridge) perform(ctx context.Context, token string, id CommandID, reques
 }
 
 // Withdraw ends a command and what it created. It may arrive before the request
-// it ends, which then creates nothing. A slot that has moved on is done with the
-// command already.
+// that it ends, which then creates nothing. It does nothing once the slot holds
+// a later command.
 func (b *Bridge) Withdraw(ctx context.Context, token string, id CommandID) error {
 	session, err := b.anySession(token)
 	if err != nil {

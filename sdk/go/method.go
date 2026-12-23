@@ -9,12 +9,8 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// ProtocolNamespace prefixes every wire identifier Frame publishes, so its
-// protocols cannot collide with an application's or a plugin's names.
 const ProtocolNamespace = "io.github.tangerg.frame/"
 
-// CapabilityProtocol identifies public wire behavior, independently of private releases.
-// Only the current contract is admitted; a source relocation does not change it.
 const CapabilityProtocol = ProtocolNamespace + "portable/1"
 
 type MethodKind string
@@ -41,8 +37,6 @@ func (d MethodDescriptor) clone() MethodDescriptor {
 	return d
 }
 
-// A Method shares immutable validators and identity across every binding.
-// Publisher prose can be omitted without rebuilding the contract.
 type Method struct {
 	*methodContract
 	description string
@@ -69,8 +63,6 @@ func AdmitMethod(descriptor MethodDescriptor) (Method, error) {
 	return descriptor.compile(make(methodSchemas))
 }
 
-// One bounded admission shares only byte-identical rules. The methods retain
-// the validators, not the lookup table or the publisher's mutable buffers.
 type methodSchemas map[string]framevalue.Schema
 
 func (schemas methodSchemas) admit(raw jsontext.Value) (framevalue.Schema, error) {
@@ -84,7 +76,6 @@ func (schemas methodSchemas) admit(raw jsontext.Value) (framevalue.Schema, error
 	return schema, err
 }
 
-// Admission checks the enclosing method or capability budget before compiling its schemas.
 func (descriptor MethodDescriptor) compile(schemas methodSchemas) (Method, error) {
 	descriptor = descriptor.clone()
 	input, err := schemas.admit(descriptor.Input)
@@ -161,8 +152,6 @@ func (m Method) ValidateInput(input framevalue.JSON) error { return m.input.Vali
 
 func (m Method) ValidateOutput(output framevalue.JSON) error { return m.output.ValidateJSON(output) }
 
-// Streaming reports whether the contract declares a chunk schema; callers pair
-// it with the presence of an emit callback before dispatch.
 func (m Method) Streaming() bool { return len(m.descriptor.Stream) != 0 }
 
 func (m Method) ValidateChunk(chunk framevalue.JSON) error {

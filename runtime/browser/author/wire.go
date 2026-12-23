@@ -63,8 +63,8 @@ func RealmOperations() []browser.HTTPOperation {
 	return lo.Map(realmOperations, func(operation realmOperation, _ int) browser.HTTPOperation { return operation.HTTPOperation })
 }
 
-// MountRealm captures the target once per request. Authentication and dispatch
-// use that same Realm and release even if the development Host replaces it.
+// MountRealm serves the commands of the Realm that current returns. A request
+// keeps that Realm until it ends, even when current already returns another.
 func MountRealm(mux *http.ServeMux, bridge *browser.Bridge, current func() RealmTarget) {
 	for _, operation := range realmOperations {
 		mux.HandleFunc(operation.Method+" "+operation.Path, func(w http.ResponseWriter, r *http.Request) {

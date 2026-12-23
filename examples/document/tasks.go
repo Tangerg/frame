@@ -84,8 +84,6 @@ type Task struct {
 	Failure    string              `json:"failure,omitempty"`
 }
 
-// PreparedTask retains the original request and capture until CommitTask can
-// validate it at the same admission boundary as the business-table mutation.
 type PreparedTask struct {
 	submission sqlite.SubmissionID
 	capture    taskCapture
@@ -100,8 +98,8 @@ type taskCapture struct {
 
 func taskSchema() sqlite.OwnerSchema {
 	states := taskStateSQL(TaskState("").JSONSchemaEnum())
-	// A rowid table keeps large results out of index seeks. INT deliberately
-	// avoids the rowid alias so only admission can supply the sequence.
+	// SQLite assigns the value of an INTEGER primary key by itself, but not
+	// of an INT one.
 	taskTable := fmt.Sprintf(`CREATE TABLE document_tasks (
 		admission_sequence INT PRIMARY KEY CHECK(admission_sequence > 0),
 		state TEXT NOT NULL CHECK(state IN (%s)),
@@ -287,8 +285,6 @@ func (a App) Queue(ctx context.Context, id, path string) (task Task, submission 
 		return Task{}, sqlite.SubmissionID{}, err
 	}
 	err = a.host.Admission().Admit(ctx, func(admitted context.Context) error {
-		// Capture can activate plugins. Only the identity check and durable
-		// admission share the gate, so two captures cannot reserve one task.
 		original, err := a.taskForPath(admitted, id, path)
 		if !errors.Is(err, sql.ErrNoRows) {
 			task, submission = original, original.Submission
@@ -509,8 +505,6 @@ func (a App) convert(ctx context.Context, reference DocumentRef, use framehost.U
 	return result, nil
 }
 
-// A business cancellation cannot stop an active callback or erase its known
-// result. Current runs supply their own exit evidence; epochs do not prove it.
 func (a App) Cancel(ctx context.Context, id string) error {
 	if run := a.taskRun(id); run.owesSettlement() {
 		return run.cancel(ctx)

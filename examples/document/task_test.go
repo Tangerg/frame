@@ -299,7 +299,6 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	}
 }
 
-// heldContext stops the caller that first asks whether its context ended.
 type heldContext struct {
 	context.Context
 	asked   chan struct{}
@@ -343,7 +342,6 @@ func TestCancelOfAnEndedRunDoesNotSettleItsSuccessor(t *testing.T) {
 	for range 2 {
 		go func() { _, err := app.Run(abandoned, id); attempts <- err }()
 	}
-	// Only the attempt that found the other one registered can return yet.
 	testcheck.ErrorIs(t, <-attempts, framehost.ErrInUse, "a closed gate admitted the first run")
 	cancelling := &heldContext{Context: ctx, asked: make(chan struct{}), release: make(chan struct{})}
 	cancelled := make(chan error, 1)

@@ -72,15 +72,12 @@ type ConverterUpdateView struct {
 	Failure           string                `json:"failure,omitempty"`
 }
 
-// The operation owns only ordering and the receipts it observed. The original
-// Host, task owner and execution owners still decide each underlying result.
 type converterUpdate struct {
 	request  ConverterUpdateRequest
 	expected framehost.InstallationRecord
 	desired  framehost.InstallationConfig
 	probe    DocumentRef
 
-	// The worker publishes immutable progress snapshots under App.mu.
 	progress converterUpdateProgress
 }
 
@@ -266,7 +263,6 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 	if err != nil {
 		return ConverterReadiness{}, fmt.Errorf("check converter readiness: %w", frame.CaptureError(err))
 	}
-	// A heading can keep the entire source alive for the lifetime of this update.
 	return ConverterReadiness{Source: update.probe, Title: strings.Clone(result.Converted.Title), Diagnostics: result.Diagnostics}, nil
 }
 

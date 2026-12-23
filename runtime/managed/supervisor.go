@@ -13,11 +13,7 @@ import (
 type runnerControl interface {
 	Identity(context.Context) (runner.Identity, error)
 	Fence(context.Context, uint64) error
-	// Launch fails with runner.ErrNotDispatched only while its request provably
-	// never left this process.
 	Launch(context.Context, runner.LaunchRequest) (runner.Observation, error)
-	// Attach returns a stream whose Close is idempotent and safe to call
-	// concurrently: cancellation and session shutdown both close it.
 	Attach(context.Context, runner.AttemptRef) (io.ReadWriteCloser, error)
 	Inspect(context.Context, runner.AttemptRef) (runner.Observation, error)
 	CloseAttempt(context.Context, runner.AttemptRef) (runner.Observation, error)
@@ -25,13 +21,14 @@ type runnerControl interface {
 	ProveAbsent(context.Context, runner.AttemptRef) (runner.AbsenceProof, error)
 }
 
-// Supervisor binds the driver to one source of process evidence.
+// Supervisor connects a Driver to its runner.
 type Supervisor struct {
 	control runnerControl
 	close   func(context.Context) error
 }
 
-// OpenLocal starts a supervisor whose runner owns its temporary journal.
+// OpenLocal starts a runner inside this process. Its journal is temporary, so
+// attempts that a crash leaves behind cannot be recovered.
 func OpenLocal(stderr *os.File) (*Supervisor, error) {
 	server, client, err := runner.OpenTemporary(stderr)
 	if err != nil {
@@ -40,7 +37,7 @@ func OpenLocal(stderr *os.File) (*Supervisor, error) {
 	return &Supervisor{control: client, close: server.CloseContext}, nil
 }
 
-// DialSupervisor connects to a runner whose startup and shutdown belong to its operator.
+// DialSupervisor connects to a runner that something else starts and stops.
 func DialSupervisor(endpoint string) (*Supervisor, error) {
 	client, err := runner.NewClient(endpoint)
 	if err != nil {
@@ -49,7 +46,8 @@ func DialSupervisor(endpoint string) (*Supervisor, error) {
 	return &Supervisor{control: client}, nil
 }
 
-// NewDaemon starts the installed runner on first use and joins it on Close.
+// NewDaemon starts the installed runner when it is first needed. Close stops
+// it, unless another process had started it.
 func NewDaemon(executable, directory string, startTimeout time.Duration) (*Supervisor, error) {
 	daemon, err := runner.NewDaemon(runner.DaemonConfig{Executable: executable, Directory: directory, StartTimeout: startTimeout})
 	if err != nil {
@@ -70,7 +68,6 @@ func (s *Supervisor) Identity(ctx context.Context) (string, error) {
 	return identity.ID, err
 }
 
-// ProcessState is the original runner's view of one attempt's direct child.
 type ProcessState string
 
 const (
@@ -81,20 +78,16 @@ const (
 	ProcessUnknown    = ProcessState(runner.Unknown)
 )
 
-// Observation reports the original runner's state. Only a verified terminal receipt supplies Exit.
+// Exit is set once the process has provably exited or was never created.
 type Observation struct {
 	State ProcessState
 	Exit  *framehost.ExitProof
 }
 
 func (s *Supervisor) Observe(ctx context.Context, attempt framehost.Attempt) (Observation, error) {
-	ref := runnerAttempt(attempt)
-	observed, err := s.control.Inspect(ctx, ref)
+	observed, err := s.control.Inspect(ctx, runnerAttempt(attempt))
 	if err != nil {
 		return Observation{}, err
-	}
-	if observed.AttemptRef != ref {
-		return Observation{}, runner.ErrUnknown
 	}
 	result := Observation{State: ProcessState(observed.State)}
 	if observed.State == runner.Exited || observed.State == runner.NotCreated {

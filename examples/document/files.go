@@ -14,14 +14,11 @@ import (
 
 var ErrSourceChanged = errors.New("document: source revision changed")
 
-// FileReader names the source root held by its original setup.
 type FileReader struct {
 	root     *os.Root
 	maxBytes int64
 }
 
-// AcquireFileReader keeps the directory handle and its release with Setup.
-// A consumer can borrow the reader without gaining the ability to close it.
 func AcquireFileReader(setup frame.Setup, directory string, maxBytes int64) (FileReader, error) {
 	if maxBytes <= 0 {
 		return FileReader{}, frame.ErrInvalid
@@ -79,7 +76,6 @@ func (r FileReader) capture(ctx context.Context, path string, text *strings.Buil
 		text.Grow(int(size))
 		output = io.MultiWriter(text, digest)
 	}
-	// A file can grow after Stat. Enforce the byte limit on the stream too.
 	var buffer []byte
 	if size > 0 {
 		buffer = make([]byte, min(size, 32<<10))

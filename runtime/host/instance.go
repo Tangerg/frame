@@ -49,9 +49,6 @@ func slotOf(source frame.UnitRef, realm RealmID) instanceSlot {
 	return instanceSlot{installation: source.InstallationID, unit: source.UnitID, realm: realm}
 }
 
-// The slot belongs to the last admitted execution across release changes.
-// A successor may take the slot once the original Lifetime proves release,
-// before the retiring worker removes its other indexes.
 type residentInstances struct {
 	byID           map[string]*unitInstance
 	bySlot         map[instanceSlot]*unitInstance
@@ -85,10 +82,6 @@ func (r residentInstances) remove(instance *unitInstance) {
 	r.byInstallation.remove(instance, instance.snapshot)
 }
 
-// The hold retains this exact instance and its provider edges until release.
-// Keeping both together prevents a dependency index from naming an unheld instance.
-// Cancellation follows the instance context; observing retention instead can
-// wait on the consumer that cancellation must release.
 type instanceHold struct {
 	instance *unitInstance
 	work     frame.Work
@@ -107,8 +100,6 @@ func (hold instanceHold) onInstanceCancel(cancel func(error)) func() bool {
 	return context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
 }
 
-// Preparation and retirement are independent: retirement can be requested
-// while preparation runs and cannot rewrite its result. Host.mu guards mutation.
 type unitInstance struct {
 	host          *hostState
 	id            string
@@ -124,22 +115,15 @@ type unitInstance struct {
 	lifetime      frame.Lifetime
 	resource      frame.ResourceHandle
 	providerHolds []instanceHold
-	// graph is the provider-first closure of the original holds, including
-	// this instance. It cannot change while a consumer holds this instance.
-	// One preparation addresses one Realm, so at most one is bound within it.
-	graph      []*unitInstance
-	graphRealm RealmID
-	stops      []func() bool
+	graph         []*unitInstance
+	graphRealm    RealmID
+	stops         []func() bool
 
-	// startGrant is fixed before preparation; an empty grant is installation-scoped.
-	// Only matching start claims may request retirement of a scoped instance.
 	startGrant  ScopeGrant
 	startClaims map[*startClaim]struct{}
 
 	preparation unitPreparation
 
-	// Only this worker drains preparation and consumers. The barrier admits
-	// observers to the Lifetime's close without another close owner.
 	withdrawn   chan struct{}
 	closeReady  chan struct{}
 	retired     chan struct{}
@@ -159,8 +143,6 @@ func (i *unitInstance) isCurrentLocked() bool {
 	}
 }
 
-// grant is the authority under which the setup runs: the starting grant of a
-// started unit, otherwise its installation's grant.
 func (i *unitInstance) grant() ScopeGrant {
 	if i.startGrant.Valid() {
 		return i.startGrant
@@ -179,8 +161,6 @@ func (i *unitInstance) accepts(grant ScopeGrant) bool {
 	return !i.startGrant.Valid() || i.startGrant == grant
 }
 
-// Planning checks providers before consumers. An equal local binding and the
-// same already-checked provider instances therefore retain the original graph.
 func (i *unitInstance) validateReuseLocked(binding UnitBinding, providers map[frame.UnitRef]*unitInstance, grant ScopeGrant) error {
 	if !i.accepts(grant) {
 		return ErrFenced
@@ -219,8 +199,6 @@ func (i *unitInstance) observationLocked() InstanceObservation {
 	return observation
 }
 
-// holdProvidersLocked holds every provider that the binding planned before i,
-// so a provider cannot retire beneath its consumer.
 func (i *unitInstance) holdProvidersLocked(planned map[frame.UnitRef]*unitInstance) ([]frame.ResourceHandle, error) {
 	var resources []frame.ResourceHandle
 	held := make(map[*unitInstance]bool)
@@ -249,7 +227,6 @@ func (i *unitInstance) holdProvidersLocked(planned map[frame.UnitRef]*unitInstan
 	return resources, nil
 }
 
-// uniteGraphs names each instance of the held graphs once, providers first.
 func uniteGraphs(holds []instanceHold) []*unitInstance {
 	var united []*unitInstance
 	seen := make(map[*unitInstance]bool)
@@ -264,7 +241,6 @@ func uniteGraphs(holds []instanceHold) []*unitInstance {
 	return united
 }
 
-// Each direct provider has already frozen its graph.
 func (i *unitInstance) freezeGraph() {
 	i.graphRealm = i.realm
 	for _, hold := range i.providerHolds {
@@ -281,8 +257,6 @@ func (i *unitInstance) freezeGraph() {
 	}
 }
 
-// Provider holds protect the frozen graph even after preparation fails. They
-// end at the original resource exit, or when graph registration is refused.
 func (i *unitInstance) releaseProvidersLocked() {
 	for _, stop := range i.stops {
 		stop()
@@ -295,9 +269,6 @@ func (i *unitInstance) releaseProvidersLocked() {
 	i.graph = nil
 }
 
-// An execution that may no longer serve makes its binding stale for everybody,
-// whoever ended it. Whether a caller's own grant still stands is a separate
-// question, which only that caller's entry point can answer.
 func (i *unitInstance) validateCurrentLocked() error {
 	h := i.host
 	if h.lifetime.IsClosing() || !i.isCurrentLocked() || i.preparation.grant.fenced() {
@@ -327,8 +298,6 @@ func (i *unitInstance) validateCurrent(ctx context.Context) error {
 	})
 }
 
-// Cancellation ends permission immediately; retirement still joins the
-// original preparation, consumers and resource-release evidence.
 func (i *unitInstance) revoke(cause error) {
 	i.lifetime.Cancel(cause)
 	i.beginRetire()
@@ -341,10 +310,6 @@ func (i *unitInstance) beginRetire() {
 	i.beginRetireLocked()
 }
 
-// Every consumer holds this provider until its own exit. Waiting for provider
-// cancellation to withdraw the consumer would make each wait for the other.
-// The installation index also contains unrelated units and other Realms.
-// Each graph includes its own execution, so this also withdraws i.
 func (i *unitInstance) beginRetireLocked() {
 	if !i.isCurrentLocked() {
 		return
@@ -356,8 +321,6 @@ func (i *unitInstance) beginRetireLocked() {
 	}
 }
 
-// Withdrawal ends a preparation that is still running. It starts the original
-// worker and retains the slot until its exit.
 func (i *unitInstance) withdrawLocked() {
 	if !i.isCurrentLocked() {
 		return
@@ -401,8 +364,6 @@ func (i *unitInstance) awaitExit(ctx context.Context) (frame.CloseOutcome, error
 	return i.lifetime.Close(ctx)
 }
 
-// registerInstanceLocked makes instance a Host resource that retires after its
-// consumers, and retires it when a provider, its start grant or itself ends.
 func (h *hostState) registerInstanceLocked(instance *unitInstance, providers []frame.ResourceHandle) error {
 	causes := instance.closeCauses
 	resource, err := h.lifetime.Own(frame.Resource{
@@ -434,8 +395,8 @@ func (h *hostState) registerInstanceLocked(instance *unitInstance, providers []f
 	return nil
 }
 
-// Retire withdraws every instance of an installation and its bound consumers.
-// Accepted Uses keep their resources until release.
+// Retire withdraws every instance of an installation and the consumers bound to
+// them. Accepted Uses keep their resources until they close.
 func (h *hostState) Retire(ctx context.Context, id frame.InstallationID) error {
 	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
@@ -447,8 +408,8 @@ func (h *hostState) Retire(ctx context.Context, id frame.InstallationID) error {
 	})
 }
 
-// RetireInstance withdraws an execution and its bound consumers, leaving
-// independent executions of the same installation available.
+// RetireInstance withdraws one instance and the consumers bound to it. Other
+// instances of the installation keep serving.
 func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 	return h.admission.Maintenance(ctx, func(context.Context) error {
 		h.mu.Lock()
@@ -462,9 +423,9 @@ func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 	})
 }
 
-// WaitUnitDrain joins an already withdrawn occupant of this slot across
-// releases. An empty slot or an active occupant returns immediately. The
-// caller still needs admission to start work after this observation.
+// WaitUnitDrain waits until the withdrawn instance of a unit has retired. It
+// returns at once when there is none. A new instance can start before the
+// caller acts on the result.
 func (h *hostState) WaitUnitDrain(ctx context.Context, realm RealmID, installation frame.InstallationID, unit frame.UnitID) error {
 	h.mu.Lock()
 	original := h.resident.bySlot[instanceSlot{installation: installation, unit: unit, realm: realm}]
@@ -478,8 +439,7 @@ func (h *hostState) WaitUnitDrain(ctx context.Context, realm RealmID, installati
 	return err
 }
 
-// WaitInstanceRetired joins exactly the original instance and does not wait for
-// other Units or later generations of the same installation.
+// WaitInstanceRetired returns at once when the instance has already retired.
 func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
 	h.mu.Lock()
 	instance := h.resident.byID[id]

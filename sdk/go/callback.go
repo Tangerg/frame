@@ -6,12 +6,10 @@ import (
 	"fmt"
 )
 
-// ErrCallbackPanic classifies an error converted from a callback panic. A
-// panic is never a cancellation, even when it aborted a cancellable context.
+// ErrCallbackPanic marks an error converted from a callback panic. A panic is
+// never a cancellation, even when it aborted a cancellable context.
 var ErrCallbackPanic = errors.New("frame: callback panicked")
 
-// ErrCallbackExited identifies an owned callback that ended its goroutine
-// without returning a result.
 var ErrCallbackExited = errors.New("frame: callback exited without returning")
 
 func CallbackPanicError(callback string, value any) error {
@@ -22,8 +20,7 @@ func CallbackPanicError(callback string, value any) error {
 	return fmt.Errorf("%w: %s: %s", ErrCallbackPanic, callback, detail)
 }
 
-// InvokeCallback turns a plugin callback's panic into its error, so one failing
-// plugin cannot abandon the caller's remaining cleanup or settlement.
+// InvokeCallback returns the callback's panic as its error.
 func InvokeCallback(name string, callback func() error) (err error) {
 	defer func() {
 		if value := recover(); value != nil {
@@ -40,8 +37,6 @@ func invokeCancel(cancel func(error), cause error) error {
 	})
 }
 
-// Only ResourceReleased proves release; a panic or any other state leaves the
-// resource pending until its owner confirms it.
 func invokeResourceClose(ctx context.Context, closeResource func(context.Context) (ReleaseState, error)) (state ReleaseState, err error) {
 	defer func() {
 		if value := recover(); value != nil {

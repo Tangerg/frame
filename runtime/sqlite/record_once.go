@@ -5,7 +5,6 @@ import (
 	"errors"
 )
 
-// An existing identity never permits replacement of its original fact.
 func recordOnce(read func() (same bool, err error), insert func() error) error {
 	same, err := read()
 	switch {

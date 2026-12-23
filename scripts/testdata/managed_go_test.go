@@ -51,7 +51,6 @@ func TestInstalledManagedGo(t *testing.T) {
 	} else {
 		t.Logf("original independent Host exercised the installed runner\n%s", output)
 	}
-	// The original runner has joined the worker and committed its exit receipt.
 	stopOriginal()
 
 	reopened, replacement, _ := startInstalledRunner(t, ctx, binary, directory)
@@ -181,8 +180,6 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, superv
 	return managedHost{host: h, store: store, driver: driver, plugin: plugin, source: source.Export(managedExport, contract.Ref())}
 }
 
-// SettleAttempt follows acknowledgement by the real runner. Interrupting this
-// write leaves an actual receipt for the successor Host to recover.
 type interruptedHandoff struct {
 	sqlite.Store
 	committed chan framehost.ExitProof
@@ -251,8 +248,6 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 	case <-ctx.Done():
 		t.Fatal("the original runner did not commit its exit acknowledgement")
 	}
-	// Leaving the Host process here interrupts confirmation after the runner
-	// accepted the actual exit. Its successor must finish the same handoff.
 }
 
 func invokeManagedRead(ctx context.Context, use framehost.Use, source frame.ExportRef, text string) error {

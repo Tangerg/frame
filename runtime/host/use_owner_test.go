@@ -216,7 +216,6 @@ func TestUseAdmissionRejectsOriginalOwnerCycles(t *testing.T) {
 			t.Fatalf("owner cycle accepted for %s: use=%v error=%v", id, use, err)
 		}
 	}
-	// Each refusal retires the consumer instance it reserved, asynchronously.
 	testcheck.NoError(t, host.WaitRetired(ctx, "consumer"))
 	parent, err := acquire("independent", framehost.UseConfig{Owner: setups["provider"].Lifetime(), Scope: scope})
 	testcheck.NoError(t, err)
@@ -318,9 +317,10 @@ func TestRetentionReadKeepsItsOwnersWhileAnotherOwnerRegisters(t *testing.T) {
 		return releases, registerFirst()
 	}}
 	testcheck.NoError(t, admission.RegisterUseOwner(original))
+	testcheck.NoError(t, admission.RegisterUseOwner(ownerHolding("m-middle", releases...)))
 	testcheck.NoError(t, admission.RegisterUseOwner(ownerHolding("z-last", releases...)))
 
-	for _, want := range [][]string{{original.ID, "z-last"}, {"a-first", original.ID, "z-last"}} {
+	for _, want := range [][]string{{original.ID, "m-middle", "z-last"}, {"a-first", original.ID, "m-middle", "z-last"}} {
 		rows, err := admission.Retained(t.Context(), "installation")
 		testcheck.NoError(t, err)
 		var got []string
@@ -737,8 +737,6 @@ func TestOverlappingUseClosesCannotPreauthorizeAnotherFailureRetry(t *testing.T)
 			t.Fatal("retry hid the outstanding settlement failure")
 		}
 		go closeUse(t.Context())
-		// Keep a third observer from reading its conclusion until a later
-		// caller has already completed the next settlement.
 		resume := make(chan struct{})
 		go closeUse(retirementProgressContext{Context: t.Context(), advance: func() { <-resume }})
 		synctest.Wait()

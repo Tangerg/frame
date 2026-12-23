@@ -31,7 +31,7 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 	if err := s.directory.Mkdir(directory, localfile.PrivateDirectoryMode); err != nil {
 		return "", err
 	}
-	// Some multi-call programs select their operation from the executable on disk.
+	// A multi-call program may select its operation by its own file name.
 	path := filepath.Join(directory, executableName(filepath.Base(request.Command)))
 	file, err := s.directory.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, localfile.PrivateFileMode)
 	if err != nil {

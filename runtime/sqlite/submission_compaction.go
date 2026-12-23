@@ -9,8 +9,8 @@ func (o Owner) Compact(ctx context.Context, through uint64) error {
 	return o.store.admission.Maintenance(ctx, func(ctx context.Context) error { return o.compact(ctx, &through) })
 }
 
-// CompactSettled reclaims the contiguous prefix with a terminal settlement
-// and no remaining evidence holders.
+// CompactSettled drops the oldest submissions up to the first one that is
+// unsettled or held.
 func (o Owner) CompactSettled(ctx context.Context) error {
 	if err := o.validate(); err != nil {
 		return err
@@ -19,7 +19,7 @@ func (o Owner) CompactSettled(ctx context.Context) error {
 }
 
 func (o Owner) compact(ctx context.Context, requestedThrough *uint64) error {
-	return o.store.transaction(ctx, func(tx Executor) error {
+	return o.store.transaction(ctx, func(tx *transactionAccess) error {
 		_, err := o.compactIn(ctx, tx, requestedThrough)
 		return err
 	})

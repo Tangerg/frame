@@ -5,8 +5,7 @@ import (
 	"errors"
 )
 
-// Row uses its query's original cursor so a scoped callback can close an
-// unscanned result before returning authority over the connection.
+// Row is like sql.Row but cannot be scanned after its transaction has ended.
 type Row struct {
 	cursor    *ownedCursor
 	err       error

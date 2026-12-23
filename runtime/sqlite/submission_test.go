@@ -229,8 +229,6 @@ func TestInterruptedInstallationProjectionPreservesRollbackThroughHostRecovery(t
 		if !errors.Is(admission.RecoveryError(), framehost.ErrRecoveryRequired) {
 			t.Fatalf("interrupted Host boundary remained open: %v", admission.RecoveryError())
 		}
-		// The Host did not observe SQLite's rollback acknowledgement. Restore the
-		// original store's facts before allowing another installation attempt.
 		testcheck.NoError(t, host.Restore(t.Context(), nil))
 		testcheck.NoError(t, admission.Recover(t.Context(), func(context.Context) error { return nil }))
 	}
@@ -303,8 +301,6 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 		changedRequest = `UPDATE frame_submissions SET request=x'01'`
 		missingRow     = `DELETE FROM frame_submissions`
 	)
-	// The first three operations read one submission and the others the ledger;
-	// each kind of read meets every corruption the schema cannot refuse.
 	for _, test := range []struct{ operation, corruption string }{
 		{"commit", changedRequest},
 		{"settlement", missingRow},
@@ -343,7 +339,6 @@ func TestCorruptSubmissionFencesEverySettlementBoundary(t *testing.T) {
 }
 
 func TestLedgerScanFindsAGapAnywhereInTheRetainedInterval(t *testing.T) {
-	// Each operation scans the whole ledger, so each needs one position of the gap.
 	for _, row := range []struct {
 		operation string
 		sequence  uint64

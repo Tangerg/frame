@@ -13,8 +13,6 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// The connection stays exclusively owned until COMMIT or rollback has settled.
-// Cancellation never abandons a transaction that can commit after admission opens.
 type transactionMode uint8
 
 const (
@@ -31,8 +29,8 @@ const (
 	transactionSettled
 )
 
-// beginStatement takes the write lock up front for a write transaction, so
-// it can never fail to upgrade after reading.
+// A transaction that reads first can fail at once when it later wants to write,
+// so a write transaction takes the lock at its start.
 func (m transactionMode) beginStatement() string {
 	if m == readTransaction {
 		return "BEGIN"
@@ -40,11 +38,6 @@ func (m transactionMode) beginStatement() string {
 	return "BEGIN IMMEDIATE"
 }
 
-// settleFailedTransaction concludes a transaction that did not commit. A failed
-// BEGIN acknowledgement cannot prove whether a transaction exists, and a failed
-// ROLLBACK leaves one open, so in both cases the physical connection is
-// discarded instead of returning to the pool. A COMMIT that failed and also
-// cannot roll back has an indeterminate outcome.
 func settleFailedTransaction(connection *sql.Conn, phase transactionPhase, err error, unresolvedCommit func(error)) (framehost.CommitState, error) {
 	if phase == transactionBeginning {
 		discardConnection(connection)
@@ -55,8 +48,6 @@ func settleFailedTransaction(connection *sql.Conn, phase transactionPhase, err e
 		return framehost.NotCommitted, nil
 	}
 	state := framehost.NotCommitted
-	// The fence precedes the release so a queued transaction that receives the
-	// pool slot cannot act on an unknown commit.
 	if phase == transactionCommitting {
 		state = framehost.CommitIndeterminate
 		if unresolvedCommit != nil {
@@ -67,18 +58,17 @@ func settleFailedTransaction(connection *sql.Conn, phase transactionPhase, err e
 	return state, rollbackErr
 }
 
-// discardConnection makes database/sql close the physical connection when it is
-// released instead of reusing it.
+// database/sql closes a connection whose Raw callback returns ErrBadConn.
 func discardConnection(connection *sql.Conn) {
 	_ = connection.Raw(func(any) error { return driver.ErrBadConn })
 }
 
-func (d *databaseOwner) transaction(ctx context.Context, apply func(Executor) error) error {
+func (d *databaseOwner) transaction(ctx context.Context, apply func(*transactionAccess) error) error {
 	_, err := d.transact(ctx, writeTransaction, apply, nil)
 	return err
 }
 
-func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, apply func(Executor) error, unresolvedCommit func(error)) (state framehost.CommitState, err error) {
+func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, apply func(*transactionAccess) error, unresolvedCommit func(error)) (state framehost.CommitState, err error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return framehost.NotCommitted, err
 	}
@@ -100,8 +90,6 @@ func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, appl
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	// A queued transaction may have been admitted before the original failed.
-	// Normal Close joins that work; a recovery barrier refuses its callback.
 	if err := d.transactionFailure(); err != nil {
 		return framehost.NotCommitted, err
 	}
@@ -116,7 +104,7 @@ func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, appl
 		state, settleErr = settleFailedTransaction(connection, phase, err, unresolvedCommit)
 		err = concludeCallback(recovered, err, settleErr)
 	}()
-	if err := beginTransaction(ctx, connection, mode); err != nil {
+	if _, err := connection.ExecContext(ctx, mode.beginStatement()); err != nil {
 		return framehost.NotCommitted, err
 	}
 	phase = transactionActive
@@ -134,12 +122,10 @@ func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, appl
 	return framehost.Committed, nil
 }
 
-// runScoped hands apply the transaction's scoped executor and removes that
-// scope's authority before the transaction concludes, including on panic.
-func runScoped(ctx context.Context, connection *sql.Conn, mode transactionMode, apply func(Executor) error) (err error) {
-	scope := newConnectionScope(connection)
+func runScoped(ctx context.Context, connection *sql.Conn, mode transactionMode, apply func(*transactionAccess) error) (err error) {
+	scope := &connectionScope{connection: connection}
 	defer func() { err = concludeCallback(recover(), err, scope.seal()) }()
-	if err := scope.enter(); err != nil {
+	if err := scope.authorize(transactionStatements.authorize); err != nil {
 		return err
 	}
 	access := newTransactionAccess(scope)
@@ -148,6 +134,13 @@ func runScoped(ctx context.Context, connection *sql.Conn, mode transactionMode, 
 		return access.read(ctx, func(*connectionScope) error { return body() })
 	}
 	return body()
+}
+
+const primaryResultMask = 0xff
+
+func databaseBusy(err error) bool {
+	failure, ok := errors.AsType[*modernc.Error](err)
+	return ok && failure.Code()&primaryResultMask == sqlite3.SQLITE_BUSY
 }
 
 func databaseCorrupt(err error) bool {

@@ -360,8 +360,6 @@ func TestToolsDiscoveryStillHonorsCatalogBudget(t *testing.T) {
 	}
 }
 
-// An extension-profile archive can be inspected offline, but installation also
-// needs its registered driver to validate the executable shape, without launch.
 func TestInstallToolArchive(t *testing.T) {
 	ctx := t.Context()
 	gate := framehost.NewAdmission()

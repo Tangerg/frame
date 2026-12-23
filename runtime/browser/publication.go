@@ -11,8 +11,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// Ready takes the one report of an execution and hands its exports to the Host,
-// which alone publishes them. Repeating the accepted report changes nothing.
+// Ready hands the exports of an execution to the Host. An execution has one
+// report, which can be repeated.
 func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) error {
 	session, err := b.anySession(token)
 	if err != nil {
@@ -36,7 +36,6 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) er
 	if err != nil {
 		return err
 	}
-	// Decoding metadata can outlast the scope that approved this execution.
 	if err := entry.setup.ValidateCurrent(ctx); err != nil {
 		return err
 	}
@@ -45,17 +44,16 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) er
 	if accepted, err := entry.reportedLocked(digest); accepted || err != nil {
 		return err
 	}
-	entry.ready = digest
+	entry.reportDigest = digest
 	entry.prepared <- exports
 	return nil
 }
 
-// An accepted report stays answered after its execution stops serving.
 func (e *browserExecution) reportedLocked(digest framevalue.Digest) (accepted bool, err error) {
 	switch {
-	case e.ready == digest:
+	case e.reportDigest == digest:
 		return true, nil
-	case !e.ready.IsZero():
+	case !e.reportDigest.IsZero():
 		return false, frame.ErrConflict
 	case !e.serves():
 		return false, framehost.ErrStaleBinding
@@ -104,7 +102,6 @@ func (b *Bridge) exportObject(declaration frame.ExportDeclaration, objectID, met
 	return export, nil
 }
 
-// Publish adds a member to a Point that the execution's Unit declares.
 func (b *Bridge) Publish(ctx context.Context, token string, request PublicationRequest) error {
 	_, err := b.perform(ctx, token, request.Command, request, func(ctx context.Context, session *realmSession) (creation, error) {
 		if _, _, live := b.liveScope(session, ExitScope{ExecutionID: request.ExecutionID}); !live {
@@ -132,7 +129,6 @@ type publication struct {
 	id   string
 }
 
-// An execution takes its publications with it, so the Host may know this one no more.
 func (p publication) withdraw(ctx context.Context) error {
 	err := p.host.Withdraw(ctx, p.id)
 	if errors.Is(err, framehost.ErrUnavailable) {

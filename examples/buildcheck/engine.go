@@ -68,8 +68,6 @@ func New(ctx context.Context, source Source) (_ Engine, err error) {
 	return Engine{host: host, contracts: contracts, source: source, scope: scope}, nil
 }
 
-// Run reads the source once, then captures all four Points together. The
-// framework protects implementations; Source remains the only writeback owner.
 func (e Engine) Run(ctx context.Context) (Result, error) {
 	source := e.source.capture()
 	snapshot, err := e.host.Snapshot(ctx, "", e.contracts.Passes.Ref(), e.contracts.Analyzers.Ref(), e.contracts.Formatters.Ref(), e.contracts.Around.Ref())
@@ -120,7 +118,6 @@ func (e Engine) Run(ctx context.Context) (Result, error) {
 	return result, err
 }
 
-// Each rule orders candidates by their metadata; equal metadata keeps snapshot order.
 func orderCompilerPasses(candidates []framehost.Candidate[PassMetadata, CompilerPass]) ([]framehost.Candidate[PassMetadata, CompilerPass], error) {
 	slices.SortStableFunc(candidates, func(a, b framehost.Candidate[PassMetadata, CompilerPass]) int {
 		return cmp.Compare(a.Metadata.Order, b.Metadata.Order)

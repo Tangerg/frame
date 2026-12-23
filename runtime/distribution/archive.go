@@ -99,8 +99,8 @@ func captureArchive(ctx context.Context, fileName string, limit int64, expected 
 	return data, digest, nil
 }
 
-// The release format uses single-disk ZIP32. Inspect the physical directory
-// before archive/zip allocates one object for each untrusted entry.
+// zip.NewReader allocates an object for every entry, so the entries are counted
+// first.
 func (l Limits) openArchive(data []byte) (*zip.Reader, error) {
 	const endSignature = 0x06054b50
 	var end struct {
@@ -136,10 +136,12 @@ func (l Limits) openArchive(data []byte) (*zip.Reader, error) {
 func (l Limits) checkDirectory(directory []byte, expected int) error {
 	const headerSignature = 0x02014b50
 	var header struct {
-		Signature                           uint32
-		_                                   [24]byte // ZIP central header fields through uncompressed size.
-		NameBytes, ExtraBytes, CommentBytes uint16
-		_                                   [12]byte // Disk, attributes and local header offset.
+		Signature                                uint32
+		MadeBy, Needs, Flags, Method, Time, Date uint16
+		CRC32, CompressedSize, ExpandedSize      uint32
+		NameBytes, ExtraBytes, CommentBytes      uint16
+		Disk, InternalAttributes                 uint16
+		ExternalAttributes, LocalHeaderOffset    uint32
 	}
 	count := 0
 	for len(directory) != 0 {

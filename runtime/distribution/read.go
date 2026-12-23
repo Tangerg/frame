@@ -12,15 +12,12 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// A capture measures the bytes and mode of the same opened file.
 type artifactCapture struct {
 	digest value.Digest
 	size   int64
 	mode   fs.FileMode
 }
 
-// The caller supplies a destination only when it needs the verified bytes.
-// Inspection alone streams directly into the digest.
 func captureArtifact(ctx context.Context, root *os.Root, name string, limit int64, contents *[]byte) (_ artifactCapture, err error) {
 	file, info, err := openArtifact(root, name, limit)
 	if err != nil {
@@ -39,7 +36,6 @@ func captureArtifact(ctx context.Context, root *os.Root, name string, limit int6
 }
 
 func measureArtifact(ctx context.Context, input io.Reader, mode fs.FileMode, limit int64) (artifactCapture, error) {
-	// Discard can reuse its copy buffer across all entries in the tree.
 	digest := value.NewDigester()
 	size, err := copyBounded(ctx, io.Discard, io.TeeReader(input, digest), limit)
 	if err != nil {
@@ -49,8 +45,6 @@ func measureArtifact(ctx context.Context, input io.Reader, mode fs.FileMode, lim
 }
 
 func openArtifact(root *os.Root, name string, limit int64) (*os.File, fs.FileInfo, error) {
-	// Root confines lookups but permits links within it. Artifact names
-	// already passed path admission and must be literal at every component.
 	for i := range len(name) {
 		if name[i] != '/' {
 			continue

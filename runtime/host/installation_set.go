@@ -7,13 +7,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Records own membership. replace is also the write boundary for the export
-// index.
 type installationSet struct {
 	records map[frame.InstallationID]*installed
 	exports groupedIndex[frame.ContractRef, frame.ExportRef, struct{}]
-	// ordered keeps the sorted exports of a contract until they change. Plans
-	// retain these slices, so a change drops one instead of editing it.
 	ordered map[frame.ContractRef][]frame.ExportRef
 }
 

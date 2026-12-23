@@ -45,7 +45,6 @@ type ResumeRealmRequest struct {
 	ResumeToken string            `json:"resumeToken"`
 }
 
-// RealmRequest carries the credential of the Realm it is about.
 type RealmRequest struct {
 	Token string `json:"token"`
 }

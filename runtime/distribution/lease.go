@@ -10,7 +10,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Copies retain the original claim; only that claim can release content.
+// Lease keeps a release stored until Close. Copies share one claim, so
+// closing one closes them all.
 type Lease struct{ claim *leaseClaim }
 
 type leaseClaim struct {
@@ -36,8 +37,6 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 	if digest.Validate() != nil {
 		return Lease{}, frame.ErrInvalid
 	}
-	// Claim the content before reading it. The gate protects this claim and
-	// collection; hashing the immutable tree does not block unrelated admission.
 	var lease Lease
 	if err := s.admission.Admit(ctx, func(context.Context) error {
 		lease = s.claimRelease(Release{Digest: digest}, nil)
@@ -53,8 +52,6 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 	return lease, nil
 }
 
-// share extends an open claim. The content stays held throughout, so neither
-// admission nor another verification of the tree is needed.
 func (l Lease) share() (Lease, error) {
 	claim := l.claim
 	claim.mu.Lock()
@@ -65,7 +62,6 @@ func (l Lease) share() (Lease, error) {
 	return claim.store.claimRelease(claim.release, claim.source), nil
 }
 
-// Valid reports whether the handle names a content claim; the zero Lease does not.
 func (l Lease) Valid() bool { return l.claim != nil }
 
 func (l Lease) Read(ctx context.Context, name string) ([]byte, error) {
@@ -89,8 +85,8 @@ func (l Lease) Read(ctx context.Context, name string) ([]byte, error) {
 	return data, nil
 }
 
-// Executable returns only a verified executable in the immutable leased tree.
-// The lease must remain held through creation and the execution's protection.
+// Executable returns the path of a verified executable. The path is valid only
+// while the Lease is open.
 func (l Lease) Executable(ctx context.Context, name string) (string, error) {
 	if l.claim == nil {
 		return "", frame.ErrInvalid
@@ -134,8 +130,7 @@ func (l Lease) Close() error {
 	return nil
 }
 
-// Snapshot is a detached immutable declaration projection. Retaining it does not
-// retain content; the original Lease owns that claim until Close.
+// Snapshot also works after Close. It does not keep the content stored.
 func (l Lease) Snapshot() Release {
 	if l.claim == nil {
 		return Release{}
@@ -143,9 +138,8 @@ func (l Lease) Snapshot() Release {
 	return l.claim.release.snapshot()
 }
 
-// Directory permits a trusted profile adapter to open the exact admitted tree.
-// Keep this lease until every object that may use the directory has exited.
-// Directory is not a writable data root or proof that a process has exited.
+// Directory returns the path of the stored release. The path is valid only
+// while the Lease is open.
 func (l Lease) Directory() (string, error) {
 	if l.claim == nil {
 		return "", frame.ErrInvalid

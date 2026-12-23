@@ -58,7 +58,6 @@ func TestReplacedDirectoryCannotBlockReleaseAdmission(t *testing.T) {
 			case err := <-done:
 				testcheck.ErrorIs(t, err, test.want, "replacement directory")
 			case <-time.After(2 * time.Second):
-				// Release a blocking open so the failed test can still close its root.
 				writer, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
 				testcheck.NoError(t, err)
 				defer writer.Close()

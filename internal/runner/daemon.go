@@ -14,30 +14,21 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// DaemonConfig identifies a separately packaged runner executable and its
-// private state. Starting the authority never launches a plugin attempt.
 type DaemonConfig struct {
 	Executable   string
 	Directory    string
 	StartTimeout time.Duration
 }
 
-// Daemon joins one original startup. The process remains the authority after
-// this client or its Host exits; a later Host connects to its original journal.
 type Daemon struct {
 	client *Client
 	config DaemonConfig
 
 	mu      sync.Mutex
 	closing bool
-	// startup is nil until the first control request. Its result is the process
-	// that this Daemon created, ready or not, and nil when another runner already
-	// serves the directory.
 	startup *operation.Completion[*daemonProcess]
 }
 
-// The runner executable's command line belongs to this package: Daemon starts
-// it with these flags, and cmd/frame-runner parses exactly the same names.
 const (
 	DirectoryFlag = "directory"
 	SocketFlag    = "socket"
@@ -58,11 +49,10 @@ func NewDaemon(config DaemonConfig) (*Daemon, error) {
 		return nil, err
 	}
 	daemon := &Daemon{client: client, config: config}
-	client.ready = daemon.ensureStarted
+	client.ensureStarted = daemon.ensureStarted
 	return daemon, nil
 }
 
-// Client sends control requests that first join this daemon's startup.
 func (d *Daemon) Client() *Client { return d.client }
 
 func (d *Daemon) ensureStarted(ctx context.Context) error {
@@ -86,7 +76,6 @@ func (d *Daemon) ensureStarted(ctx context.Context) error {
 }
 
 func (d *Daemon) start(ctx context.Context) (*daemonProcess, error) {
-	// Probing the endpoint must not wait for the startup that runs this probe.
 	direct := Client{socket: d.client.socket}
 	if _, err := direct.Identity(ctx); !listenerMissing(err) {
 		return nil, err
@@ -112,17 +101,10 @@ func (d *Daemon) start(ctx context.Context) (*daemonProcess, error) {
 	}
 }
 
-// Only a missing listener authorizes starting an authority. A malformed
-// response, denied socket or unknown transport failure is not absence.
 func listenerMissing(err error) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
-// Close stops only the daemon this object actually created, after joining its
-// startup. A connected pre-existing authority is left with its original owner.
-// Consumers order this after all Host resources have actual release proof.
-// A daemon that could not confirm its own release waits to be stopped again, so
-// every call asks; cancellation abandons only this caller's wait.
 func (d *Daemon) Close(ctx context.Context) error {
 	d.mu.Lock()
 	d.closing = true
@@ -132,7 +114,6 @@ func (d *Daemon) Close(ctx context.Context) error {
 		return nil
 	}
 	if _, err := operation.Await(ctx, startup.Done()); err != nil {
-		// Nobody else would stop a process that this startup still creates.
 		go func() {
 			if process, _ := startup.Wait(context.Background()); process != nil {
 				_ = process.requestStop()
@@ -150,13 +131,11 @@ func (d *Daemon) Close(ctx context.Context) error {
 	return process.waitStopped(ctx)
 }
 
-// daemonProcess is a runner that its Daemon created and may stop.
 type daemonProcess struct {
 	command *exec.Cmd
 	exited  *operation.Completion[struct{}]
 
-	mu sync.Mutex
-	// interrupted records that a stop request reached the process.
+	mu          sync.Mutex
 	interrupted bool
 }
 
@@ -183,8 +162,6 @@ func (p *daemonProcess) requestStop() error {
 	return err
 }
 
-// A stop request can arrive before the executable installs its signal handler.
-// Only a request that this object delivered makes that exit an ordinary one.
 func (p *daemonProcess) waitStopped(ctx context.Context) error {
 	_, err := p.exited.Wait(ctx)
 	p.mu.Lock()

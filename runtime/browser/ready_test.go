@@ -90,8 +90,8 @@ func TestReadyAcceptanceSurvivesRetirement(t *testing.T) {
 			plan := e.start("publisher")
 			report := e.readyReport(plan)
 			testcheck.NoError(t, revoke.run(e, plan))
-			testcheck.Equal(t, e.fences(1)[0], executionExit(plan), "retired scope")
-			testcheck.ErrorIs(t, e.serves(executionExit(plan)), framehost.ErrStaleBinding, "retired execution was admitted again")
+			testcheck.Equal(t, e.waitForFences(1)[0], executionExit(plan), "retired scope")
+			testcheck.ErrorIs(t, e.admitScope(executionExit(plan)), framehost.ErrStaleBinding, "retired execution was admitted again")
 			for range 2 {
 				testcheck.ErrorIs(t, e.bridge.Ready(e.ctx, e.credentials.Token, report), nil, "retirement replaced the accepted Ready result")
 			}
@@ -359,30 +359,47 @@ func TestActivateUnitOnlyDispatchesIntoTheAuthenticatedRealm(t *testing.T) {
 	}
 }
 
-func TestBrowserActivationRefusesNativeRootBeforeSetup(t *testing.T) {
+type otherDriver struct{ called *atomic.Bool }
+
+func (otherDriver) Profile() frame.Profile { return "other-profile" }
+func (otherDriver) RealmBound() bool       { return true }
+func (d otherDriver) Prepare(context.Context, framehost.Setup) ([]frame.ExportValue, error) {
+	d.called.Store(true)
+	return nil, errors.New("setup of another driver dispatched")
+}
+
+func TestBrowserActivationRefusesAnotherProfileBeforeSetup(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	var called atomic.Bool
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("native")), Units: []frame.Unit{{
-		Declaration: frame.UnitDeclaration{ID: "native", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}}},
-		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
-			called.Store(true)
-			return nil, errors.New("native setup dispatched")
+	driver := otherDriver{&called}
+	testcheck.NoError(t, e.host.RegisterDriver(driver))
+	exports := []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}}
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("other-profiles")), Units: []frame.Unit{
+		{
+			Declaration: frame.UnitDeclaration{ID: "native", Profile: frame.NativeGo, Exports: exports},
+			Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+				called.Store(true)
+				return nil, errors.New("native setup dispatched")
+			},
 		},
-	}}})
+		{Declaration: frame.UnitDeclaration{ID: "driven", Profile: driver.Profile(), Exports: exports}},
+	}})
 	testcheck.NoError(t, err)
-	installed, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "native", Plugin: plugin, Enabled: true})
+	installed, err := e.host.Install(e.ctx, framehost.InstallationConfig{ID: "others", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
 	credentials, err := e.bridge.OpenRealm(e.ctx, "window", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
-	root := installed.Unit("native")
-	_, err = e.bridge.ActivateUnit(e.ctx, credentials.Token, root)
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native activation")
-	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: credentials.Realm, Roots: []frame.ExportRef{root.Export("preview", e.first.Ref())}})
-	testcheck.NoError(t, err)
-	_, err = e.bridge.AcquirePlan(e.ctx, credentials.Token, e.command(), plan, browser.ExitScope{})
-	testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "native acquisition")
+	for _, unit := range []frame.UnitID{"native", "driven"} {
+		root := installed.Unit(unit)
+		_, err = e.bridge.ActivateUnit(e.ctx, credentials.Token, root)
+		testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "activation of the "+string(unit)+" unit")
+		plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: credentials.Realm, Roots: []frame.ExportRef{root.Export("preview", e.first.Ref())}})
+		testcheck.NoError(t, err)
+		_, err = e.bridge.AcquirePlan(e.ctx, credentials.Token, e.command(), plan, browser.ExitScope{})
+		testcheck.ErrorIs(t, err, framehost.ErrUnavailable, "acquisition of the "+string(unit)+" unit")
+	}
 	if called.Load() {
-		t.Fatal("a browser root dispatched native setup")
+		t.Fatal("a browser root dispatched the setup of another profile")
 	}
 }
 

@@ -14,8 +14,7 @@ import (
 
 const nonOwnerWritePermissions os.FileMode = 0022
 
-// A writable ancestor can replace the private directory and its authenticated socket.
-// A sticky root-owned temporary directory protects the next component by its owner.
+// In a sticky directory only the owner of an entry can replace it.
 func verifyAuthorityPath(path string) error {
 	for current := path; ; current = filepath.Dir(current) {
 		info, err := os.Lstat(current)

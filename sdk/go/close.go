@@ -11,27 +11,21 @@ import (
 )
 
 const (
-	// Close evidence is retained in terminal handles and wire reports, so its
-	// size cannot grow with the number or verbosity of failing resources.
 	MaxCloseFailures     = 32
 	cancellationResource = "cancellation"
 )
 
-// Close is one owned retirement, independent of all callers waiting for it.
-// It settles once no cleanup is running, even if some release is unconfirmed.
-// Copies observe the original operation without copying its mutable progress.
+// Close is one retirement, shared by its copies. It settles once no cleanup is
+// running, even if a release is still unconfirmed.
 type Close struct{ *closeOperation }
 
-// Valid reports whether the handle names a retirement; the zero Close does not.
 func (c Close) Valid() bool { return c.closeOperation != nil }
 
 type closeOperation struct {
-	lifetime *lifetimeRecord
-	id       uint64
-	// The initial pass and each late notification must finish before cleanup.
-	// A copied Work can finish while its notification is still running.
-	notifications int
-	running       int
+	lifetime   *lifetimeRecord
+	id         uint64
+	cancelling int
+	cleaning   int
 }
 
 func (l *lifetimeRecord) BeginClose(cause error) Close {
@@ -41,7 +35,6 @@ func (l *lifetimeRecord) BeginClose(cause error) Close {
 	if cause == nil {
 		cause = ErrClosed
 	}
-	// Late acquisitions must see the original cause as soon as close is visible.
 	l.Cancel(cause)
 	l.mu.Lock()
 	if l.closing != nil {
@@ -50,10 +43,8 @@ func (l *lifetimeRecord) BeginClose(cause error) Close {
 		return Close{result}
 	}
 	cause = context.Cause(l.ctx)
-	operation := &closeOperation{lifetime: l, id: closeSequence.Add(1), notifications: 1}
+	operation := &closeOperation{lifetime: l, id: closeSequence.Add(1), cancelling: 1}
 	l.closing = operation
-	// This close now owns retirement, even if it must wait for external proof.
-	// The parent must not retain it through a redundant cancellation callback.
 	stop := l.stopParent
 	l.stopParent = nil
 	work := slices.Collect(maps.Keys(l.work))
@@ -79,8 +70,6 @@ func (c *closeOperation) notifyCancellations(cancellations []func(error), cause 
 	var notify func(error)
 	defer func() {
 		if notify != nil {
-			// A callback can exit its goroutine. Resume at the next notice,
-			// after the abandoned notice has published its diagnostic.
 			go c.notifyCancellations(cancellations, cause)
 		}
 	}()
@@ -109,17 +98,15 @@ func (l *lifetimeRecord) notifyCancellation(name string, cancel func(error), cau
 func (c *closeOperation) finishCancellation() {
 	l := c.lifetime
 	l.mu.Lock()
-	c.notifications--
+	c.cancelling--
 	l.startReleaseLocked()
 	l.mu.Unlock()
 }
 
 func (c *closeOperation) drainedLocked() bool {
-	return c != nil && c.notifications == 0 && len(c.lifetime.work) == 0
+	return c != nil && c.cancelling == 0 && len(c.lifetime.work) == 0
 }
 
-// Only active work can register another notification. Whichever finishes
-// last starts cleanup, without parking a goroutine for an abandoned hold.
 func (l *lifetimeRecord) startReleaseLocked() {
 	if !l.closing.drainedLocked() {
 		return
@@ -135,11 +122,9 @@ func (c *closeOperation) releasedLocked() bool {
 }
 
 func (c *closeOperation) settledLocked() bool {
-	return c.drainedLocked() && c.running == 0
+	return c.drainedLocked() && c.cleaning == 0
 }
 
-// The last running cleanup either settles the close or leaves it waiting for
-// proof. ConfirmReleased can resume the graph without a waiting goroutine.
 func (l *lifetimeRecord) settleCleanupLocked() {
 	if !l.closing.settledLocked() {
 		return
@@ -158,18 +143,15 @@ func (l *lifetimeRecord) settleCleanupLocked() {
 	l.parentDone = nil
 }
 
-// Scheduling and the last consumer release share one critical section. A
-// waiter can never mistake an eligible cleanup for a stalled close.
 func (l *lifetimeRecord) startCleanupLocked(entry *resourceEntry) {
 	if !l.closing.drainedLocked() || entry.consumers != 0 || entry.cleanup != cleanupPending || entry.released {
 		return
 	}
 	entry.cleanup = cleanupRunning
-	l.closing.running++
+	l.closing.cleaning++
 	go l.closeResource(context.WithoutCancel(l.ctx), entry)
 }
 
-// A running cleanup keeps its dependency holds even after late proof.
 func (l *lifetimeRecord) forgetResourceLocked(entry *resourceEntry) {
 	for _, dependency := range entry.dependencies {
 		dependency.consumers--
@@ -196,7 +178,7 @@ func (l *lifetimeRecord) finishResource(entry *resourceEntry, state ReleaseState
 	defer l.mu.Unlock()
 	entry.cleanup = cleanupFinished
 	entry.resource.Close = nil
-	l.closing.running--
+	l.closing.cleaning--
 	if state == ResourceReleased {
 		entry.released = true
 	}
@@ -248,15 +230,14 @@ func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
 	return ReleaseProof{CloseID: c.id}, nil
 }
 
-// Wait reports bounded evidence from the original close. Resource causes belong
-// to an explicit CloseCauses observation, so retaining this terminal operation
-// cannot retain arbitrary plugin objects through an error chain.
-// An interrupted wait reports both the current outcome and the caller's cancellation.
+// Wait returns once the close settles. An interrupted wait returns the
+// current outcome with the caller's cancellation. Neither carries the
+// original resource errors: observe those with CloseCauses.
 func (c *closeOperation) Wait(ctx context.Context) (CloseOutcome, error) {
 	return c.wait(ctx, true)
 }
 
-// WaitReleased stays with the original close while it waits for external proof.
+// WaitReleased returns only once every resource is proved released.
 func (c *closeOperation) WaitReleased(ctx context.Context) (CloseOutcome, error) {
 	return c.wait(ctx, false)
 }

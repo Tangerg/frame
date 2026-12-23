@@ -8,17 +8,16 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Cancellation and transport loss cannot settle an accepted business effect.
+// ErrOutcomeUnknown means the call may have taken effect.
 var ErrOutcomeUnknown = errors.New("frame: outcome unknown")
 
-// Send returns after the receiver has accepted the chunk. A sender belongs
-// to one call, which joins its accepted deliveries before returning.
+// Send returns after the receiver has accepted the chunk. It is valid only
+// during the call it was given to.
 type Send[Chunk any] func(context.Context, Chunk) error
 
 type Handler func(context.Context, Invocation) (value.JSON, error)
 type StreamHandler func(context.Context, Invocation, Send[value.JSON]) (value.JSON, error)
 
-// Implementation binds one handler to the exact method that admits its calls.
 type Implementation struct {
 	method Method
 	call   StreamHandler
@@ -26,7 +25,8 @@ type Implementation struct {
 
 func (m Implementation) Method() Method { return m.method }
 
-// Handle binds a unary wire handler. Implement rejects a missing or mismatched handler.
+// Handle binds a unary handler. Implement refuses the result if the handler
+// is missing or the method streams.
 func (m Method) Handle(handler Handler) Implementation {
 	if !m.Valid() || m.Streaming() || handler == nil {
 		return Implementation{}
@@ -47,8 +47,7 @@ func (m Method) HandleStream(handler StreamHandler) Implementation {
 	}}
 }
 
-// Service identifies one binding. A copy shares its authority, while a new
-// binding of the same capability never redirects a retained handle.
+// Service is a callable binding of one Capability. Copies share the binding.
 type Service struct{ binding *serviceBinding }
 
 type serviceBinding struct {
@@ -70,7 +69,7 @@ func (s Service) Implements(contract Capability) bool {
 	return s.Valid() && s.binding.contract.Identity() == contract.Identity()
 }
 
-// Implement binds exactly one implementation per declared member.
+// Implement requires exactly one implementation per declared method.
 func Implement(contract Capability, members ...Implementation) (Service, error) {
 	if !contract.Valid() || len(members) != len(contract.methods) {
 		return Service{}, ErrContractMismatch
@@ -93,8 +92,9 @@ func Implement(contract Capability, members ...Implementation) (Service, error) 
 }
 
 // Transport forwards admitted calls. Call receives a nil sender for a unary
-// method. Only the transport knows whether a failed request was dispatched.
-// A nonzero MaxInputBytes bounds the payload before schema validation.
+// method, and must return ErrOutcomeUnknown for a request it may have
+// dispatched. A nonzero MaxInputBytes bounds the payload before schema
+// validation.
 type Transport struct {
 	MaxInputBytes uint32
 	Call          StreamHandler
@@ -107,8 +107,6 @@ func (t Transport) Bind(contract Capability) (Service, error) {
 	return Service{&serviceBinding{contract: contract, maxInputBytes: t.MaxInputBytes, call: t.Call.run}}, nil
 }
 
-// Typed producers open their delivery interval before encoding a chunk.
-// Wire handlers and transports already produce JSON, so their interval starts here.
 func (handler StreamHandler) run(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
 	if emit == nil {
 		return handler(ctx, invocation, nil)

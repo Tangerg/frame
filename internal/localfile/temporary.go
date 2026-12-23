@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 )
 
-// TemporaryDirectory keeps the creation identity needed to reject a replaced
-// pathname during cleanup.
 type TemporaryDirectory struct {
 	path     string
 	original os.FileInfo

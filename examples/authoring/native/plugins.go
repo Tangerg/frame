@@ -1,5 +1,3 @@
-// Package native demonstrates an authored document plugin using Frame's public
-// contracts with its own converter, validation and source configuration.
 package native
 
 import (
@@ -41,8 +39,6 @@ func configuration(setup frame.Setup) (Configuration, error) {
 	return config, err
 }
 
-// Plugin uses the bytes of the authored implementation as its release identity.
-// Contract names and identities come from their existing document owner.
 func Plugin(contracts document.Contracts) (*frame.Plugin, error) {
 	revision, err := pluginRevision()
 	if err != nil {

@@ -1,4 +1,5 @@
-// Package wire defines the public process vocabulary and protocol errors.
+// Package wire defines the vocabulary, limits and errors of the process
+// protocol.
 package wire
 
 import (
@@ -14,7 +15,6 @@ import (
 //go:embed wire.json
 var document []byte
 
-// Specification projects the limits and vocabulary declared in wire.json.
 type Specification struct {
 	MaxFrameBytes int `json:"maxFrameBytes"`
 	MaxInFlight   int `json:"maxInFlight"`
@@ -39,8 +39,6 @@ type Codes struct {
 	Cancelled string `json:"cancelled"`
 }
 
-// publishes reports whether code is one of the published error codes. The
-// decoded document is the only list, so a new code needs no second enumeration.
 func (e Codes) publishes(code string) bool {
 	if code == "" {
 		return false
@@ -61,10 +59,9 @@ var wire = func() Specification {
 	return spec
 }()
 
-// MaxFrameBytes is the largest frame, including its terminator, this profile admits.
+// MaxFrameBytes includes the frame terminator.
 func MaxFrameBytes() int { return wire.MaxFrameBytes }
 
-// Current returns the vocabulary encoded by wire.json.
 func Current() Specification { return wire }
 
 func ValidateFrameLimit(maxFrameBytes int) error {

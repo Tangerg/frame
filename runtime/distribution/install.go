@@ -9,8 +9,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Archive integrity cannot prove runtime support; each execution adapter
-// must admit its own entry shape before the Host installs it.
+// ArchiveDriver checks an archive unit before it is installed. A Driver has to
+// implement it if this package does not know its profile.
 type ArchiveDriver interface {
 	framehost.Driver
 	ValidateArchiveUnit(frame.ReleaseRef, Unit) error
@@ -23,8 +23,9 @@ type Installation struct {
 	Native        func(frame.UnitID) (frame.SetupFunc, error)
 }
 
-// Install holds its own claim, so closing the lease during slow profile
-// validation cannot relinquish content before the Host accepts or rejects it.
+// Install needs a Lease from an import, because Trust judges the original
+// source again. The Host must share the Store's Admission. The Lease may be
+// closed while Install runs.
 func (l Lease) Install(ctx context.Context, host framehost.Host, config Installation) (record framehost.InstallationRecord, err error) {
 	if l.claim == nil || !host.Valid() {
 		return record, frame.ErrInvalid

@@ -1,4 +1,3 @@
-// Package mtls captures endpoint identities and closes authenticated streams.
 package mtls
 
 import (
@@ -18,8 +17,8 @@ import (
 type Channel struct{ *tls.Conn }
 
 func (c Channel) Close() error {
-	// TLS close-notify would wait for an independently owned peer. A cancelled
-	// TLS handshake may already have closed this socket.
+	// tls.Conn.Close would wait for the peer to take an alert. A cancelled
+	// handshake has already closed the socket.
 	err := c.NetConn().Close()
 	if errors.Is(err, net.ErrClosed) {
 		return nil

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"slices"
 
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
@@ -69,9 +68,7 @@ func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, 
 	if err != nil {
 		return err
 	}
-	// A parent entry cannot stand in for durable child entries or final modes.
-	// Reverse preorder seals and syncs every directory after all its descendants.
-	for _, directory := range slices.Backward(directories) {
+	for _, directory := range directories {
 		if err := frame.ContextError(ctx); err != nil {
 			return err
 		}

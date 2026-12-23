@@ -44,8 +44,7 @@ func TestPollLeavesTheExitWithTheHost(t *testing.T) {
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.ExecutionID))
-	testcheck.ErrorIs(t, e.serves(executionExit(plan)), framehost.ErrStaleBinding, "a settled plan was admitted")
-	// A Runtime whose admission went unanswered states the exit in either case.
+	testcheck.ErrorIs(t, e.admitScope(executionExit(plan)), framehost.ErrStaleBinding, "a settled plan was admitted")
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
 	testcheck.Equal(t, e.exitKind(plan), "not-admitted", "the Host's own exit")
 }
@@ -54,7 +53,7 @@ func TestExitStatedBeforeAdmissionForbidsALateOne(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan, done := e.pendingUnit("pending")
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(plan)))
-	testcheck.ErrorIs(t, e.serves(executionExit(plan)), framehost.ErrStaleBinding, "a delayed admission started an exited execution")
+	testcheck.ErrorIs(t, e.admitScope(executionExit(plan)), framehost.ErrStaleBinding, "a delayed admission started an exited execution")
 	testcheck.Error(t, <-done, "exited preparation succeeded")
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.ExecutionID))
 	testcheck.Equal(t, e.exitKind(plan), "not-admitted", "exit of an execution that never ran")
@@ -67,7 +66,7 @@ func TestAdmissionRetainsOriginalBrowserExitAcrossLostReply(t *testing.T) {
 	testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	testcheck.Error(t, <-done, "sealed preparation succeeded")
 	testcheck.Equal(t, e.exitKind(plan), "", "the Host's claim on an admitted execution")
-	testcheck.ErrorIs(t, e.serves(executionExit(plan)), framehost.ErrStaleBinding, "a sealed Realm started an execution")
+	testcheck.ErrorIs(t, e.admitScope(executionExit(plan)), framehost.ErrStaleBinding, "a sealed Realm started an execution")
 	poll, err := e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 	if err != nil || len(poll.Plans) != 0 || len(poll.Fences) != 1 {
 		t.Fatalf("admitted preparation did not retain its fence: %+v %v", poll, err)
@@ -81,7 +80,7 @@ func TestAdmissionCanRepeatAfterItsValidationFailed(t *testing.T) {
 	plan, done := e.pendingUnit("pending")
 	failure := errors.New("recover the original authority")
 	e.host.Admission().RequireRecovery(failure)
-	testcheck.ErrorIs(t, e.serves(executionExit(plan)), failure, "validation failure was reported as an admission")
+	testcheck.ErrorIs(t, e.admitScope(executionExit(plan)), failure, "validation failure was reported as an admission")
 	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 	e.admit(plan)
 	testcheck.NoError(t, e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(plan)))
@@ -108,14 +107,12 @@ func TestUncommittedNonAdmissionKeepsPendingOwner(t *testing.T) {
 	testcheck.NoError(t, e.host.WaitInstanceRetired(e.ctx, plan.ExecutionID))
 }
 
-// Each order is pinned by its own test; this run lets the race detector see
-// sealing and admission contend for the same exit owner.
 func TestAdmissionAndRealmSealHaveOneExitOwner(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan, done := e.pendingUnit("pending")
 	sealed := make(chan error, 1)
 	go func() { sealed <- e.bridge.SealRealm(e.ctx, e.credentials.Token) }()
-	admission := e.serves(executionExit(plan))
+	admission := e.admitScope(executionExit(plan))
 	testcheck.NoError(t, <-sealed)
 	if kind := e.exitKind(plan); kind != "" && (admission == nil || kind != "not-admitted") {
 		t.Fatalf("Host and browser both acquired exit ownership: %q %v", kind, admission)
@@ -305,8 +302,7 @@ func TestPendingExecutionsAreBounded(t *testing.T) {
 	e.admit(third)
 }
 
-// fences waits until the projection asks for as many exits.
-func (e *bridgeEnvironment) fences(count int) []browser.ExitScope {
+func (e *bridgeEnvironment) waitForFences(count int) []browser.ExitScope {
 	e.t.Helper()
 	var request browser.PollRequest
 	for {
@@ -338,16 +334,16 @@ func TestLostProviderEndsOnlyTheUsesThatBorrowIt(t *testing.T) {
 		return acquired.Scope()
 	}
 	borrowed, unclaimed := borrow(), borrow()
-	testcheck.NoError(t, e.serves(borrowed))
+	testcheck.NoError(t, e.admitScope(borrowed))
 
 	setups[provider.ExecutionID].Lifetime().BeginClose(errors.New("provider lost"))
-	fenced := e.fences(2)
+	fenced := e.waitForFences(2)
 	if !slices.Contains(fenced, borrowed) || !slices.Contains(fenced, executionExit(provider)) {
 		t.Fatalf("a lost provider asked for %+v", fenced)
 	}
-	testcheck.Error(t, e.serves(unclaimed), "a Runtime took over a Use the Host had to settle")
-	testcheck.ErrorIs(t, e.serves(executionExit(consumer)), nil, "a lost provider ended its consumer")
-	testcheck.ErrorIs(t, e.serves(own.Scope()), nil, "a lost provider ended another Use")
+	testcheck.Error(t, e.admitScope(unclaimed), "a Runtime took over a Use the Host had to settle")
+	testcheck.ErrorIs(t, e.admitScope(executionExit(consumer)), nil, "a lost provider ended its consumer")
+	testcheck.ErrorIs(t, e.admitScope(own.Scope()), nil, "a lost provider ended another Use")
 
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, borrowed))
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(provider)))

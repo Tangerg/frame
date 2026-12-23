@@ -9,8 +9,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Target is a concrete reference interpreted by the operation's resource owner.
-// Scope names the operation's target vocabulary, not a UI selection.
+// Target names what a call acts on. The owner of that resource interprets
+// both fields.
 type Target struct {
 	Scope     string `json:"scope"`
 	Reference string `json:"reference"`
@@ -23,13 +23,10 @@ func (t Target) Validate() error {
 	return nil
 }
 
-// Origin is consumer-defined evidence and grants no framework permission.
 type Origin string
 
-// Invocation is calling-owner evidence. It contains no credentials, callback
-// permissions, execution state or business result. It is passed by value, so a
-// receiver's copy cannot change the caller's evidence; the receiver validates
-// the copy it holds before relying on it.
+// Invocation describes the owner of a call. It grants no permission. A
+// receiver calls Validate before it relies on one.
 type Invocation struct {
 	ID     string `json:"id"`
 	Origin Origin `json:"origin"`

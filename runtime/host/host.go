@@ -12,13 +12,13 @@ import (
 	"github.com/samber/lo"
 )
 
-// AcceptedBindingReader reads a currently authorized business record under
-// Host admission, before preparation and again before the final grant. Reading
-// must not consume the record or change its authorization.
+// AcceptedBindingReader reads the binding of a business record. The Host reads
+// it before preparation and again before it grants the Use, so reading must not
+// change the record.
 type AcceptedBindingReader func(ctx context.Context, recordID string, scope ScopeGrant) (BindingSnapshot, error)
 
-// Config composes a Host. Without an Authority the Host creates its own
-// volatile admission gate.
+// Config composes a Host. Without an Authority the Host forgets everything when
+// it closes.
 type Config struct {
 	ReadAcceptedBinding AcceptedBindingReader
 	Authority           Authority
@@ -28,8 +28,8 @@ type Config struct {
 	Limits              Limits
 }
 
-// Limits bound every record a Host retains on behalf of its callers. A
-// zero limit selects its default.
+// Limits bound what a Host keeps for its callers. A zero limit selects its
+// default.
 type Limits struct {
 	MaxInstallations int
 	MaxPublications  int
@@ -69,13 +69,11 @@ func (l Limits) resolve() (Limits, error) {
 	return l, nil
 }
 
-// Host owns installations, admitted bindings, actual instances and Uses. Its
-// mutex guards every field below it and is never held while plugin, driver or
-// storage code runs.
+// Host installs plugins, runs their units and lends their exports to Uses. It
+// holds no lock while plugin, driver or storage code runs.
 type Host struct{ *hostState }
 
 type hostState struct {
-	// A retained Lifetime keeps its domain alive after the Host can be collected.
 	domain              *frame.LifetimeDomain
 	useDomain           *frame.LifetimeDomain
 	admission           Admission
@@ -206,8 +204,6 @@ func (h *hostState) Driver(profile frame.Profile) (Driver, bool) {
 	return driver.Driver, ok
 }
 
-// realmLocked addresses a realm only for drivers that create one instance per
-// realm; every other unit has a single realm-independent instance.
 func (h *hostState) realmLocked(unit frame.UnitDeclaration, realm RealmID) (RealmID, error) {
 	if !h.drivers[unit.Profile].realmBound {
 		return "", nil
@@ -218,8 +214,8 @@ func (h *hostState) realmLocked(unit frame.UnitDeclaration, realm RealmID) (Real
 	return realm, nil
 }
 
-// Observations projects the live instances and their original direct holds.
-// The projection can explain a wait without granting any transition authority.
+// Observations lists every instance that has not retired, with the consumers
+// and Uses that hold it.
 func (h *hostState) Observations() []InstanceObservation {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -5,6 +5,8 @@ package runner
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +14,54 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 )
+
+func unreadyDaemon(t *testing.T) *Daemon {
+	t.Helper()
+	directory := listenerDirectory(t)
+	executable := filepath.Join(directory, "unready")
+	testcheck.NoError(t, os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0700))
+	daemon, err := NewDaemon(DaemonConfig{Executable: executable, Directory: directory, StartTimeout: 100 * time.Millisecond})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = daemon.Close(ctx)
+	})
+	return daemon
+}
+
+func TestAbandonedStartupStillStopsTheProcessThatItCreates(t *testing.T) {
+	daemon := unreadyDaemon(t)
+	abandoned, abandon := context.WithCancel(t.Context())
+	abandon()
+	testcheck.ErrorIs(t, daemon.ensureStarted(abandoned), context.Canceled, "abandoned startup")
+	testcheck.ErrorIs(t, daemon.Close(abandoned), context.Canceled, "abandoned close")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	process, err := daemon.startup.Wait(ctx)
+	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "startup ended with its first caller")
+	testcheck.Await(t, ctx, process.exited.Done(), "exit of the abandoned process")
+}
+
+func TestDaemonStartsNoRivalOfAnUnintelligibleListener(t *testing.T) {
+	directory := listenerDirectory(t)
+	listener, err := net.Listen("unix", filepath.Join(directory, controlSocketName))
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		if connection, err := listener.Accept(); err == nil {
+			_, _ = newControlConnection(connection).readLine()
+			_, _ = io.WriteString(connection, "unintelligible\n")
+			_ = connection.Close()
+		}
+	}()
+	daemon, err := NewDaemon(DaemonConfig{Executable: filepath.Join(directory, "missing"), Directory: directory, StartTimeout: 5 * time.Second})
+	testcheck.NoError(t, err)
+	_, err = daemon.Client().Identity(t.Context())
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "unintelligible listener")
+}
 
 func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 	for _, external := range []bool{false, true} {
@@ -21,19 +70,8 @@ func TestDaemonCloseDistinguishesItsStopFromAnOriginalCrash(t *testing.T) {
 			name = "prior interrupt"
 		}
 		t.Run(name, func(t *testing.T) {
-			directory, err := os.MkdirTemp("", "frame-daemon-")
-			testcheck.NoError(t, err)
-			t.Cleanup(func() { _ = os.RemoveAll(directory) })
-			executable := filepath.Join(directory, "unready")
-			testcheck.NoError(t, os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0700))
-			original, err := NewDaemon(DaemonConfig{Executable: executable, Directory: directory, StartTimeout: 100 * time.Millisecond})
-			testcheck.NoError(t, err)
-			t.Cleanup(func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = original.Close(ctx)
-			})
-			_, err = original.Client().Identity(t.Context())
+			original := unreadyDaemon(t)
+			_, err := original.Client().Identity(t.Context())
 			testcheck.ErrorIs(t, err, context.DeadlineExceeded, "unready startup")
 			cancelled, cancel := context.WithCancel(t.Context())
 			cancel()

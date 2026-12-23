@@ -10,15 +10,13 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// A missing projection has no proven finite bound; an empty Values slice is a
-// closed empty vocabulary. Pointer stays in its original document scope.
 type StringEnumeration struct {
 	Pointer jsontext.Pointer
 	Values  []string
 }
 
-// Renderers must not implement a second predicate evaluator. Candidate literals
-// only establish a finite bound; the admitted schema decides every membership.
+// ProjectStringEnums lists the string schemas whose values are provably
+// finite. Empty Values means that no string is valid.
 func ProjectStringEnums(raw []byte) ([]StringEnumeration, error) {
 	document, err := newSchemaDocument(raw)
 	if err != nil {

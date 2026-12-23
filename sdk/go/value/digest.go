@@ -13,10 +13,8 @@ import (
 
 var ErrInvalidDigest = errors.New("value: invalid sha256 digest")
 
-// Digest is one SHA-256 value in its canonical lowercase hexadecimal spelling.
-// Hosts, releases, contracts and their consumers share this one representation; the
-// private text makes a Digest constructible only through [ParseDigest] or
-// hashing. The zero value is "no digest".
+// Digest is a SHA-256 value in lowercase hexadecimal. The zero value means no
+// digest and encodes as empty text.
 type Digest struct{ text string }
 
 const digestHexBytes = 2 * sha256.Size
@@ -34,8 +32,6 @@ func ParseDigest(value string) (Digest, error) {
 
 func Hash(value []byte) Digest { return digestOf(sha256.Sum256(value)) }
 
-// Digester computes the Digest of the bytes written to it, so streaming
-// callers never name the hash algorithm that defines a Digest.
 type Digester struct{ hash hash.Hash }
 
 func NewDigester() *Digester { return &Digester{hash: sha256.New()} }
@@ -58,8 +54,6 @@ func (d Digest) Validate() error {
 	return nil
 }
 
-// Empty text encodes the zero value, so a stored "no digest" decodes to exactly
-// what was encoded and every other spelling is parsed.
 func (d Digest) MarshalText() ([]byte, error) { return []byte(d.text), nil }
 
 func (d *Digest) UnmarshalText(text []byte) error {
@@ -75,8 +69,6 @@ func (d *Digest) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Stores bind and scan the same text encoding, so persistence cannot hold a
-// spelling that parsing would reject.
 func (d Digest) Value() (driver.Value, error) { return d.text, nil }
 
 func (d *Digest) Scan(source any) error {
@@ -90,8 +82,6 @@ func (d *Digest) Scan(source any) error {
 	}
 }
 
-// digestModel is the pattern-constrained string a Digest marshals to; schema
-// derivation describes that text wire shape instead of the private struct.
 type digestModel string
 
 func (digestModel) JSONSchemaPattern() string { return DigestPattern() }

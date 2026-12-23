@@ -12,8 +12,6 @@ import (
 	"strings"
 )
 
-// PortableProfileLimits describes the fixed portable value profile, not consumer configuration.
-// Transport and application owners continue to choose their payload byte limits.
 type PortableProfileLimits struct {
 	MaxDescriptorBytes int `json:"maxDescriptorBytes"`
 	MaxJSONDepth       int `json:"maxJSONDepth"`
@@ -29,11 +27,11 @@ type PortableProfileLimits struct {
 	MaxPatternBytes    int `json:"maxPatternBytes"`
 	MaxPatternRepeat   int `json:"maxPatternRepeat"`
 
-	// Portable runtimes must compare each length and count without rounding.
 	MaxSizeConstraint int64 `json:"maxSizeConstraint"`
 }
 
-// Returning a value prevents a caller from changing another contract's budget.
+const maxSafeInteger = 1<<53 - 1
+
 func PortableLimits() PortableProfileLimits {
 	return PortableProfileLimits{
 		MaxDescriptorBytes: 1 << 20,
@@ -49,7 +47,7 @@ func PortableLimits() PortableProfileLimits {
 		MaxAbsExponent:     4_096,
 		MaxPatternBytes:    512,
 		MaxPatternRepeat:   256,
-		MaxSizeConstraint:  1<<53 - 1,
+		MaxSizeConstraint:  maxSafeInteger,
 	}
 }
 
@@ -75,8 +73,6 @@ func equalityCost(total int, comparisons int, weight uint64) int {
 	return total + comparisons*int(weight)
 }
 
-// jsonBudget bounds one document before any tree is built. A value has no
-// byte budget of its own: its transport owner chooses that limit.
 type jsonBudget struct {
 	maxBytes int
 	maxNodes int
@@ -91,8 +87,6 @@ func valueBudget() jsonBudget {
 	return jsonBudget{maxBytes: math.MaxInt, maxNodes: PortableLimits().MaxValueNodes}
 }
 
-// checkJSON counts values rather than object member names. It runs before tree
-// decoding, numeric expansion, or a recursive schema engine can consume input.
 func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 	if len(raw) > budget.maxBytes {
 		return jsonSize{}, NewLimitError("descriptor bytes", budget.maxBytes)
@@ -102,8 +96,6 @@ func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 	defer decoder.close()
 	for {
 		var err error
-		// Scalars are measured from their raw bytes, so a long string is never
-		// copied only to learn its length.
 		switch kind := decoder.PeekKind(); kind {
 		case '"', '0':
 			var value jsontext.Value
@@ -128,8 +120,6 @@ func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 	}
 }
 
-// unquotedLength is the byte length of a JSON string's decoded text. Only a
-// literal with escapes is decoded to measure it.
 func unquotedLength(raw jsontext.Value) int {
 	if bytes.IndexByte(raw, '\\') < 0 {
 		return len(raw) - len(`""`)
@@ -138,13 +128,11 @@ func unquotedLength(raw jsontext.Value) int {
 	return len(text)
 }
 
-// jsonFrame is an open object or array. weight is the document weight at its
-// start, so its own weight is known when it closes.
 type jsonFrame struct {
-	kind     jsontext.Kind
-	key      bool
-	children int
-	weight   uint64
+	kind         jsontext.Kind
+	key          bool
+	children     int
+	weightBefore uint64
 }
 
 type jsonCounter struct {
@@ -154,13 +142,12 @@ type jsonCounter struct {
 	maxDepth int
 }
 
-// count admits one token; value holds the raw bytes of a string or number.
 func (c *jsonCounter) count(kind jsontext.Kind, value jsontext.Value) error {
 	if kind == '}' || kind == ']' {
 		c.closeContainer(kind)
 		return nil
 	}
-	if c.memberName() {
+	if c.takeMemberName() {
 		c.size.weight += uint64(max(1, unquotedLength(value)))
 		return nil
 	}
@@ -169,7 +156,7 @@ func (c *jsonCounter) count(kind jsontext.Kind, value jsontext.Value) error {
 	}
 	switch kind {
 	case '{', '[':
-		c.stack = append(c.stack, jsonFrame{kind: kind, key: kind == '{', weight: c.size.weight})
+		c.stack = append(c.stack, jsonFrame{kind: kind, key: kind == '{', weightBefore: c.size.weight})
 	case '0':
 		c.size.weight += uint64(len(value))
 		return checkNumber(string(value))
@@ -182,13 +169,12 @@ func (c *jsonCounter) count(kind jsontext.Kind, value jsontext.Value) error {
 func (c *jsonCounter) closeContainer(kind jsontext.Kind) {
 	parent := c.stack[len(c.stack)-1]
 	if kind == ']' {
-		c.size.equality = equalityCost(c.size.equality, parent.children-1, c.size.weight-parent.weight)
+		c.size.equality = equalityCost(c.size.equality, parent.children-1, c.size.weight-parent.weightBefore)
 	}
 	c.stack = c.stack[:len(c.stack)-1]
 }
 
-// memberName reports whether the next string is an object member name.
-func (c *jsonCounter) memberName() bool {
+func (c *jsonCounter) takeMemberName() bool {
 	if len(c.stack) == 0 {
 		return false
 	}
@@ -240,8 +226,8 @@ func checkNumber(number string) error {
 	return nil
 }
 
-// CheckDescriptor also protects constructors that accept an already encoded
-// descriptor, before allocating its typed projection.
+// CheckDescriptor applies the profile's size, depth, node and number limits
+// to an encoded descriptor.
 func CheckDescriptor(raw []byte) error {
 	_, err := checkJSON(raw, descriptorBudget())
 	return err
@@ -264,8 +250,6 @@ func CheckDescriptorValue(value any) error {
 	return CheckDescriptor(buffer.Bytes())
 }
 
-// decodeBoundedJSON builds the tree of an already counted document; numbers
-// keep their lexemes for the schema compiler.
 func decodeBoundedJSON(raw []byte) (any, error) {
 	var value any
 	if err := json.Unmarshal(raw, &value, builtinNumbers); err != nil {

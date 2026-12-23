@@ -227,8 +227,6 @@ func (e *Emitter) wireObjectMatcher(model reflect.Type) (string, error) {
 	return fields.String(), nil
 }
 
-// javaScriptExactIntegerBits is the widest machine integer every value of which
-// a JavaScript number represents exactly; wider integers need bigint checks.
 const javaScriptExactIntegerBits = 53
 
 func integerBounds(model reflect.Type) (string, string) {

@@ -89,7 +89,7 @@ func (c *cgroup) awaitEmpty() error {
 		if !populated {
 			return errors.New("runner: cgroup events lack populated state")
 		}
-		// The kernel owns descendant membership and signals populated changes.
+		// The kernel raises POLLPRI when cgroup.events changes.
 		fd := unix.PollFd{Fd: int32(events.Fd()), Events: unix.POLLPRI}
 		if _, err := unix.Poll([]unix.PollFd{fd}, -1); err != nil && !errors.Is(err, unix.EINTR) {
 			return err
@@ -97,8 +97,6 @@ func (c *cgroup) awaitEmpty() error {
 	}
 }
 
-// Joining and killing must address the directory descriptor that placed the
-// original child, regardless of what the current pathname resolves to.
 func (c *cgroup) open(name string, flags int) (*os.File, error) {
 	fd, err := unix.Openat(int(c.directory.Fd()), name, flags|unix.O_CLOEXEC, 0)
 	if err != nil {

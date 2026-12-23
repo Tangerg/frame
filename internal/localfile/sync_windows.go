@@ -4,6 +4,6 @@ import (
 	"os"
 )
 
-// SyncDirectory has nothing to flush: NTFS offers no directory flush, so
-// namespace changes that must survive a crash use write-through renames.
+// NTFS has no directory flush. RenameWriteThrough makes a rename durable
+// instead.
 func SyncDirectory(*os.Root, string) error { return nil }

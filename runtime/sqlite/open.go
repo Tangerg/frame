@@ -74,10 +74,10 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 	return store, nil
 }
 
-// The lock is a stable sidecar kept after release: on Darwin, flock on the
-// database inode conflicts with SQLite's own byte-range locks. The database
-// is admitted only after the lock is held, because closing any descriptor of
-// it can drop the live owner's SQLite locks.
+// The lock is a file of its own because flock on the database file conflicts
+// with SQLite's byte-range locks on Darwin. It is taken before the database
+// file is opened because closing any descriptor of that file drops the locks
+// that SQLite holds on it.
 func acquireAuthority(path string) (*os.File, error) {
 	lock, err := localfile.LockFile(path + authorityLockSuffix)
 	if err != nil {
@@ -143,12 +143,8 @@ func (s *storeAuthority) openDatabase(ctx context.Context, path string) error {
 	s.db = database
 	s.db.SetMaxOpenConns(1)
 	s.db.SetMaxIdleConns(1)
-	var journal string
-	if err := s.db.QueryRowContext(ctx, `PRAGMA journal_mode=WAL`).Scan(&journal); err != nil {
-		return err
-	}
-	if journal != walJournalMode {
-		return errors.New("sqlite: wal was not enabled")
+	if err := admitWAL(ctx, s.db); err != nil {
+		return fmt.Errorf("sqlite: admit wal: %w", err)
 	}
 	for _, requirement := range []pragmaRequirement{
 		{query: "PRAGMA synchronous", want: synchronousFull},
@@ -178,7 +174,7 @@ func storeDataSource(path string) string {
 }
 
 func (s *storeAuthority) openEpoch(ctx context.Context, owners []OwnerSchema, expectedShape framevalue.Digest) error {
-	return s.transaction(ctx, func(tx Executor) error {
+	return s.transaction(ctx, func(tx *transactionAccess) error {
 		actualShape, err := readSchemaShape(ctx, tx)
 		if err != nil {
 			return err

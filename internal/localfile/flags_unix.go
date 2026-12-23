@@ -6,5 +6,5 @@ import (
 	"syscall"
 )
 
-// A FIFO may replace a checked path. Opening must not wait for a writer before fstat.
+// Without it, opening a FIFO waits for a writer.
 const nonblocking = syscall.O_NONBLOCK

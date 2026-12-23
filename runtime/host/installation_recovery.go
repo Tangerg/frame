@@ -8,9 +8,9 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Restore reads and projects the original durable authority under one maintenance
-// admission. Caller-held records cannot authorize restoration. The caller
-// restores the other owners and execution protection before clearing recovery.
+// Restore reads the stored installations again. plugins must supply every
+// release that they name. Recovery stays required: the application ends it
+// after it has restored its other owners.
 func (h *hostState) Restore(ctx context.Context, plugins []*frame.Plugin) error {
 	if h.durable == nil {
 		return fmt.Errorf("%w: installation restoration requires durable authority", frame.ErrInvalid)

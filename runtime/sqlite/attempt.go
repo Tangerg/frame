@@ -10,10 +10,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// RecordAttempt must complete before the runner or Realm can create anything.
-// Reusing its identity never authorizes a second creation or a wider binding.
-// A failed acknowledgement retains the original cleanup obligation unless the
-// returned conclusion is NotCommitted; callers must not retry creation.
+// RecordAttempt stores attempt. It must succeed before the execution may start
+// anything. Repeating the same attempt confirms it. Unless the result is
+// NotCommitted, the attempt needs SettleAttempt even after an error.
 func (s *storeAuthority) RecordAttempt(ctx context.Context, attempt framehost.Attempt) (framehost.CommitState, error) {
 	if err := attempt.Validate(); err != nil {
 		return framehost.NotCommitted, err
@@ -56,7 +55,6 @@ func (s *storeAuthority) Attempt(ctx context.Context, id string) (framehost.Atte
 	return readRecord(ctx, s, attemptByID, (*protectedRecord).attempt, id)
 }
 
-// attempt decodes this row as an attempt; any inconsistency is corruption.
 func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecord, err error) {
 	if err := r.scan(row, &record.Acknowledged); err != nil {
 		return record, err
@@ -83,12 +81,11 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 	return record, nil
 }
 
-// An attempt exits once, so its first proof stands and a later one can only
-// complete its handoff.
 const settleAttempt = `UPDATE frame_attempts SET proof=coalesce(proof,?),acknowledged=max(acknowledged,?) WHERE id=?`
 
-// SettleAttempt ends the protection of exactly this request. The caller owns the
-// evidence that the execution exited or was never dispatched.
+// SettleAttempt ends the protection of attempt with the proof that its
+// execution has exited or never started. An attempt that was never stored
+// needs none.
 func (s *storeAuthority) SettleAttempt(ctx context.Context, attempt framehost.Attempt, proof framehost.ExitProof) error {
 	if err := attempt.Validate(); err != nil {
 		return err
@@ -110,9 +107,9 @@ func (s *storeAuthority) SettleAttempt(ctx context.Context, attempt framehost.At
 	})
 }
 
-// AcceptExit stores a proof before its runner learns that the exit is known. The
-// attempt stays pending until it is settled, so the acknowledgement that is still
-// owed survives a crash of either process.
+// AcceptExit stores the proof of an exit before its runner is told that the
+// exit is known. The attempt stays pending until SettleAttempt, so the reply
+// that is still owed survives a crash of either process.
 func (s *storeAuthority) AcceptExit(ctx context.Context, proof framehost.ExitProof) error {
 	if !proof.Valid() {
 		return frame.ErrInvalid

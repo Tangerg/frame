@@ -26,7 +26,6 @@ func testAttempt(store Store) framehost.Attempt {
 	return framehost.Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 }
 
-// dependentAttempt runs a unit that imports from another one of its installation.
 func dependentAttempt(t *testing.T, store Store) framehost.Attempt {
 	t.Helper()
 	service, err := frame.NewContract[string]("text", "1")
@@ -287,13 +286,13 @@ func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 		name         string
 		acknowledged bool
 		use          bool
-		evidence     *string // replaces the foreign proof
+		rawProof     *string
 	}{
 		{name: "handoff with foreign proof"},
 		{name: "released attempt with foreign proof", acknowledged: true},
 		{name: "released use with foreign proof", use: true},
-		{name: "empty use evidence", use: true, evidence: new("")},
-		{name: "null use evidence", use: true, evidence: new("null")},
+		{name: "empty use evidence", use: true, rawProof: new("")},
+		{name: "null use evidence", use: true, rawProof: new("null")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "store.db")
@@ -309,8 +308,8 @@ func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 				testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, proof))
 				encoded, err := json.Marshal(UseProof{Realm: &foreign})
 				testcheck.NoError(t, err)
-				if test.evidence != nil {
-					encoded = []byte(*test.evidence)
+				if test.rawProof != nil {
+					encoded = []byte(*test.rawProof)
 				}
 				_, err = store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=CAST(? AS BLOB) WHERE id=?`, string(encoded), approval.ID)
 				testcheck.NoError(t, err)
@@ -398,8 +397,6 @@ func TestReopenDerivesProtectionRecoveryFromValidatedRecords(t *testing.T) {
 }
 
 func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
-	// The shared transaction runner owns the failure-versus-cancellation
-	// classification, so each operation needs only one of the two interruptions.
 	for _, test := range []struct {
 		operation string
 		canceled  bool

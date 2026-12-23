@@ -1,4 +1,2 @@
-// Package call defines the calling-owner evidence that protocol projections and
-// execution adapters relay with a call. It grants no authority and settles no
-// business result.
+// Package call carries evidence about the calling owner along with a call.
 package call

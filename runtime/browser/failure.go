@@ -11,9 +11,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// controlProblem is how one kind of failure reaches a Runtime. A refusal is the
-// final answer to its request. After anything else the Runtime may repeat the
-// request under the same identity.
 type controlProblem struct {
 	code    string
 	message string
@@ -45,8 +42,6 @@ var (
 	}
 )
 
-// A failure reports the first problem that caused it, so an unknown outcome
-// dominates a refusal joined to it.
 var controlProblems = []controlProblem{
 	uncertainProblem,
 	deniedProblem,
@@ -74,8 +69,6 @@ var controlProblems = []controlProblem{
 	},
 }
 
-// mismatch refuses a message that breaks the control contract. Its text names
-// the broken rule and nothing of the application, so a Runtime may read it.
 type mismatch string
 
 func (m mismatch) Error() string { return string(m) }

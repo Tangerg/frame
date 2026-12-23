@@ -27,7 +27,7 @@ func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehos
 			return framehost.NotCommitted, frame.ErrCapacity
 		}
 	}
-	return s.transact(ctx, writeTransaction, func(tx Executor) error {
+	return s.transact(ctx, writeTransaction, func(tx *transactionAccess) error {
 		return s.applyInstallation(ctx, tx, id, change)
 	}, s.admission.RequireRecovery)
 }
@@ -46,7 +46,7 @@ func changedInstallation(change framehost.InstallationChange) (frame.Installatio
 	return id, id.Validate()
 }
 
-func (s *storeAuthority) applyInstallation(ctx context.Context, tx Executor, id frame.InstallationID, change framehost.InstallationChange) error {
+func (s *storeAuthority) applyInstallation(ctx context.Context, tx *transactionAccess, id frame.InstallationID, change framehost.InstallationChange) error {
 	if err := writeInstallation(ctx, tx, id, change); err != nil {
 		return err
 	}

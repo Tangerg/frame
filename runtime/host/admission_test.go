@@ -390,8 +390,6 @@ func TestScopeFencedDuringApprovalIsRefused(t *testing.T) {
 	}
 }
 
-// Everyone who needs a unit shares its preparation, but only the caller whose
-// grant it ran under lost that grant.
 func TestFencedPreparationRefusesOnlyItsOwnScope(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host := testHost(t, framehost.Config{})
@@ -422,6 +420,23 @@ func TestFencedPreparationRefusesOnlyItsOwnScope(t *testing.T) {
 		if err := <-second; !errors.Is(err, framehost.ErrStaleBinding) || errors.Is(err, framehost.ErrFenced) {
 			t.Fatalf("another scope was refused for a grant it never used: %v", err)
 		}
+	})
+}
+
+func TestPreparedUnitOutlivesTheScopeItWasPreparedUnder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := testHost(t, framehost.Config{})
+		root, cleanups := installCleanupProbe(t, host, "shared", "shared")
+		owner, original := ownerAndScope(t, host)
+		_, err := acquire(t.Context(), host, unitRoot(root), framehost.UseConfig{Owner: owner, Scope: original})
+		testcheck.NoError(t, err)
+		host.Admission().FenceScope(original.ID())
+		synctest.Wait()
+		other, err := host.Admission().OpenScope(t.Context(), "another-caller")
+		testcheck.NoError(t, err)
+		_, err = acquire(t.Context(), host, unitRoot(root), framehost.UseConfig{Owner: owner, Scope: other})
+		testcheck.NoError(t, err)
+		testcheck.Equal(t, cleanups.Load(), 0, "fencing the first caller's scope retired the prepared unit")
 	})
 }
 

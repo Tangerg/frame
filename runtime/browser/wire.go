@@ -8,7 +8,6 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Request identity, capacity and persisted evidence must use the same wire spelling.
 func marshalControl(value any) ([]byte, error) {
 	return json.Marshal(value, json.Deterministic(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true))
 }

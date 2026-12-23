@@ -9,8 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-// Decoding and generated projections must admit the same field ownership.
-// Shadowed fields are refused instead of choosing a competing declaration.
 type Field struct {
 	Name string
 	Type reflect.Type
@@ -19,7 +17,8 @@ type Field struct {
 	Optional bool
 }
 
-// Fields describes the object members of the admitted wire model.
+// Fields returns the JSON members of a portable type and panics for any other
+// type.
 func Fields(owner reflect.Type) []Field {
 	wire, err := admitTypes(owner)
 	if err != nil {
@@ -72,8 +71,6 @@ func parseFieldTag(field reflect.StructField) (string, wireTagOptions, error) {
 		if err != nil {
 			return "", wireTagOptions{}, err
 		}
-		// omitempty intentionally omits JSON null. With omitzero alone, decoding
-		// null to nil would erase presence before the value's codec can retain it.
 		if encoding.model.Kind() == reflect.Interface {
 			return "", wireTagOptions{}, errors.New("omitzero cannot preserve null in a pointer or interface field")
 		}
@@ -87,10 +84,6 @@ func parseFieldTag(field reflect.StructField) (string, wireTagOptions, error) {
 	return name, options, nil
 }
 
-// Schema tags may narrow a field, but cannot publish an encoding the field's
-// codec cannot consume.
-// Nullability belongs to the encoding model. A redundant nullable tag adds a
-// competing oneOf branch that rejects null when the model already admits it.
 const nullableSchemaOption = "nullable"
 
 func checkSchemaFieldShape(field reflect.StructField) error {
@@ -135,8 +128,6 @@ func (options *wireTagOptions) parseOmission(raw string) error {
 	return nil
 }
 
-// Shape is the member set of a JSON object type, the projection another
-// runtime uses to admit exactly the members its Go owner declares.
 type Shape struct {
 	Required []string `json:"required"`
 	Optional []string `json:"optional"`

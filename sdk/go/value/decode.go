@@ -11,7 +11,8 @@ import (
 	"strings"
 )
 
-// Decode into a fresh value so a refused shape cannot partially change its owner.
+// DecodeValue refuses a document that does not match dst's wire model
+// exactly, unknown members included, and then leaves dst unchanged.
 func DecodeValue(raw jsontext.Value, dst any, path string) error {
 	destination := reflect.ValueOf(dst)
 	if !destination.IsValid() || destination.Kind() != reflect.Pointer || destination.IsNil() {
@@ -47,8 +48,6 @@ func (e *ShapeError) Error() string {
 	return fmt.Sprintf("at %q: %s", e.JSONPointer, e.Detail)
 }
 
-// The entire shape must pass before a custom codec can run. Reading each
-// token before checking it leaves the decoder at the exact refused value.
 type shapeValidator struct {
 	decoder *jsontext.Decoder
 	shapes  map[reflect.Type]typeShape

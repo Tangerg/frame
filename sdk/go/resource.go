@@ -16,16 +16,15 @@ func (ReleaseState) JSONSchemaEnum() []string {
 	return []string{string(ResourceReleased), string(ResourceUnconfirmed)}
 }
 
-// Resource describes actual owned work. Cancel must only request cancellation;
-// Close supplies the release conclusion. An error alone never proves release.
+// Resource is owned work. Cancel only requests cancellation. The state Close
+// returns decides whether the resource is released: an error alone never
+// does.
 type Resource struct {
 	Name   string
 	Cancel func(error)
 	Close  func(context.Context) (ReleaseState, error)
 }
 
-// cleanupState is the progress of a resource's own Close callback. Release
-// proof is a separate fact: it may arrive before, during or after cleanup.
 type cleanupState uint8
 
 const (
@@ -34,8 +33,6 @@ const (
 	cleanupFinished
 )
 
-// resourceEntry is a node of the release graph: it closes only after every
-// consumer that depends on it has been released.
 type resourceEntry struct {
 	resource     Resource
 	dependencies []*resourceEntry
@@ -45,17 +42,13 @@ type resourceEntry struct {
 	released     bool
 }
 
-// Cancellation is delivered once. A provider may still be held by a
-// consumer long after the cancellation callback has returned.
 func (e *resourceEntry) takeCancellation() func(error) {
 	notify := e.resource.Cancel
 	e.resource.Cancel = nil
 	return notify
 }
 
-// ResourceHandle reports evidence to the original resource owner. It cannot
-// restart cleanup or transfer release ownership to a different lifetime. The
-// zero handle is unissued.
+// ResourceHandle refers to one owned resource. The zero handle refers to none.
 type ResourceHandle struct {
 	lifetime *lifetimeRecord
 	entry    *resourceEntry
@@ -65,6 +58,8 @@ func (h ResourceHandle) OwnerID() LifetimeID { return LifetimeID{h.lifetime} }
 
 func (h ResourceHandle) Valid() bool { return h.entry != nil }
 
+// Own closes resource after all work has finished and before its dependencies.
+// Resources that do not depend on each other close at the same time.
 func (l *lifetimeRecord) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHandle, error) {
 	if l == nil {
 		return ResourceHandle{}, ErrInvalid

@@ -10,8 +10,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// ImportBinding is a declared slot together with the exact providers an
-// admitted binding resolved for it; an empty set is resolved absence.
+// ImportBinding is a declared slot and the providers that a binding resolved
+// for it. Without Providers it was resolved to nothing.
 type ImportBinding struct {
 	frame.ImportRequirement
 	Providers []frame.ExportRef `json:"providers"`
@@ -52,7 +52,6 @@ func (b UnitBinding) canonical() UnitBinding {
 	return b
 }
 
-// equal compares imports by slot; a well-formed binding names each slot once.
 func (b UnitBinding) equal(other UnitBinding) bool {
 	if b.Source != other.Source || b.Configuration != other.Configuration || len(b.Imports) != len(other.Imports) {
 		return false
@@ -66,11 +65,8 @@ func (b UnitBinding) equal(other UnitBinding) bool {
 	return true
 }
 
-// BindingSnapshot is immutable routing evidence when retained by its domain
-// owner. It contains no running pointer, publication grant or business outcome.
-// All units from one installation share its captured release and configuration.
-// Selection identifies each consumer rule and its span of ordered roots.
-// Setup bindings have none because selection belongs to the consumer.
+// BindingSnapshot is plain data: it grants nothing and keeps nothing running.
+// Selection is empty in the binding of a Setup.
 type BindingSnapshot struct {
 	Roots     []frame.ExportRef `json:"roots"`
 	UnitRoots []frame.UnitRef   `json:"unitRoots"`
@@ -78,8 +74,8 @@ type BindingSnapshot struct {
 	Selection framevalue.Digest `json:"selection,omitzero"`
 }
 
-// ParseBinding decodes retained routing evidence without selecting providers.
-// The original owner must still validate it under admission before a new use.
+// ParseBinding checks only the shape. ValidateBindingUnder checks a stored
+// binding against the current installations.
 func ParseBinding(data []byte) (BindingSnapshot, error) {
 	var binding BindingSnapshot
 	if err := framevalue.DecodeValue(data, &binding, "binding"); err != nil {
@@ -101,9 +97,6 @@ func (b BindingSnapshot) Clone() BindingSnapshot {
 	return b
 }
 
-// sameIdentity compares what Canonical encodes: root and provider order count,
-// while the order of units and slots does not. The receiver is well formed, so
-// it names each unit once and an equal count leaves no unmatched unit.
 func (b BindingSnapshot) sameIdentity(other BindingSnapshot) bool {
 	if b.Selection != other.Selection || len(b.Units) != len(other.Units) ||
 		!slices.Equal(b.Roots, other.Roots) || !slices.Equal(b.UnitRoots, other.UnitRoots) {
@@ -252,9 +245,8 @@ func (b BindingSnapshot) Dependencies() []frame.ReleaseRef {
 	return frame.CompactReleases(lo.Map(b.Units, func(unit UnitBinding, _ int) frame.ReleaseRef { return unit.Source.ReleaseRef }))
 }
 
-// Canonical is the binding's one identity document: units and slots are
-// sorted, while root and provider order remain part of the accepted binding.
-// Equal bindings compare equal, and its Digest is the binding Identity.
+// Canonical is the document that Identity hashes. It sorts units and slots but
+// keeps the order of roots and providers, which is part of the identity.
 func (b BindingSnapshot) Canonical() (framevalue.JSON, error) {
 	if err := b.Validate(); err != nil {
 		return framevalue.JSON{}, err

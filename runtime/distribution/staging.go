@@ -42,7 +42,6 @@ func (s *staging) discard() error {
 	return errors.Join(s.root.Close(), s.store.removePrivate(s.name, s.identity))
 }
 
-// writeFile is used after archive or directory traversal admits the path.
 func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) (err error) {
 	if mode.Type() != 0 || mode&specialFileModes != 0 {
 		return frame.ErrInvalid
@@ -74,8 +73,6 @@ func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, 
 	return nil
 }
 
-// copyRegular stages the bytes and mode of the file it opened; the release
-// digest is computed from exactly those bytes.
 func (s *staging) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
 	if !entry.Type().IsRegular() {
 		return fmt.Errorf("%w: only regular files are accepted", frame.ErrInvalid)

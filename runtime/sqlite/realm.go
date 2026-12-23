@@ -10,16 +10,16 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// RealmCredential stores only an authentication verifier. It is not release,
-// configuration or diagnostic content and is never projected to plugin code.
+// RealmCredential identifies a Realm and verifies its resume token, which is
+// not stored.
 type RealmCredential struct {
 	ID             framehost.RealmID
 	OperationID    string
 	ResumeVerifier value.Digest
 }
 
-// RegisterRealm reports commit evidence separately from the failure so the
-// caller can retain the original admission when the write may have committed.
+// RegisterRealm also reports whether the write committed, because a call that
+// failed may still have stored the Realm.
 func (s *storeAuthority) RegisterRealm(ctx context.Context, credential RealmCredential) (framehost.CommitState, error) {
 	if credential.ID.Validate() != nil || !frame.ValidName(credential.OperationID) || credential.ResumeVerifier.Validate() != nil {
 		return framehost.NotCommitted, frame.ErrInvalid
@@ -27,7 +27,7 @@ func (s *storeAuthority) RegisterRealm(ctx context.Context, credential RealmCred
 	state := framehost.NotCommitted
 	err := s.admission.Admit(ctx, func(ctx context.Context) error {
 		var err error
-		state, err = s.transact(ctx, writeTransaction, func(tx Executor) error {
+		state, err = s.transact(ctx, writeTransaction, func(tx *transactionAccess) error {
 			return recordOnce(func() (bool, error) {
 				var previous RealmCredential
 				err := tx.QueryRowContext(ctx, `SELECT id,operation_id,resume_verifier FROM frame_realms WHERE id=? OR operation_id=?`, credential.ID, credential.OperationID).Scan(&previous.ID, &previous.OperationID, &previous.ResumeVerifier)
@@ -71,10 +71,10 @@ func (s *storeAuthority) RealmOperation(ctx context.Context, operationID string)
 	return credential, err
 }
 
-// MarkRealmDestroyed records the trusted host's terminal observation. Only a
-// host that owned the original document may supply this evidence.
+// MarkRealmDestroyed may only be called by the application that saw the
+// document of the Realm destroyed.
 func (s *storeAuthority) MarkRealmDestroyed(ctx context.Context, id framehost.RealmID) error {
-	return s.transaction(ctx, func(tx Executor) error {
+	return s.transaction(ctx, func(tx *transactionAccess) error {
 		result, err := tx.ExecContext(ctx, `UPDATE frame_realms SET destroyed=1 WHERE id=?`, id)
 		if err != nil {
 			return err

@@ -195,7 +195,6 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 				finished <- err
 			}()
 			testcheck.Await(t, ctx, entered, "preparation did not reach its controlled boundary")
-			// Another request that sees Preparing must retain the same premise.
 			pending, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "late")

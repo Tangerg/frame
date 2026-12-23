@@ -40,7 +40,6 @@ func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
 			case err := <-result:
 				testcheck.ErrorIs(t, err, want, "file setup accepted a FIFO")
 			case <-ctx.Done():
-				// Release a blocked open before test cleanup.
 				if fd, err := syscall.Open(pipe, syscall.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
 					_ = syscall.Close(fd)
 				}

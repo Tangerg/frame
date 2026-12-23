@@ -530,7 +530,6 @@ func TestScopedStartKeepsInstallationScopedProviderAlive(t *testing.T) {
 			return []frame.ExportValue{frame.Export("text", service).Value("shared")}, nil
 		},
 	})
-	// The first start prepares the provider, and its grant is the first to end.
 	providerRef := source("provider", provider, "main", "text", service.Ref())
 	var running []framehost.RunningUnit
 	var grants []framehost.ScopeGrant

@@ -10,9 +10,8 @@ import (
 	"github.com/samber/lo"
 )
 
-// CloseCauses is a local, caller-owned observation of original resource errors.
-// Keeping it alive opts into retaining those errors and anything they reference.
-// Lifetime stores only a weak reference and bounded diagnostic projections.
+// CloseCauses observes the original resource errors of one Lifetime. Holding
+// it retains those errors and everything they reference.
 type CloseCauses struct {
 	mu     sync.Mutex
 	causes []*closeCause
@@ -78,8 +77,8 @@ func (e *localCloseError) Unwrap() []error {
 	return append(causes, e.additional...)
 }
 
-// ObserveCloseCauses must precede the failures of interest. It shares the live
-// observation, without reconstructing past causes from diagnostic strings.
+// ObserveCloseCauses must precede the failures of interest. Later observers
+// of the same Lifetime share the first live observation.
 func (l *lifetimeRecord) ObserveCloseCauses() *CloseCauses {
 	if l == nil {
 		return nil
@@ -122,8 +121,8 @@ func (c *CloseCauses) Err() error {
 	return nil
 }
 
-// Join preserves original failure identities across close compositions. A
-// conclusion or an already observed failure cannot become another occurrence.
+// Join adds errors to the observed causes. A close conclusion or a failure
+// that is already observed is not repeated.
 func (c *CloseCauses) Join(observed ...error) error {
 	if c == nil {
 		return errors.Join(append([]error{ErrInvalid}, observed...)...)
@@ -156,8 +155,6 @@ type closeDiagnostic struct {
 	local  localCloseError
 }
 
-// Snapshot only new leaves outside the state lock. Child reports already
-// own their diagnostics, and displaying them must never re-enter a plugin.
 func captureCloseFailure(err error) *closeDiagnostic {
 	if err == nil {
 		return nil
@@ -171,8 +168,6 @@ func captureCloseFailure(err error) *closeDiagnostic {
 	return failure
 }
 
-// Parent callbacks and release proofs can observe the same child failure. Copy
-// its original leaf identities, so nesting owners cannot multiply error trees.
 func (c *CloseCauses) record(resource string, local localCloseError) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

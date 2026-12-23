@@ -19,9 +19,6 @@ type preparedExport struct {
 	instance *unitInstance
 }
 
-// catalogMember is the routing identity of one publication. Snapshots share it,
-// so it never changes once published and never reaches the execution: retaining
-// a Snapshot cannot retain a withdrawn instance or its implementation.
 type catalogMember struct {
 	id              string
 	revision        uint64
@@ -38,7 +35,6 @@ func (m *catalogMember) compare(other *catalogMember) int {
 	return cmp.Or(m.source.Compare(other.source), cmp.Compare(m.id, other.id))
 }
 
-// publication joins a routing identity to the prepared implementation behind it.
 type publication struct {
 	*catalogMember
 	prepared *preparedExport
@@ -58,9 +54,6 @@ func newPublication(prepared *preparedExport, reconstructible bool) *publication
 	}}
 }
 
-// contractMembers is one committed state of a contract's membership. Every
-// transition replaces the value and its sorted slice, so a Snapshot is a copy
-// of this value and a revision always names the members read with it.
 type contractMembers struct {
 	revision uint64
 	members  []*catalogMember
@@ -76,13 +69,10 @@ func (c contractMembers) without(member *catalogMember) contractMembers {
 	return contractMembers{revision: c.revision + 1, members: slices.Concat(c.members[:i], c.members[i+1:])}
 }
 
-// Catalog membership is indexed by ID, contract and instance export. Only
-// publish and withdraw change those indexes under Host.mu.
 type catalog struct {
-	live       map[string]*publication
-	contracts  map[frame.ContractRef]contractMembers
-	byInstance groupedIndex[*unitInstance, string, *publication]
-	// watches also holds a Watch that names no contract and has no subscribers.
+	live            map[string]*publication
+	contracts       map[frame.ContractRef]contractMembers
+	byInstance      groupedIndex[*unitInstance, string, *publication]
 	watches         map[*catalogWatch]struct{}
 	subscribers     groupedIndex[frame.ContractRef, *catalogWatch, struct{}]
 	maxPublications int
@@ -157,8 +147,6 @@ func (c *catalog) bound(instance *unitInstance, source frame.ExportRef) (*public
 	return value, nil
 }
 
-// Portable calls may cross Realms, but a binding has no per-provider Realm
-// override. Recovery must realize the same affinity throughout the held graph.
 func (m *catalogMember) reconstructionErrorIn(realm RealmID) error {
 	if !m.reconstructible {
 		return fmt.Errorf("%w: dynamic publication has no stable reconstruction contract", frame.ErrInvalid)
@@ -169,8 +157,8 @@ func (m *catalogMember) reconstructionErrorIn(realm RealmID) error {
 	return nil
 }
 
-// Publication is one membership of a prepared export and the Point revision
-// that it joined.
+// Publication is one export in its Point. Revision is the Point's revision
+// after the export joined.
 type Publication struct {
 	ID       string
 	Revision uint64
@@ -193,8 +181,6 @@ func (h *hostState) prepareSetupExports(ctx context.Context, instance *unitInsta
 	return result, nil
 }
 
-// prepareExport admits one actual value and a detached metadata snapshot
-// without holding Host.mu, because metadata decoding may be slow.
 func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, export frame.ExportValue) (*preparedExport, error) {
 	h.mu.Lock()
 	definition := h.contracts.exportDefinition(export)
@@ -228,11 +214,10 @@ func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, e
 	return &preparedExport{source: instance.binding.Source.Export(export.Name, export.Contract), metadata: metadata, value: export.Value, instance: instance}, nil
 }
 
-// PublicationRequest is an admitted native value with a detached metadata
-// snapshot. The value it was prepared from can change without changing it.
+// PublicationRequest is an export that PreparePublication admitted. Later
+// changes to its metadata do not affect it.
 type PublicationRequest struct{ *preparedExport }
 
-// Valid reports whether the request fixes a prepared export; the zero request does not.
 func (r PublicationRequest) Valid() bool { return r.preparedExport != nil }
 
 func (h *hostState) PreparePublication(ctx context.Context, instanceID string, value frame.ExportValue) (PublicationRequest, error) {
@@ -270,8 +255,8 @@ func (h *hostState) PreparePublication(ctx context.Context, instanceID string, v
 	return PublicationRequest{preparedExport: prepared}, nil
 }
 
-// Publish adds a prepared export to its Point until it is withdrawn. A returned
-// error proves that this call published nothing.
+// Publish keeps the export in its Point until Withdraw or until its instance is
+// withdrawn. An error means that nothing was published.
 func (h *hostState) Publish(ctx context.Context, request PublicationRequest) (Publication, error) {
 	if request.preparedExport == nil || request.instance.host != h {
 		return Publication{}, frame.ErrInvalid

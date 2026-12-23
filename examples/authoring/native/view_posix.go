@@ -7,8 +7,6 @@ import (
 	"os"
 )
 
-// Remove the name before publishing any bytes. Closing the last descriptor
-// releases the original file even if the directory or name is reused.
 func newViewFile(directory string) (*os.File, error) {
 	file, err := os.CreateTemp(directory, "view-*.html")
 	if err != nil {

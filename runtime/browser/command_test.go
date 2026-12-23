@@ -18,20 +18,17 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// command names a creation that this Realm's Runtime has not asked for before.
 func (e *bridgeEnvironment) command() browser.CommandID {
 	id := browser.CommandID{Slot: e.slots, Turn: 1}
 	e.slots++
 	return id
 }
 
-// following names the command that takes the next turn in the slot of another.
 func following(id browser.CommandID) browser.CommandID {
 	id.Turn++
 	return id
 }
 
-// unreleased names the Uses whose durable approval is still open.
 func (e *bridgeEnvironment) unreleased() []string {
 	e.t.Helper()
 	records, err := e.store.Uses(e.ctx)
@@ -117,8 +114,8 @@ func TestWithdrawalSettlesAnAcquisitionWhoseReplyWasLost(t *testing.T) {
 			t.Fatalf("approvals after the acknowledged withdrawal of %s: %v", lost.ID, open)
 		}
 	}
-	testcheck.ErrorIs(t, e.serves(lost.Scope()), framehost.ErrStaleBinding, "a withdrawn Use was admitted")
-	testcheck.NoError(t, e.serves(other.Scope()))
+	testcheck.ErrorIs(t, e.admitScope(lost.Scope()), framehost.ErrStaleBinding, "a withdrawn Use was admitted")
+	testcheck.NoError(t, e.admitScope(other.Scope()))
 }
 
 func TestWithdrawalEndsAnAcquisitionThatWaitsForItsProvider(t *testing.T) {
@@ -140,15 +137,12 @@ func TestWithdrawalEndsAnAcquisitionThatWaitsForItsProvider(t *testing.T) {
 	testcheck.NoError(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, command))
 	testcheck.ErrorIs(t, testcheck.Await(t, e.ctx, acquiring, "withdrawn acquisition"), framehost.ErrStaleBinding, "withdrawn acquisition")
 
-	// The provider serves whoever else needs it, but no longer this command.
 	e.admit(provider)
 	testcheck.NoError(t, e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(provider)))
 	testcheck.ErrorIs(t, acquire(), framehost.ErrStaleBinding, "late copy of a withdrawn acquisition")
 	testcheck.Equal(t, len(e.unreleased()), 0, "approvals of a withdrawn acquisition")
 }
 
-// Each order is pinned by a test of its own. This run lets the race detector see
-// a request and its withdrawal contend for one command.
 func TestNothingRemainsOfAWithdrawnCommand(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan, token := e.start("view"), e.credentials.Token
@@ -225,8 +219,6 @@ func TestCommandNamesOneRequest(t *testing.T) {
 	testcheck.ErrorIs(t, e.bridge.Publish(e.ctx, e.credentials.Token, request), frame.ErrConflict, "one command named two publications")
 }
 
-// interruptibleMetadata has a decoder that a test can interrupt once. A
-// publication runs it, like any foreign codec, within its request.
 type interruptibleMetadata testMetadata
 
 var decoderInterruption atomic.Pointer[func()]

@@ -15,8 +15,6 @@ func sdkModel() (*Emitter, error) {
 	return New(reflect.TypeFor[frame.ContractRef](), reflect.TypeFor[frame.ReleaseState]())
 }
 
-// UseSDK keeps author types in the graph for wire validation. Referencing
-// them in a DTO alone must not cause a runtime import.
 func (e *Emitter) UseSDK() error {
 	sdk, err := sdkModel()
 	if err != nil {
@@ -50,8 +48,6 @@ func WriteSDK(out io.Writer) error {
 	fmt.Fprintf(sdk, "export const DEFAULT_LIFETIME_RESOURCES = %d;\n", frame.DefaultLifetimeResources)
 	fmt.Fprintf(sdk, "export const MAX_CLOSE_FAILURES = %d;\n\n", frame.MaxCloseFailures)
 
-	// Exact identity follows Go's comparable ContractRef, including fields
-	// added to the reference after a TypeScript consumer was written.
 	var captures, comparisons []string
 	for _, field := range framevalue.Fields(reflect.TypeFor[frame.ContractRef]()) {
 		key := tsliteral.String(field.Name)

@@ -164,7 +164,6 @@ const prepareTimeout = 5 * time.Second
 func newApplication(t testing.TB, c contracts, address string, client remote.ClientTLS, timeout time.Duration, handler frame.Handler) application {
 	t.Helper()
 	gate := framehost.NewAdmission()
-	// Cleanup owns the Host lifetime. Each operation gets its own wait deadline.
 	h, err := framehost.New(context.Background(), framehost.Config{Authority: gate})
 	testcheck.NoError(t, err)
 	owner := frame.NewLifetime(context.Background())
@@ -225,7 +224,11 @@ func TestAuthenticatedConnectionCarriesBoundedCallsBothWays(t *testing.T) {
 		if len(setup.Imports["host"]) != 1 || setup.Imports["host"][0].Source.InstallationID != "host" {
 			return process.Prepared{}, frame.ErrContractMismatch
 		}
-		return process.Prepared{Exports: map[string]frame.Service{"remote": setup.Imports["host"][0].Service}}, nil
+		host := setup.Imports["host"][0].Service
+		return process.Prepared{Exports: map[string]frame.Service{"remote": host}, Activate: func(ctx context.Context) error {
+			_, err := c.query.Query(ctx, host, "activating")
+			return err
+		}}, nil
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
 	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, func(ctx context.Context, call frame.Invocation) (value.JSON, error) {
@@ -250,7 +253,7 @@ func TestAuthenticatedConnectionCarriesBoundedCallsBothWays(t *testing.T) {
 		}
 		return nil
 	}))
-	if prepared.Load() != 1 || reverse.Load() != 2 || network.count.Load() != 1 {
+	if prepared.Load() != 1 || reverse.Load() != 3 || network.count.Load() != 1 {
 		t.Fatalf("unexpected execution: preparations=%d reverse=%d connections=%d", prepared.Load(), reverse.Load(), network.count.Load())
 	}
 }

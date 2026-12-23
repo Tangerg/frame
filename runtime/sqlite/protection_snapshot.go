@@ -14,8 +14,8 @@ type ProtectionObservation struct {
 	Uses     []UseRecord
 }
 
-// ProtectionScope names the original participants and the release whose
-// outstanding protection belongs in a retirement observation.
+// ProtectionScope selects the named executions and Uses, and every other one
+// that still protects Release.
 type ProtectionScope struct {
 	Release   frame.ReleaseRef
 	Instances []string
@@ -42,8 +42,8 @@ var observedUses = useRecords + ` WHERE frame_use_approvals.id IN (
 		WHERE proof IS NULL AND ` + observedRelease + `
 ) ORDER BY frame_use_approvals.id`
 
-// ObserveProtection reads the selected executions and Uses in one committed
-// view. Exact participants retain their original exit evidence.
+// ObserveProtection reads the selected executions and Uses at one moment. A
+// named one is included even after its exit.
 func (s *storeAuthority) ObserveProtection(ctx context.Context, scope ProtectionScope) (ProtectionObservation, error) {
 	instances, err := json.Marshal(scope.Instances)
 	if err != nil {
@@ -81,9 +81,8 @@ func (s *storeAuthority) ObserveProtection(ctx context.Context, scope Protection
 	return result, nil
 }
 
-// ExecutionDependencies is deliberately separate from business Held queries.
-// A Ready idle instance may be retired first; its protection remains here until
-// actual exit is confirmed, including attempts with an unknown creation result.
+// ExecutionDependencies lists the releases that executions and Uses still need.
+// Owner.Held lists the ones that an application's own rows refer to.
 func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]frame.ReleaseRef, error) {
 	var dependencies []frame.ReleaseRef
 	err := s.Read(ctx, func(tx Reader) error {
@@ -102,8 +101,6 @@ func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]frame.Rel
 	return frame.CompactReleases(dependencies), nil
 }
 
-// Opening validates the settled evidence of earlier epochs along with what is
-// still open. Later queries read only open rows; this authority wrote the rest.
 func requiresProtectionRecovery(ctx context.Context, tx Reader) (bool, error) {
 	var required bool
 	if err := visitRecords(ctx, tx, orderedAttempts, (*protectedRecord).attempt, func(record framehost.AttemptRecord) {

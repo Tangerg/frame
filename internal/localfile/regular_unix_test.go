@@ -3,7 +3,7 @@
 package localfile
 
 import (
-	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,24 +17,33 @@ import (
 func TestFIFORefusedWithoutWaitingForWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "source")
 	testcheck.NoError(t, syscall.Mkfifo(path, 0600))
-	done := make(chan error, 1)
-	go func() {
-		file, _, err := OpenRegular(path)
-		if file != nil {
-			_ = file.Close()
-		}
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if !errors.Is(err, fs.ErrInvalid) {
-			t.Fatal(err)
-		}
-	case <-time.After(2 * time.Second):
-		if writer, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
-			writer.Close()
-		}
-		t.Fatal("open waited for a FIFO writer")
+	for _, open := range []struct {
+		name string
+		call func() (io.Closer, error)
+		want error
+	}{
+		{"file", func() (io.Closer, error) { file, _, err := OpenRegular(path); return file, err }, fs.ErrInvalid},
+		{"root", func() (io.Closer, error) { return OpenRoot(path) }, syscall.ENOTDIR},
+	} {
+		t.Run(open.name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() {
+				opened, err := open.call()
+				if err == nil {
+					_ = opened.Close()
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				testcheck.ErrorIs(t, err, open.want, "FIFO")
+			case <-time.After(2 * time.Second):
+				if writer, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0); err == nil {
+					writer.Close()
+				}
+				t.Fatal("open waited for a FIFO writer")
+			}
+		})
 	}
 }
 

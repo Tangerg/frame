@@ -9,12 +9,10 @@ import (
 	"github.com/samber/lo"
 )
 
-// Snapshot is a consistent read of the catalog for selected contracts. Its
-// members are projections; Capture rechecks each against the live catalog.
-// Copies retain the original read and candidate provenance.
+// Snapshot is a consistent read of the members of some contracts. A plan from
+// Capture is refused once those members have changed.
 type Snapshot struct{ *catalogSnapshot }
 
-// Valid reports whether the handle names a catalog read; the zero Snapshot does not.
 func (s Snapshot) Valid() bool { return s.catalogSnapshot != nil }
 
 type catalogSnapshot struct {
@@ -23,17 +21,15 @@ type catalogSnapshot struct {
 	realm  RealmID
 }
 
-// Candidate is one snapshot member with its metadata decoded for this read, so
-// a selection rule reads metadata as data. Every Candidates call decodes
-// afresh: a rule may reorder or change these values without affecting another
-// read of the same publication.
+// Candidate is one member with its metadata. Every Candidates call decodes the
+// metadata again, so a selection rule may change it.
 type Candidate[M, V any] struct {
 	CandidateRef
 	Metadata M
 }
 
-// CandidateRef names one member of the original snapshot read; selection
-// accepts it only together with that same read.
+// CandidateRef names one member of a Snapshot. Only a selection from the same
+// Snapshot accepts it.
 type CandidateRef struct {
 	snapshot *catalogSnapshot
 	member   *catalogMember
@@ -54,8 +50,8 @@ type Selection[M, V any] struct{ value SelectionRef }
 
 func (s Selection[M, V]) Ref() SelectionRef { return s.value }
 
-// Snapshot reads what a consumer in realm can choose from. A consumer outside
-// every Realm passes none.
+// Snapshot reads what a consumer in realm can choose from. realm is empty for a
+// consumer outside every realm.
 func (h *hostState) Snapshot(ctx context.Context, realm RealmID, points ...frame.ContractRef) (Snapshot, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return Snapshot{}, err
@@ -68,8 +64,6 @@ func (h *hostState) Snapshot(ctx context.Context, realm RealmID, points ...frame
 	return h.snapshotLocked(realm, points)
 }
 
-// snapshotLocked reads native members only from the requested realm; a
-// portable member can be called from any realm.
 func (h *hostState) snapshotLocked(realm RealmID, points []frame.ContractRef) (Snapshot, error) {
 	result := &catalogSnapshot{owner: h.domain, points: make(map[frame.ContractRef]contractMembers, len(points)), realm: realm}
 	for _, point := range points {

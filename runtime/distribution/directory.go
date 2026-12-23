@@ -60,8 +60,6 @@ func (paths pathInventory) readDirectory(ctx context.Context, root *os.Root, nam
 	return paths.readEntries(ctx, file, name, limit)
 }
 
-// The handle that supplies content or receives a seal must still name the
-// original entry. Its size can change, so byte limits apply to the stream.
 func openObserved(root *os.Root, name string, expected fs.FileInfo) (*os.File, fs.FileInfo, error) {
 	if !expected.Mode().IsRegular() && !expected.IsDir() {
 		return nil, nil, ErrIntegrity
@@ -76,8 +74,6 @@ func openObserved(root *os.Root, name string, expected fs.FileInfo) (*os.File, f
 	return file, opened, nil
 }
 
-// The inventory admits entries before another batch can be allocated. Only
-// admitted entries are sorted; WalkDir would read an unbounded directory first.
 func (paths pathInventory) readEntries(ctx context.Context, directory fs.ReadDirFile, parent string, limit int) ([]fs.DirEntry, error) {
 	var admitted []fs.DirEntry
 	for {

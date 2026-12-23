@@ -8,10 +8,10 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Connect opens one authenticated channel for the original Setup. The opener
-// transfers its channel to the conversation on success. The Setup's Lifetime
-// aborts the transport and joins local handlers without waiting for proof from
-// the independently owned peer.
+// Connect runs the Frame protocol for setup on the channel that open returns.
+// The protocol does not authenticate the peer, so open must. Connect owns the
+// channel: the Setup's Lifetime closes it and waits for local handlers, but not
+// for the peer to exit.
 func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open func(context.Context) (io.ReadWriteCloser, error)) ([]frame.ExportValue, error) {
 	if open == nil {
 		return nil, frame.ErrInvalid
@@ -23,9 +23,8 @@ func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open
 	if err := setup.ValidateCurrent(ctx); err != nil {
 		return nil, err
 	}
-	p := connection.session.Peer
 	if _, err := setup.Own(frame.Resource{Name: "process channel", Close: func(context.Context) (frame.ReleaseState, error) {
-		if err := p.Shutdown(frame.ErrClosed); err != nil {
+		if err := connection.session.Peer.Shutdown(frame.ErrClosed); err != nil {
 			return frame.ResourceUnconfirmed, err
 		}
 		return frame.ResourceReleased, nil
@@ -36,14 +35,5 @@ func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open
 	if err != nil {
 		return nil, err
 	}
-	exports, err := connection.Connect(ctx, channel)
-	if err != nil {
-		// The Lifetime owns the original shutdown result, including any
-		// unconfirmed close. Interrupt the failed negotiation before returning.
-		_ = p.Shutdown(err)
-		return nil, err
-	}
-	living := setup.Lifetime().Context()
-	context.AfterFunc(living, func() { p.End(context.Cause(living)) })
-	return exports, nil
+	return connection.Connect(ctx, channel)
 }

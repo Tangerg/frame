@@ -9,8 +9,7 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-// Resources exposes only a unit's declared immutable files. Reads return
-// detached bytes; the provider's original lease fences access after retirement.
+// Resources reads the declared resources of a unit until its instance closes.
 type Resources struct {
 	lease Lease
 	files []string
@@ -29,7 +28,6 @@ const contentResourceName = "static content"
 
 type ResourceDriver struct{ store *storeAuthority }
 
-// Valid reports whether the driver names a store; the zero ResourceDriver does not.
 func (d ResourceDriver) Valid() bool { return d.store != nil }
 
 func NewResourceDriver(store Store) (ResourceDriver, error) {

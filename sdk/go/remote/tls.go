@@ -1,5 +1,4 @@
-// Package remote authenticates an endpoint before handing its TLS connection
-// to the Frame process conversation.
+// Package remote serves a unit to one approved client over mutual TLS.
 package remote
 
 import (
@@ -18,12 +17,12 @@ import (
 	"github.com/samber/lo"
 )
 
-// ErrUnauthorized identifies a certificate that passed chain verification but
-// is not the client explicitly authorized to use this server.
+// ErrUnauthorized means that a trusted certificate is not the approved
+// client's.
 var ErrUnauthorized = errors.New("remote: unauthorized client certificate")
 
-// ServerConfig authorizes one exact client certificate after ordinary TLS chain
-// validation. A self-reported unit or peer name grants no access.
+// ServerConfig approves exactly one client certificate. ClientCAs must also
+// verify it.
 type ServerConfig struct {
 	Identity          tls.Certificate
 	ClientCAs         *x509.CertPool
@@ -57,10 +56,8 @@ func NewServer(config ServerConfig) (*Server, error) {
 	}}, nil
 }
 
-// Serve takes ownership of this accepted connection. Authentication completes
-// before any unit callback. Each call owns a separate process.Unit Lifetime;
-// returning joins its accepted handlers but does not stop the listener, another
-// session, or business work owned outside that Lifetime.
+// Serve owns connection. It authenticates the client before any unit callback
+// runs, and returns after every handler of this connection has finished.
 func (s *Server) Serve(ctx context.Context, connection net.Conn, unit process.Unit) error {
 	if lo.IsNil(connection) {
 		return frame.ErrInvalid

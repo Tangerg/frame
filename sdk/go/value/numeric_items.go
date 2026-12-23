@@ -37,8 +37,6 @@ type numericItems struct {
 	numberInterval
 }
 
-// Replace only the array's per-item dispatch before publishing the schema.
-// References to the item itself still use the original, exact predicate.
 func (d *schemaDocument) compileNumericItems() error {
 	for pointer, index := range d.graph.paths {
 		kind := d.graph.nodes[index].itemType
@@ -74,8 +72,6 @@ func (n numberInterval) inside(number json.Number) bool {
 	if n.integer && strings.ContainsAny(text, ".eE") {
 		return false
 	}
-	// Rounding is monotone. Strict separation proves the exact order, but
-	// ties (even at zero), overflow and all refusals need the exact engine.
 	f, err := strconv.ParseFloat(text, 64)
 	return err == nil && n.lower < f && f < n.upper
 }

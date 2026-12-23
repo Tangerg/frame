@@ -21,8 +21,8 @@ const (
 	eventStreamMediaType = "text/event-stream"
 )
 
-// HTTPTarget is application configuration for one approved unit release. The
-// client supplies the host's TLS trust and authentication outside the archive.
+// HTTPTarget is the MCP server of one approved release. Client supplies its TLS
+// trust and authentication.
 type HTTPTarget struct {
 	Unit     frame.UnitRef
 	Endpoint string

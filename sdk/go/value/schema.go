@@ -16,8 +16,6 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// Schema owns the portable profile and its format predicates. One compiler
-// executes those predicates together with the remaining JSON Schema semantics.
 type Schema struct {
 	compiled *jsonschema.Schema
 	work     []int
@@ -92,15 +90,11 @@ func (d *schemaDocument) schemaAt(pointer jsontext.Pointer) (*jsonschema.Schema,
 	}
 	schema, err := d.compiler.Compile(location)
 	if err != nil {
-		// Metaschema diagnostics can hold pointers into shared validator rules.
 		return nil, fmt.Errorf("portable: compile schema: %v", err)
 	}
 	return schema, nil
 }
 
-// The compiler enforces exactly the patterns admission compiled: the meta-schema
-// regex check and the pattern keywords reuse them instead of compiling again.
-// The profile admits no regex format, so instances never reach this engine.
 func newSchemaCompiler(document any, patterns map[string]*regexp.Regexp) (*jsonschema.Compiler, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(nil)
@@ -125,7 +119,6 @@ func (kind SchemaType) numeric() bool {
 	return kind == SchemaTypeNumber || kind == SchemaTypeInteger
 }
 
-// A type and optional numeric bounds must account for every assertion.
 func simpleType(document any) SchemaType {
 	object, _ := document.(map[string]any)
 	name, _ := object[KeywordType].(string)
@@ -144,8 +137,6 @@ func simpleType(document any) SchemaType {
 	return kind
 }
 
-// Only positive matches can avoid a decoded tree. The schema engine still
-// owns precise boundary comparisons and rejection diagnostics.
 func (d *schemaDocument) directMatch() func(jsontext.Value) bool {
 	if d.root.Bool != nil && *d.root.Bool {
 		return func(jsontext.Value) bool { return true }
@@ -179,8 +170,6 @@ func (s Schema) validate(raw []byte) error {
 	if s.unique && size.equality > PortableLimits().MaxEqualityWork {
 		return NewLimitError("schema equality work", PortableLimits().MaxEqualityWork)
 	}
-	// The precomputed bound explores every schema branch, independently of its
-	// predicate. Object names also count because propertyNames can validate them.
 	maximum := PortableLimits().MaxValidationWork
 	if s.work[size.depth] > maximum/(size.nodes+size.keys) {
 		return NewLimitError("schema validation work", maximum)
@@ -195,17 +184,15 @@ func (s Schema) validate(raw []byte) error {
 	return s.compiled.Validate(value)
 }
 
-// The engine's diagnostics can refer directly to mutable bounds and enum values.
 type schemaMismatch string
 
 func (e schemaMismatch) Error() string { return string(e) }
 
-// ValidateJSON checks a document that is already admitted.
 func (s Schema) ValidateJSON(document JSON) error {
 	if err := document.Validate(); err != nil {
 		return err
 	}
-	return s.Validate(document.view())
+	return s.Validate(document.unsafeView())
 }
 
 func (s Schema) Validate(raw []byte) error {
@@ -216,8 +203,8 @@ func (s Schema) Validate(raw []byte) error {
 	return err
 }
 
-// Matches answers membership without formatting rejection diagnostics.
-// Invalid JSON and exhausted budgets cannot establish a verdict.
+// Matches returns an error, never a verdict, for invalid JSON or an exhausted
+// budget.
 func (s Schema) Matches(raw []byte) (bool, error) {
 	err := s.validate(raw)
 	if rejectedBySchema(err) {
@@ -231,8 +218,7 @@ func rejectedBySchema(err error) bool {
 	return rejected
 }
 
-// IsSchemaMismatch reports whether validation established that the value
-// violates its schema. Malformed JSON and profile limits are separate errors.
+// IsSchemaMismatch is false for malformed JSON and for an exceeded limit.
 func IsSchemaMismatch(err error) bool {
 	_, rejected := errors.AsType[schemaMismatch](err)
 	return rejected
@@ -259,10 +245,6 @@ const (
 	schemaVisited
 )
 
-// schemaGraph counts possible schema traversal, not predicates or verdicts.
-// A property/item edge (descend) consumes instance depth; a ref/composition
-// edge (same) does not. Only cycles of the latter are forbidden, preserving
-// structural recursion.
 type schemaGraph struct {
 	limits     PortableProfileLimits
 	nodes      []schemaNode
@@ -398,8 +380,8 @@ func (g *schemaGraph) enum(index int, field any) error {
 	return nil
 }
 
-// ParseSchemaReference resolves a local URI fragment to a pointer in the
-// original document. Only the schema graph can establish that it names a node.
+// ParseSchemaReference returns the pointer that a local reference names. The
+// document may not contain it.
 func ParseSchemaReference(ref string) (jsontext.Pointer, error) {
 	if ref != "#" && !strings.HasPrefix(ref, "#/") {
 		return "", errors.New("portable: schema references must be local JSON pointers")
@@ -457,7 +439,6 @@ func (g *schemaGraph) resolveReferences() error {
 	return nil
 }
 
-// Same-value cycles cannot consume instance depth to terminate evaluation.
 func (g *schemaGraph) expansionOrder() ([]int, error) {
 	state := make([]schemaVisitState, len(g.nodes))
 	expansion := make([]int, len(g.nodes))
@@ -498,9 +479,6 @@ func (g *schemaGraph) expansionOrder() ([]int, error) {
 	return order, nil
 }
 
-// Validation needs the root bound at each depth. String enumeration needs
-// the bound of every node at depth one. Both use the same saturating sum
-// over all possible branches, without running any predicate.
 func (d *schemaDocument) work(maxDepth int) (rootByDepth, nodesAtMaxDepth []int) {
 	nodes := d.graph.nodes
 	limit := d.graph.limits.MaxValidationWork + 1
@@ -519,7 +497,6 @@ func (d *schemaDocument) work(maxDepth int) (rootByDepth, nodesAtMaxDepth []int)
 			current[index] = cost
 		}
 		rootByDepth[depth] = current[0]
-		// A fixed point of the entire graph holds at every greater depth.
 		if slices.Equal(current, previous) {
 			for i := depth + 1; i < len(rootByDepth); i++ {
 				rootByDepth[i] = current[0]

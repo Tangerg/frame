@@ -1,5 +1,3 @@
-// Package buildcheck is an independent consumer of Frame. Source revisions,
-// compilation phases and diagnostic policies belong to this application.
 package buildcheck
 
 import (

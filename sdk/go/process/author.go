@@ -1,4 +1,4 @@
-// Package process implements portable unit conversations over duplex channels.
+// Package process runs the plugin side of a Frame connection.
 package process
 
 import (
@@ -17,7 +17,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// Unit's contracts are published by the author before a host supplies any grants.
 type Unit struct {
 	ID      frame.UnitID
 	Imports map[string]frame.Capability
@@ -227,7 +226,8 @@ func (u Unit) validate() error {
 	return nil
 }
 
-// Serve owns the duplex channel until disconnection and joins accepted plugin work.
+// Serve owns channel. It returns after the channel has ended and every
+// accepted call has finished.
 func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
 	unit.Imports = maps.Clone(unit.Imports)
 	unit.Exports = maps.Clone(unit.Exports)

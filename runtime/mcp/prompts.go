@@ -10,7 +10,7 @@ import (
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
-// Prompts maps a unary query to the prompt named in its approved contract.
+// Prompts maps each query to the MCP prompt that its target names.
 func Prompts() Protocol {
 	return queryProtocol("prompts", func(caps *sdk.ServerCapabilities) bool { return caps.Prompts != nil }, approvePrompt)
 }
@@ -39,7 +39,7 @@ func (p prompt) read(ctx context.Context, session *sdk.ClientSession, invocation
 	if reply.NeedsInput() {
 		return value.JSON{}, fmt.Errorf("%w: mcp prompt requires a single response", frame.ErrOutcomeUnknown)
 	}
-	result, err := sdkValue(reply)
+	result, err := value.EncodeJSON(reply)
 	if err != nil {
 		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
 	}

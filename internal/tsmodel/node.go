@@ -16,8 +16,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// WriteNode uses the same message catalog as the handshake. Neither runtime
-// admission nor the public declarations need a separate field list.
 func WriteNode(out io.Writer) error {
 	roots := []reflect.Type{reflect.TypeFor[frame.CapabilityDescriptor]()}
 	names := map[string]string{"capability": TypeName(roots[0])}
@@ -33,8 +31,6 @@ func WriteNode(out io.Writer) error {
 		return err
 	}
 	e.sdkModule, e.jsonModule = "../index.js", "../json.js"
-	// Digest.UnmarshalText admits the zero value. Process admission then
-	// reports a contract mismatch, distinct from a malformed frame.
 	e.acceptZeroDigest = true
 	if err := e.UseSDK(); err != nil {
 		return err
@@ -64,7 +60,7 @@ func WriteNode(out io.Writer) error {
 }
 
 func (e *Emitter) writeLiteral(name string, v any) error {
-	// A keyword like "then" must stay data, never a property of the interpreter.
+	// An object with a member named then is a thenable.
 	keywords := json.MarshalFunc(func(table map[string]value.SchemaKeyword) ([]byte, error) {
 		entries := make([][2]any, 0, len(table))
 		for _, key := range slices.Sorted(maps.Keys(table)) {

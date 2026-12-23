@@ -14,27 +14,23 @@ type Change struct {
 	Revision uint64
 }
 
-// Copies of a Watch share one subscription; closing any handle releases that
-// subscription's capacity and cannot close a later Watch.
+// Copies of a Watch share one subscription: closing one closes them all.
 type Watch struct{ subscription *catalogWatch }
 
-// The subscription, rather than a caller-owned handle, belongs to the catalog
-// and Lifetime. Its host is cleared exactly once, under Host.mu.
 type catalogWatch struct {
 	host      atomic.Pointer[hostState]
 	contracts []frame.ContractRef
 	changes   chan Change
-	// Detaching the host publishes the final reason to all copied handles.
-	reason   error
-	stop     func() bool
-	resource frame.ResourceHandle
+	reason    error
+	stop      func() bool
+	resource  frame.ResourceHandle
 }
 
 const watchResourceName = "contract watch"
 
-// Watch atomically registers observation and captures its initial view, which is
-// a Snapshot in realm. A gap closes the stream and Err reports
-// ErrResyncRequired; no revision is dropped silently.
+// Watch returns a Snapshot and reports every later change to its points. When
+// the consumer falls behind, the stream closes and Err returns
+// ErrResyncRequired.
 func (h *hostState) Watch(ctx context.Context, realm RealmID, points ...frame.ContractRef) (Snapshot, Watch, error) {
 	var snapshot Snapshot
 	var watch *catalogWatch
@@ -67,20 +63,12 @@ func (h *hostState) Watch(ctx context.Context, realm RealmID, points ...frame.Co
 			return err
 		}
 		watch.resource = resource
+		watch.stop = context.AfterFunc(ctx, func() { watch.close(nil) })
 		h.catalog.subscribe(watch)
 		return nil
 	})
 	if err != nil {
 		return Snapshot{}, Watch{}, err
-	}
-	stop := context.AfterFunc(ctx, func() { watch.close(nil) })
-	h.mu.Lock()
-	if watch.host.Load() == nil {
-		h.mu.Unlock()
-		stop()
-	} else {
-		watch.stop = stop
-		h.mu.Unlock()
 	}
 	return snapshot, Watch{subscription: watch}, nil
 }
@@ -106,7 +94,6 @@ func (c *catalog) notify(contract frame.ContractRef, revision uint64) {
 	}
 }
 
-// Valid reports whether the handle names a subscription; the zero Watch does not.
 func (w Watch) Valid() bool { return w.subscription != nil }
 
 func (w Watch) Changes() <-chan Change {
@@ -122,9 +109,8 @@ func (w Watch) Close() {
 	}
 }
 
-// Err reports why a closed stream ended: ErrResyncRequired after a missed
-// revision, the Host's close cause, or nil when its consumer closed it. It is
-// nil while the stream is open.
+// Err is nil while the stream is open and after the consumer closed it.
+// Otherwise it says why the stream ended.
 func (w Watch) Err() error {
 	if w.subscription == nil {
 		return frame.ErrInvalid
@@ -145,7 +131,6 @@ func (w *catalogWatch) close(err error) {
 	host.mu.Unlock()
 }
 
-// deliverLocked never blocks the catalog: a full buffer ends the stream.
 func (w *catalogWatch) deliverLocked(change Change) {
 	select {
 	case w.changes <- change:
@@ -154,7 +139,6 @@ func (w *catalogWatch) deliverLocked(change Change) {
 	}
 }
 
-// Buffered revisions remain readable after the subscription ends.
 func (w *catalogWatch) closeLocked(err error) {
 	host := w.host.Load()
 	if host == nil {
@@ -164,10 +148,8 @@ func (w *catalogWatch) closeLocked(err error) {
 	w.host.Store(nil)
 	close(w.changes)
 	host.catalog.unsubscribe(w)
-	if w.stop != nil {
-		w.stop()
-		w.stop = nil
-	}
+	w.stop()
+	w.stop = nil
 	w.contracts = nil
 	_ = w.resource.ConfirmReleased(nil)
 	w.resource = frame.ResourceHandle{}

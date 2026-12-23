@@ -19,8 +19,8 @@ const openRealmUses = useRecords + `
 	JOIN frame_realms ON frame_realms.id=frame_use_approvals.realm
 	WHERE frame_use_approvals.proof IS NULL`
 
-// DestroyedRealmAttempts reads the approvals whose Realm has supplied a
-// durable destruction witness and still owes execution exit evidence.
+// DestroyedRealmAttempts reads the executions of destroyed Realms whose exit is
+// still owed.
 func (s *storeAuthority) DestroyedRealmAttempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
 	return readRecords(ctx, s, openRealmAttempts+` AND frame_realms.destroyed=1 ORDER BY frame_attempts.realm,frame_attempts.id`,
 		(*protectedRecord).attempt)
@@ -31,8 +31,8 @@ type RealmProtection struct {
 	Uses     []framehost.UseApproval
 }
 
-// UnsettledRealmProtection reads the held approvals of registered Realms
-// together from one committed view.
+// UnsettledRealmProtection reads the executions and Uses of all Realms whose
+// exit is still owed, at one moment.
 func (s *storeAuthority) UnsettledRealmProtection(ctx context.Context) (RealmProtection, error) {
 	var result RealmProtection
 	err := s.Read(ctx, func(tx Reader) error {
@@ -53,9 +53,9 @@ func (s *storeAuthority) UnsettledRealmProtection(ctx context.Context) (RealmPro
 	return result, nil
 }
 
-// SettleRealmExit settles what an earlier Host left behind once an exit in a
-// Realm is proven: one Use with everything delegated through it or, without a
-// useID, the whole execution. A scope of the current epoch only has to exist,
+// SettleRealmExit settles an exit that an earlier Host left behind: one Use
+// with those delegated through it or, without useID, the whole execution. For
+// an execution of the current epoch it only checks that the scope exists,
 // because the Host that runs it settles it.
 func (s *storeAuthority) SettleRealmExit(ctx context.Context, useID string, proof framehost.ExitProof) error {
 	if !proof.Valid() {
@@ -94,7 +94,6 @@ func (s *storeAuthority) SettleRealmExit(ctx context.Context, useID string, proo
 	})
 }
 
-// exitedExecution finds the execution that a proof names in its own Realm.
 func exitedExecution(ctx context.Context, tx Reader, proof framehost.ExitProof) (framehost.Attempt, error) {
 	var row protectedRecord
 	execution, err := row.attempt(tx.QueryRowContext(ctx, attemptByID, proof.AttemptID))
@@ -115,8 +114,6 @@ func requireUse(ctx context.Context, tx Reader, executionID, useID string) error
 
 const openUsesOfExecution = useRecords + ` WHERE execution_id=? AND proof IS NULL`
 
-// coveredUses names the open Uses that an exit settles. Following the parents
-// of any Use ends at the empty name, which therefore stands for the execution.
 func coveredUses(ctx context.Context, tx Reader, executionID, useID string) ([]string, error) {
 	parents := make(map[string]string)
 	if err := visitRecords(ctx, tx, openUsesOfExecution, (*protectedRecord).use, func(record UseRecord) {

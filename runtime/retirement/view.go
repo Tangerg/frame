@@ -12,7 +12,6 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-// View is one installation's retirement diagnostics.
 type View struct {
 	Installation     frame.InstallationID           `json:"installation"`
 	ExpectedRelease  value.Digest                   `json:"expectedRelease,omitzero"`
@@ -95,8 +94,9 @@ type ObservationError struct {
 	Detail string `json:"detail"`
 }
 
-// Subject names the installation release under observation and the original
-// instances and Realms that participated in it.
+// Subject selects the instances that Observe reports: those of the Expected
+// release, the OriginalInstances and those in Realms, together with their
+// consumers. Refusal is the error that refused the retirement, if any.
 type Subject struct {
 	Expected          frame.ReleaseRef
 	OriginalInstances []string
@@ -104,8 +104,8 @@ type Subject struct {
 	Refusal           error
 }
 
-// Observe never fails: each source that cannot be read adds an
-// ObservationError, and the remaining sources still contribute.
+// Observe reports as much as it can read. A source that cannot be read adds an
+// ObservationError.
 func Observe(ctx context.Context, h framehost.Host, subject Subject) View {
 	view := View{Installation: subject.Expected.InstallationID, ExpectedRelease: subject.Expected.Release}
 	view.observeRefusal(subject.Refusal)

@@ -11,11 +11,10 @@ import (
 	modernc "modernc.org/sqlite"
 )
 
-// Database owns standalone transactions and its physical connections. Its pool
-// is private so callers cannot issue statements outside a transaction's lifetime.
+// Database runs transactions on connections of its own. The pool is not
+// exposed, so no statement runs outside a transaction.
 type Database struct{ *databaseOwner }
 
-// Valid reports whether the handle names an opened database; the zero Database does not.
 func (d Database) Valid() bool { return d.databaseOwner != nil }
 
 func (d Database) Close() error {
@@ -44,7 +43,6 @@ type databaseOwner struct {
 	closeErr     error
 }
 
-// openDatabase is the one path to a SQLite pool.
 func openDatabase(dsn string) (*sql.DB, error) {
 	connector, err := modernc.NewConnector(dsn)
 	if err != nil {
@@ -53,13 +51,8 @@ func openDatabase(dsn string) (*sql.DB, error) {
 	return sql.OpenDB(connector), nil
 }
 
-// memoryDatabase is SQLite's private in-memory database: schema admission
-// rehearses statements there, and a durable Store refuses it.
 const memoryDatabase = ":memory:"
 
-// close refuses new transactions, joins the admitted ones, and then closes the
-// pool and releases the store's authority lock. Every caller observes the
-// result of that one shutdown.
 func (d *databaseOwner) close() error {
 	d.closeOnce.Do(func() {
 		d.lifecycleMu.Lock()

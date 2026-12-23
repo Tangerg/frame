@@ -1,7 +1,5 @@
 package managed
 
-type ControlForTest = runnerControl
-
 var RunnerAttemptForTest = runnerAttempt
 
 func SupervisorForTest(control runnerControl) *Supervisor { return &Supervisor{control: control} }

@@ -12,17 +12,13 @@ import (
 	"strings"
 )
 
-// Numbers keeps opaque numbers as their lexemes and lets machine integers
-// consume equivalent decimal and exponent spellings without passing through
-// floating point. Identifiers, schema bounds and protocol ids routinely exceed
-// IEEE-754's exact range, and encoding/json/v2 otherwise decodes numbers in
-// an any as float64.
+// Numbers makes encoding/json/v2 keep a number in an any as a json.Number
+// instead of a float64, and lets an integer accept an equivalent decimal or
+// exponent spelling.
 func Numbers() json.Options {
 	return json.WithUnmarshalers(json.JoinUnmarshalers(builtinDecoders, json.UnmarshalFromFunc(decodeDefinedNumber)))
 }
 
-// json.GetOption exposes the decoder list. Keep the internally cached set
-// private so callers can replace their decoders independently.
 var dynamicNumbers = Numbers()
 var builtinNumbers = json.WithUnmarshalers(builtinDecoders)
 
@@ -40,9 +36,6 @@ var builtinDecoders = json.JoinUnmarshalers(
 	json.UnmarshalFromFunc(decodeInteger[*uint64]),
 )
 
-// An any callback boxes every destination, including unrelated vector items.
-// Only defined numeric destinations and streaming codecs that may introduce
-// their own destinations need that dispatch.
 func needsDynamicNumbers(t reflect.Type) bool {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -79,8 +72,6 @@ func decodeDefinedNumber(decoder *jsontext.Decoder, target any) error {
 
 func decodeNumber(decoder *jsontext.Decoder, target *any) error {
 	if decoder.PeekKind() != '0' {
-		// Read no token first: v2 treats an unsupported call that consumed input
-		// as a mutation error rather than a decline.
 		return errors.ErrUnsupported
 	}
 	raw, err := decoder.ReadValue()
@@ -112,8 +103,6 @@ func decodeInteger[T any](decoder *jsontext.Decoder, target T) error {
 	return nil
 }
 
-// integerBits checks the declared width before returning the two's complement
-// representation. Shape validation needs the same check without a destination.
 func integerBits(model reflect.Type, raw string) (uint64, error) {
 	integer, err := integerDecimal(raw)
 	if err != nil {
@@ -133,14 +122,9 @@ func integerBits(model reflect.Type, raw string) (uint64, error) {
 	return unsigned, nil
 }
 
-// maxIntegerDigits is the longest decimal spelling of any machine integer.
 var maxIntegerDigits = len(strconv.FormatUint(math.MaxUint64, 10))
 
-// Removing decimal zeroes before applying the exponent keeps exact integer
-// conversion bounded by the machine representation, even for enormous exponents.
 func integerDecimal(raw string) (string, error) {
-	// JSON forbids leading zeroes, so a plain literal other than -0 is already
-	// the decimal spelling strconv parses.
 	if !strings.ContainsAny(raw, ".eE") && raw != "-0" {
 		return raw, nil
 	}

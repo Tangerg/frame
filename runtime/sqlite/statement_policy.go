@@ -1,11 +1,6 @@
 package sqlite
 
-import (
-	"strings"
-	"unicode"
-
-	modernc "modernc.org/sqlite"
-)
+import modernc "modernc.org/sqlite"
 
 type statementPolicy uint8
 
@@ -32,9 +27,8 @@ const (
 	pragmaPragmaList        pragmaName = "pragma_list"
 )
 
-// Connection settings and transaction boundaries belong to the connection owner.
-// Even an empty PRAGMA argument can change a setting, so configurable PRAGMAs
-// cannot be admitted by testing whether the authorizer's argument is empty.
+// A PRAGMA can change a setting even with an empty argument, so only those that
+// never set anything are allowed.
 func (p statementPolicy) authorize(action modernc.AuthorizerActionCode, first, _, _, _ string) modernc.AuthorizerReturnCode {
 	switch action {
 	case modernc.AuthTransaction, modernc.AuthSavepoint, modernc.AuthAttach, modernc.AuthDetach:
@@ -55,12 +49,7 @@ func (p statementPolicy) authorize(action modernc.AuthorizerActionCode, first, _
 }
 
 func (name pragmaName) inspectionOnly() bool {
-	// SQLite reports caller spelling but folds only ASCII command names.
-	// Unicode case aliases must not enter the closed inspection vocabulary.
-	if strings.ContainsFunc(string(name), func(character rune) bool { return character > unicode.MaxASCII }) {
-		return false
-	}
-	switch pragmaName(strings.ToLower(string(name))) {
+	switch pragmaName(sqliteIdentifier(string(name))) {
 	case pragmaDatabaseList, pragmaTableList, pragmaTableInfo, pragmaTableExtendedInfo,
 		pragmaIndexList, pragmaIndexInfo, pragmaIndexExtendedInfo, pragmaForeignKeyList,
 		pragmaCollationList, pragmaCompileOptions, pragmaFunctionList, pragmaModuleList, pragmaPragmaList:

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
@@ -151,6 +152,70 @@ func TestClosedPeerDoesNotAdmitBufferedRequest(t *testing.T) {
 	p.workers.Wait()
 	if !errors.Is(err, frame.ErrClosed) || ran {
 		t.Fatalf("closed peer admitted a buffered request: handler ran = %v, error = %v", ran, err)
+	}
+}
+
+func acknowledge(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
+	return Acknowledged, nil
+}
+
+func activation(number int) incomingRequest {
+	return incomingRequest{number: uint64(number), method: spec.Methods.Activate, params: jsontext.Value("{}")}
+}
+
+func TestIncomingRequestNumbersMustIncrease(t *testing.T) {
+	p := NewPeer(spec.MaxFrameBytes, acknowledge)
+	defer p.workers.Wait()
+	testcheck.NoError(t, activation(2).deliverTo(p))
+	testcheck.Error(t, activation(2).deliverTo(p), "repeated request")
+	testcheck.Error(t, activation(1).deliverTo(p), "earlier request")
+	testcheck.NoError(t, activation(3).deliverTo(p))
+}
+
+func TestShutdownJoinsTheHandlersThatItInterrupts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		local, remote := net.Pipe()
+		defer remote.Close()
+		resume := make(chan struct{})
+		p := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
+			<-resume
+			return Acknowledged, nil
+		})
+		testcheck.NoError(t, p.Attach(local))
+		testcheck.NoError(t, activation(1).deliverTo(p))
+		closed := make(chan error, 1)
+		go func() { closed <- p.Shutdown(frame.ErrClosed) }()
+		synctest.Wait()
+		testcheck.Equal(t, len(closed), 0, "shutdowns that left a handler behind")
+		close(resume)
+		testcheck.NoError(t, <-closed)
+	})
+}
+
+func TestWriteQueueHoldsTheCallsOfBothDirections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		local, unread := net.Pipe()
+		defer unread.Close()
+		p := NewPeer(spec.MaxFrameBytes, acknowledge)
+		testcheck.NoError(t, p.Attach(local))
+		settled := make(chan error, spec.MaxInFlight)
+		for call := range spec.MaxInFlight {
+			testcheck.NoError(t, activation(call+1).deliverTo(p))
+			go func() { settled <- p.Acknowledge(t.Context(), spec.Methods.Activate, struct{}{}) }()
+		}
+		synctest.Wait()
+		testcheck.Equal(t, len(settled), 0, "calls that a full queue ended")
+		testcheck.NoError(t, p.Shutdown(frame.ErrClosed))
+	})
+}
+
+func TestARefusalProvesNothingOnceItsHandlerRan(t *testing.T) {
+	for _, refusal := range []struct {
+		cause error
+		code  string
+	}{{frame.ErrClosed, spec.Errors.Closed}, {frame.ErrCapacity, spec.Errors.Capacity}} {
+		testcheck.Equal(t, ResponseProblem(AdmissionError(refusal.cause)).Code, refusal.code, "refused admission")
+		testcheck.Equal(t, ResponseProblem(refusal.cause).Code, spec.Errors.Unknown, "failed handler")
 	}
 }
 
@@ -304,8 +369,6 @@ func (p pausedPayload) MarshalJSON() ([]byte, error) {
 func TestCancellationDuringPayloadEncodingDoesNotDispatch(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
-	// The sender accepts any JSON payload; a blocked encoder exercises the gap
-	// before admission without depending on scheduler timing or payload size.
 	continued := make(chan struct{})
 	payload := pausedPayload{started: make(chan struct{}), continueMarshal: continued}
 	p := NewPeer(spec.MaxFrameBytes, nil)
@@ -555,8 +618,6 @@ func TestCommandIdentitySurvivesNeutralRelayAndRejectionsDoNotEnterHandler(t *te
 	}
 }
 
-// A receiver acts for whoever the caller's evidence names, so the wire must
-// deliver that evidence unchanged and refuse malformed evidence before dispatch.
 func TestCallingOwnerEvidenceCrossesTheWireUnchanged(t *testing.T) {
 	method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "invoke", Kind: frame.Query})
 	testcheck.NoError(t, err)

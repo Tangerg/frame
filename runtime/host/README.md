@@ -108,10 +108,15 @@ Import resolution:
   consumer, declaration and provider set from that resolution.
 
 A root Use takes its Realm from its plan. `AcquireRecord` names the Realm,
-because an accepted graph carries none. Set `UseConfig.ExecutionID` only when
-delegating to an execution that can outlive the Host; that delegation needs
-durable approval. Child admission takes the original Use and inherits its scope,
-Realm and execution. `WithUse` owns its callback and cleanup locally.
+because an accepted graph carries none. A stale answer ends that attempt and
+leaves the record as it was: join the departing instance with `WaitUnitDrain`
+and acquire the record again. `ValidateBindingUnder` reports whether the current
+installations still accept its binding.
+
+Set `UseConfig.ExecutionID` only when delegating to an execution that can
+outlive the Host; that delegation needs durable approval. Child admission takes
+the original Use and inherits its scope, Realm and execution. `WithUse` owns its
+callback and cleanup locally.
 
 `use.RootInstance(ctx, source)` returns the exact root execution held by
 that Use, including when the Host restored a record. Watch `ref.Withdrawn`

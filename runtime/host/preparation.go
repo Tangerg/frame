@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
 )
@@ -15,7 +16,7 @@ import (
 // The worker concludes the preparation, or the planner that never started it.
 // A failure withdraws the instance under the same lock, so it is never served.
 type unitPreparation struct {
-	outcome *frame.Completion[struct{}]
+	outcome *operation.Completion[struct{}]
 	reads   []bindingRead
 	grant   ScopeGrant
 	work    frame.Work
@@ -29,7 +30,7 @@ func newUnitPreparation(lifetime frame.Lifetime, source frame.UnitRef, reads []b
 		return unitPreparation{}, err
 	}
 	return unitPreparation{
-		outcome: frame.NewCompletion[struct{}](),
+		outcome: operation.NewCompletion[struct{}](),
 		reads:   lo.Filter(reads, func(read bindingRead, _ int) bool { return read.unit == source }),
 		grant:   grant,
 		work:    work,

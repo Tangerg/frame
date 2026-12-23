@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/boundedio"
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/runtime/browser"
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	"github.com/Tangerg/frame/sdk/go"
@@ -94,25 +95,25 @@ type realmProcess struct {
 	candidate   candidate
 	pid         int
 	input       io.WriteCloser
-	exited      *frame.Completion[realmExit]
+	exited      *operation.Completion[realmExit]
 	// closing fails only while a live Runtime refuses to close its Realm.
-	closing *frame.Retryable[realmClosed]
+	closing *operation.Retryable[realmClosed]
 
 	mu       sync.Mutex
 	sequence uint32
 	pending  map[uint32]pendingRequest
 	prepared bool
 	// output completes with the reason that no further reply can arrive.
-	output *frame.Completion[struct{}]
+	output *operation.Completion[struct{}]
 }
 
 func newRealmProcess(candidate candidate, credentials browser.Credentials, input io.WriteCloser, pid int) *realmProcess {
 	p := &realmProcess{
 		credentials: credentials, candidate: candidate, input: input, pid: pid,
-		exited: frame.NewCompletion[realmExit](), output: frame.NewCompletion[struct{}](),
+		exited: operation.NewCompletion[realmExit](), output: operation.NewCompletion[struct{}](),
 		pending: make(map[uint32]pendingRequest),
 	}
-	p.closing = frame.NewRetryable(p.finishClose)
+	p.closing = operation.NewRetryable(p.finishClose)
 	return p
 }
 
@@ -144,7 +145,7 @@ func startRealm(node, script string, candidate candidate, credentials browser.Cr
 	}
 	_ = writer.Close()
 	p := newRealmProcess(candidate, credentials, input, command.Process.Pid)
-	located := frame.NewCompletion[realmLocation]()
+	located := operation.NewCompletion[realmLocation]()
 	go p.read(reader, located)
 	go func() {
 		waitErr := command.Wait()
@@ -173,7 +174,7 @@ func (p *realmProcess) release() frame.ReleaseRef {
 	return frame.ReleaseRef{InstallationID: installationID, Release: p.candidate.artifact.Release()}
 }
 
-func (p *realmProcess) read(output *os.File, located *frame.Completion[realmLocation]) {
+func (p *realmProcess) read(output *os.File, located *operation.Completion[realmLocation]) {
 	defer output.Close()
 	reader := bufio.NewReader(output)
 	var location realmLocation
@@ -232,7 +233,7 @@ func (p *realmProcess) request(ctx context.Context, method realmMethod) (*value.
 	if err != nil {
 		return nil, err
 	}
-	result, err := frame.AwaitCompletion(ctx, completion)
+	result, err := operation.Await(ctx, completion)
 	if err != nil {
 		return nil, err
 	}

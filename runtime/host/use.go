@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
 )
@@ -46,7 +47,7 @@ type useBorrow struct {
 	// initialized is closed once admission has published or refused the Use;
 	// retirement reads no admission-written field before then.
 	initialized chan struct{}
-	retirement  *frame.Retryable[struct{}]
+	retirement  *operation.Retryable[struct{}]
 	// causes keeps the original close failures until this Use has retired.
 	causes atomic.Pointer[frame.CloseCauses]
 
@@ -333,7 +334,7 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 		members:     make([]*publication, len(plan.publicationIDs)),
 		index:       plan.index,
 	}
-	use.retirement = frame.NewRetryable(use.retire)
+	use.retirement = operation.NewRetryable(use.retire)
 	use.causes.Store(lifetime.ObserveCloseCauses())
 	published := false
 	defer func() {

@@ -1,64 +1,18 @@
-package frame
+package operation
 
 import (
-	"context"
 	"sync"
+
+	"github.com/Tangerg/frame/sdk/go"
 )
-
-// AwaitCompletion joins a result published by its owner. A value or close
-// already observable when the wait ends takes precedence over cancellation.
-func AwaitCompletion[T any](ctx context.Context, completed <-chan T) (T, error) {
-	select {
-	case result := <-completed:
-		return result, nil
-	case <-ctx.Done():
-	}
-	select {
-	case result := <-completed:
-		return result, nil
-	default:
-		var empty T
-		return empty, ContextError(ctx)
-	}
-}
-
-// Completion is the one result of an operation. Its owner publishes it, and any
-// number of callers may wait for it or read it later. A cancelled wait abandons
-// only itself.
-type Completion[T any] struct {
-	done   chan struct{}
-	result T
-	err    error
-}
-
-func NewCompletion[T any]() *Completion[T] {
-	return &Completion[T]{done: make(chan struct{})}
-}
-
-// Complete publishes the result. Only the operation's owner calls it, once.
-func (c *Completion[T]) Complete(result T, err error) {
-	c.result, c.err = result, err
-	close(c.done)
-}
-
-// Done is closed once the result is published.
-func (c *Completion[T]) Done() <-chan struct{} { return c.done }
-
-// Completed reports whether the result is published, so that Wait would not block.
-func (c *Completion[T]) Completed() bool { return isClosed(c.done) }
-
-// Wait returns the published result, or why this wait ended without it.
-func (c *Completion[T]) Wait(ctx context.Context) (T, error) {
-	if _, err := AwaitCompletion(ctx, c.done); err != nil {
-		var empty T
-		return empty, err
-	}
-	return c.result, c.err
-}
 
 // Retryable is an operation that has to succeed once. Its callers share one
 // attempt at a time, and each of them learns how the attempt it joined ended.
 // A failure stands until a caller asks for another attempt.
+//
+// An attempt runs in a goroutine of its own, so a panic in it is a defect that
+// ends the process. Its owner calls foreign code through frame.InvokeCallback,
+// which turns that code's panic into the failure of the attempt.
 type Retryable[T any] struct {
 	run     func() (T, error)
 	settled chan struct{}
@@ -99,7 +53,7 @@ func (r *Retryable[T]) beginLocked() {
 	r.latest = attempt
 	go func() {
 		var result T
-		err := ErrCallbackExited
+		err := frame.ErrCallbackExited
 		defer func() {
 			r.mu.Lock()
 			defer r.mu.Unlock()

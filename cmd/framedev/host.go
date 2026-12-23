@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/runtime/browser"
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
-	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -34,7 +34,7 @@ type development struct {
 	origin            string
 	assets            *os.Root
 	server            *http.Server
-	served            *frame.Completion[struct{}]
+	served            *operation.Completion[struct{}]
 	owner             context.Context
 	cancel            context.CancelFunc
 	emit              func(event)
@@ -96,7 +96,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 		}
 	}()
 	origin := "http://" + listener.Addr().String()
-	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: frame.NewCompletion[struct{}]()}
+	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: operation.NewCompletion[struct{}]()}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
 		return json.Marshal(d.sourceConfiguration())
@@ -210,10 +210,10 @@ func (d *development) close(ctx context.Context) (bool, error) {
 	d.mu.Lock()
 	d.closing = true
 	d.cancel()
-	operation := d.operation
+	op := d.operation
 	d.mu.Unlock()
-	if operation != nil {
-		if err := operation.waitReported(ctx); err != nil {
+	if op != nil {
+		if err := op.waitReported(ctx); err != nil {
 			return false, err
 		}
 	}

@@ -78,7 +78,6 @@ type taskRun struct {
 	id            string
 	epoch         uint64
 	work          frame.Work
-	settlement    *frame.Retryable[taskRecord]
 	executionDone chan struct{}
 	mu            sync.Mutex
 	phase         runPhase
@@ -102,7 +101,6 @@ func (a App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, frame
 		return nil, false, framehost.ScopeGrant{}, err
 	}
 	run := &taskRun{app: a, id: id, epoch: a.store.Epoch(), work: work, executionDone: make(chan struct{}), phase: runClaimed}
-	run.settlement = frame.NewRetryable(run.persist)
 	a.runs[id] = run
 	return run, true, a.scope, nil
 }
@@ -262,8 +260,10 @@ func (a App) settleTaskRuns(ctx context.Context) error {
 }
 
 func (r *taskRun) settleAfterExit(ctx context.Context) error {
-	if _, err := frame.AwaitCompletion(ctx, r.executionDone); err != nil {
-		return err
+	select {
+	case <-r.executionDone:
+	case <-ctx.Done():
+		return frame.ContextError(ctx)
 	}
 	r.mu.Lock()
 	pending := r.phase == runStarted && r.conclusion != nil
@@ -275,21 +275,14 @@ func (r *taskRun) settleAfterExit(ctx context.Context) error {
 	return err
 }
 
-// settle joins the settlement of a known conclusion. Its transaction belongs to
-// every caller that joined it, so none of them can cancel it.
+// settle records the known conclusion. The stored row decides which settlement
+// took effect, so any caller may repeat this, also while another one runs it.
 func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
-	if err := frame.ContextError(ctx); err != nil {
-		return taskRecord{}, err
-	}
-	return r.settlement.Attempt().Wait(ctx)
-}
-
-func (r *taskRun) persist() (taskRecord, error) {
 	r.mu.Lock()
 	conclusion := r.conclusion
 	r.mu.Unlock()
 	record := taskRecord{state: conclusion.state(), epoch: r.epoch, result: conclusion.result, failure: frame.Diagnostic(conclusion.cause)}
-	err := r.app.owner.Update(context.Background(), func(ctx context.Context, tx sqlite.Executor) error {
+	err := r.app.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE document_tasks SET state=?,result=?,failure=? WHERE id=? AND state=? AND run_epoch=?`,
 			record.state, record.result, record.failure, r.id, Unsettled, record.epoch); err != nil {
 			return err

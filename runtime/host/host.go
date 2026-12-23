@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
 )
@@ -254,7 +255,7 @@ func (h *hostState) Close(ctx context.Context) (frame.CloseOutcome, error) {
 	if h == nil {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
-	var retries []*frame.Completion[struct{}]
+	var retries []*operation.Completion[struct{}]
 	causes := h.lifetime.ObserveCloseCauses()
 	h.mu.Lock()
 	for _, use := range h.uses.byID {
@@ -263,13 +264,13 @@ func (h *hostState) Close(ctx context.Context) (frame.CloseOutcome, error) {
 		}
 	}
 	h.mu.Unlock()
-	operation := h.lifetime.BeginClose(frame.ErrClosed)
+	exit := h.lifetime.BeginClose(frame.ErrClosed)
 	var observed []error
 	for _, retry := range retries {
 		_, err := retry.Wait(ctx)
 		observed = append(observed, err)
 	}
-	outcome, err := operation.Wait(ctx)
+	outcome, err := exit.Wait(ctx)
 	return outcome, causes.Join(append(observed, err)...)
 }
 

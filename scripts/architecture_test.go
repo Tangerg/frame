@@ -181,10 +181,11 @@ var (
 // owner. They may import only the layers below them; packages above the kernel
 // choose their own collaborators and the compiler refuses cycles.
 var kernelLayers = map[string][]string{
-	"sdk/go/value": {},
-	"sdk/go":       {"sdk/go/value"},
-	"sdk/go/call":  {"sdk/go", "sdk/go/value"},
-	"runtime/host": {"sdk/go", "sdk/go/value"},
+	"sdk/go/value":       {},
+	"sdk/go":             {"sdk/go/value"},
+	"sdk/go/call":        {"sdk/go", "sdk/go/value"},
+	"internal/operation": {"sdk/go"},
+	"runtime/host":       {"internal/operation", "sdk/go", "sdk/go/value"},
 }
 
 func withinPackage(path, root string) bool {

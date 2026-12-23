@@ -6,6 +6,7 @@ import (
 	"net"
 	"path/filepath"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -19,7 +20,7 @@ type controlListener struct {
 	closeErr error
 	cancel   context.CancelFunc
 	// served is nil until a serve loop owns this listener.
-	served *frame.Completion[struct{}]
+	served *operation.Completion[struct{}]
 }
 
 func (l *controlListener) Accept() (net.Conn, error) { return l.endpoint.Accept() }
@@ -104,6 +105,6 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 		}
 	}
 	ctx, owned.cancel = context.WithCancel(ctx)
-	owned.served = frame.NewCompletion[struct{}]()
+	owned.served = operation.NewCompletion[struct{}]()
 	return ctx, owned, nil
 }

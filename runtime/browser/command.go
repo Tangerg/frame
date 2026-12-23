@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -19,7 +20,7 @@ type commands[T any] struct {
 }
 
 type commandRun[T any] struct {
-	*frame.Completion[T]
+	*operation.Completion[T]
 	request value.Digest
 }
 
@@ -59,7 +60,7 @@ func (c *commands[T]) claim(name string, request value.Digest) (run *commandRun[
 	if c.runs == nil {
 		c.runs = make(map[string]*commandRun[T])
 	}
-	run = &commandRun[T]{Completion: frame.NewCompletion[T](), request: request}
+	run = &commandRun[T]{Completion: operation.NewCompletion[T](), request: request}
 	c.runs[name] = run
 	return run, false
 }
@@ -80,7 +81,7 @@ func (c *commands[T]) created(ctx context.Context, name string) (result T, found
 	if run == nil {
 		return result, false, nil
 	}
-	if _, err := frame.AwaitCompletion(ctx, run.Done()); err != nil {
+	if _, err := operation.Await(ctx, run.Done()); err != nil {
 		return result, false, err
 	}
 	result, failure := run.Wait(ctx)

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go"
 )
 
 const daemonRetirementFixture = "FRAME_DAEMON_RETIREMENT_FIXTURE"
@@ -48,7 +48,7 @@ func TestDaemonCloseCanAdvanceItsRetainedOriginalShutdown(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, writer.Close())
 	t.Cleanup(func() { _ = command.Process.Kill(); <-process.exited.Done() })
-	original.startup = frame.NewCompletion[*daemonProcess]()
+	original.startup = operation.NewCompletion[*daemonProcess]()
 	original.startup.Complete(process, nil)
 	lines := make(chan string, 2)
 	go func() {

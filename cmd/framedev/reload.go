@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -105,7 +106,7 @@ func (o *reloadOperation) complete() bool {
 
 // Shutdown joins the final event write before it can emit the closed event.
 func (o *reloadOperation) waitReported(ctx context.Context) error {
-	_, err := frame.AwaitCompletion(ctx, o.reported)
+	_, err := operation.Await(ctx, o.reported)
 	return err
 }
 
@@ -267,15 +268,15 @@ func (d *development) watch(ctx context.Context) {
 			d.emit(errorEventOf(err))
 			continue
 		}
-		operation, err := d.reload(revision, watchedReload)
+		op, err := d.reload(revision, watchedReload)
 		if err != nil {
 			if !errors.Is(err, frame.ErrClosed) {
 				d.emit(errorEventOf(err))
 			}
 			return
 		}
-		if operation != nil {
-			_ = operation.waitReported(ctx)
+		if op != nil {
+			_ = op.waitReported(ctx)
 		}
 	}
 }

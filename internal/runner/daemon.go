@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -32,7 +33,7 @@ type Daemon struct {
 	// startup is nil until the first control request. Its result is the process
 	// that this Daemon created, ready or not, and nil when another runner already
 	// serves the directory.
-	startup *frame.Completion[*daemonProcess]
+	startup *operation.Completion[*daemonProcess]
 }
 
 // The runner executable's command line belongs to this package: Daemon starts
@@ -71,7 +72,7 @@ func (d *Daemon) ensureStarted(ctx context.Context) error {
 		return frame.ErrClosed
 	}
 	if d.startup == nil {
-		d.startup = frame.NewCompletion[*daemonProcess]()
+		d.startup = operation.NewCompletion[*daemonProcess]()
 		go func() {
 			owner, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.config.StartTimeout)
 			defer cancel()
@@ -130,7 +131,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 	if startup == nil {
 		return nil
 	}
-	if _, err := frame.AwaitCompletion(ctx, startup.Done()); err != nil {
+	if _, err := operation.Await(ctx, startup.Done()); err != nil {
 		// Nobody else would stop a process that this startup still creates.
 		go func() {
 			if process, _ := startup.Wait(context.Background()); process != nil {
@@ -152,7 +153,7 @@ func (d *Daemon) Close(ctx context.Context) error {
 // daemonProcess is a runner that its Daemon created and may stop.
 type daemonProcess struct {
 	command *exec.Cmd
-	exited  *frame.Completion[struct{}]
+	exited  *operation.Completion[struct{}]
 
 	mu sync.Mutex
 	// interrupted records that a stop request reached the process.
@@ -166,7 +167,7 @@ func startDaemonProcess(command *exec.Cmd) (*daemonProcess, error) {
 	if err := command.Start(); err != nil {
 		return nil, err
 	}
-	process := &daemonProcess{command: command, exited: frame.NewCompletion[struct{}]()}
+	process := &daemonProcess{command: command, exited: operation.NewCompletion[struct{}]()}
 	go func() { process.exited.Complete(struct{}{}, command.Wait()) }()
 	return process, nil
 }

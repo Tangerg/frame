@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -32,10 +33,10 @@ func (h *hostState) ObserveUse(id string) (UseObservation, bool) {
 // settlement, which keeps the original approval and proof.
 func (u *useBorrow) retire() (struct{}, error) {
 	<-u.initialized
-	operation := u.lifetime.BeginClose(frame.ErrClosed)
+	exit := u.lifetime.BeginClose(frame.ErrClosed)
 	// This join cannot be cancelled; cleanup diagnostics cannot invalidate its proof.
-	outcome, _ := operation.WaitReleased(context.Background())
-	proof, _ := operation.ReleaseProof()
+	outcome, _ := exit.WaitReleased(context.Background())
+	proof, _ := exit.ReleaseProof()
 	if err := u.settle(proof); err != nil {
 		return struct{}{}, err
 	}
@@ -105,7 +106,7 @@ func (u Use) Close(ctx context.Context) (frame.CloseOutcome, error) {
 }
 
 // join reports the close of the Use's Lifetime and then how this attempt ended.
-func (u *useBorrow) join(ctx context.Context, attempt *frame.Completion[struct{}], causes *frame.CloseCauses) (frame.CloseOutcome, error) {
+func (u *useBorrow) join(ctx context.Context, attempt *operation.Completion[struct{}], causes *frame.CloseCauses) (frame.CloseOutcome, error) {
 	outcome, err := u.lifetime.BeginClose(frame.ErrClosed).Wait(ctx)
 	if !outcome.Released {
 		return outcome, causes.Join(err)
@@ -124,7 +125,7 @@ func (u Use) WaitRetired(ctx context.Context) (frame.CloseOutcome, error) {
 	if u.borrow == nil {
 		return frame.CloseOutcome{}, frame.ErrInvalid
 	}
-	if _, err := frame.AwaitCompletion(ctx, u.borrow.retirement.Settled()); err != nil {
+	if _, err := operation.Await(ctx, u.borrow.retirement.Settled()); err != nil {
 		return frame.CloseOutcome{}, err
 	}
 	outcome, _ := u.borrow.lifetime.CloseOutcome()

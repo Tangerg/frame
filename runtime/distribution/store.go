@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -96,7 +97,7 @@ type storeAuthority struct {
 	leases     map[value.Digest]int
 	operations int
 	phase      storePhase
-	released   *frame.Completion[struct{}]
+	released   *operation.Completion[struct{}]
 }
 
 // Release is a verified release: Digest is its Manifest's Identity.
@@ -124,7 +125,7 @@ func Open(config Config) (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
-	store := &storeAuthority{directory: directory, admission: config.Admission, limits: limits, trust: config.Trust, retained: config.Retained, leases: map[value.Digest]int{}, released: frame.NewCompletion[struct{}]()}
+	store := &storeAuthority{directory: directory, admission: config.Admission, limits: limits, trust: config.Trust, retained: config.Retained, leases: map[value.Digest]int{}, released: operation.NewCompletion[struct{}]()}
 	if err := store.openOwner(); err != nil {
 		return Store{}, err
 	}

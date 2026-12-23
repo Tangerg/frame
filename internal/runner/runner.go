@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -171,7 +172,7 @@ type Server struct {
 	phase     authorityPhase
 	// Admission reads shutdown even while its attempt holds mu across a process
 	// or journal operation.
-	shutdown *frame.Retryable[error]
+	shutdown *operation.Retryable[error]
 	// temporary outlives the authority inside it, whose own close diagnostic is
 	// releaseErr until that directory is gone too.
 	temporary  *localfile.TemporaryDirectory
@@ -209,7 +210,7 @@ func Open(config Config) (_ *Server, err error) {
 		config: config, id: rand.Text(), directory: directory, lock: lock, journal: journal,
 		processes: make(map[string]*process),
 	}
-	server.shutdown = frame.NewRetryable(server.release)
+	server.shutdown = operation.NewRetryable(server.release)
 	if err := server.restoreReceipts(); err != nil {
 		return nil, fmt.Errorf("runner: restore original receipts: %w", err)
 	}
@@ -497,7 +498,7 @@ func (s *Server) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation,
 	}
 	done := live.done
 	s.mu.Unlock()
-	if _, err := frame.AwaitCompletion(ctx, done); err != nil {
+	if _, err := operation.Await(ctx, done); err != nil {
 		return observation, err
 	}
 	return s.Inspect(context.Background(), ref)

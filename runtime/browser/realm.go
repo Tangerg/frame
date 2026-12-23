@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
@@ -28,7 +29,7 @@ const (
 type realmOpening struct {
 	verifier  framevalue.Digest
 	candidate framehost.RealmID
-	attempt   *frame.Completion[Credentials]
+	attempt   *operation.Completion[Credentials]
 }
 
 // realmSession is a resident Realm. Once sealed, it starts no new work
@@ -87,7 +88,7 @@ func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string)
 		b.mu.Unlock()
 		return attempt.Wait(ctx)
 	}
-	attempt := frame.NewCompletion[Credentials]()
+	attempt := operation.NewCompletion[Credentials]()
 	opening.attempt = attempt
 	b.mu.Unlock()
 	credentials, err := b.openRealm(ctx, operationID, resumeToken, opening)

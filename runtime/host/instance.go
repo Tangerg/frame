@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/samber/lo"
 )
@@ -394,7 +395,7 @@ func (i *unitInstance) withdrawLocked() {
 }
 
 func (i *unitInstance) awaitExit(ctx context.Context) (frame.CloseOutcome, error) {
-	if _, err := frame.AwaitCompletion(ctx, i.closeReady); err != nil {
+	if _, err := operation.Await(ctx, i.closeReady); err != nil {
 		return frame.CloseOutcome{}, err
 	}
 	return i.lifetime.Close(ctx)
@@ -473,7 +474,7 @@ func (h *hostState) WaitUnitDrain(ctx context.Context, realm RealmID, installati
 	}
 	retired := original.retired
 	h.mu.Unlock()
-	_, err := frame.AwaitCompletion(ctx, retired)
+	_, err := operation.Await(ctx, retired)
 	return err
 }
 
@@ -486,7 +487,7 @@ func (h *hostState) WaitInstanceRetired(ctx context.Context, id string) error {
 	if instance == nil {
 		return nil
 	}
-	_, err := frame.AwaitCompletion(ctx, instance.retired)
+	_, err := operation.Await(ctx, instance.retired)
 	return err
 }
 
@@ -500,7 +501,7 @@ func (h *hostState) WaitRetired(ctx context.Context, id frame.InstallationID) er
 	}
 	h.mu.Unlock()
 	for _, retired := range retiring {
-		if _, err := frame.AwaitCompletion(ctx, retired); err != nil {
+		if _, err := operation.Await(ctx, retired); err != nil {
 			return err
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -145,7 +146,7 @@ func (r RunningUnit) Stop(ctx context.Context) error {
 	if retired == nil {
 		return nil
 	}
-	_, err := frame.AwaitCompletion(ctx, retired)
+	_, err := operation.Await(ctx, retired)
 	return err
 }
 

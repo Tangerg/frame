@@ -69,10 +69,11 @@ func wrap(source SourceRevision, wrapper Around, next Next) Next {
 // stage while its own call is open. The wrapper's return joins that call, so a
 // continuation can never outlive or run after the wrapper that admitted it.
 type continuation struct {
-	mu       sync.Mutex
-	next     Next
-	original *frame.Completion[struct{}]
-	owner    context.Context
+	mu    sync.Mutex
+	next  Next
+	owner context.Context
+	// original receives how the admitted call ended.
+	original chan error
 }
 
 func (c *continuation) around(source SourceRevision, wrapper Around, cancel context.CancelCauseFunc) (report Report, err error) {
@@ -91,7 +92,7 @@ func (c *continuation) around(source SourceRevision, wrapper Around, cancel cont
 			}
 			return
 		}
-		if _, failure := original.Wait(context.Background()); failure != nil && !errors.Is(err, failure) {
+		if failure := <-original; failure != nil && !errors.Is(err, failure) {
 			err = errors.Join(err, failure)
 		}
 	}()
@@ -105,7 +106,7 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 		c.mu.Unlock()
 		return Report{}, errors.New("buildcheck: continuation is once-only within its original call")
 	}
-	original := frame.NewCompletion[struct{}]()
+	original := make(chan error, 1)
 	c.original, c.next = original, nil
 	c.mu.Unlock()
 	// A wrapper may run next in another goroutine and return its own report.
@@ -115,7 +116,7 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 		if recovered := recover(); recovered != nil {
 			err = frame.CallbackPanicError("build continuation", recovered)
 		}
-		original.Complete(struct{}{}, err)
+		original <- err
 	}()
 	if err := frame.ContextError(ctx); err != nil {
 		return Report{}, err

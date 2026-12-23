@@ -264,7 +264,7 @@ func (a App) ObserveSubmission(ctx context.Context, prepared *PreparedTask) (sql
 func (a App) taskForPath(ctx context.Context, id, path string) (Task, error) {
 	task, err := a.Task(ctx, id)
 	if err == nil && task.Definition.Source.Path != path {
-		return Task{}, sqlite.ErrConflict
+		return Task{}, fmt.Errorf("%w: task %s converts %s", ErrIDTaken, id, task.Definition.Source.Path)
 	}
 	return task, err
 }
@@ -300,7 +300,7 @@ func (a App) Queue(ctx context.Context, id, path string) (task Task, submission 
 			return err
 		}
 		if settlement.State != framehost.Committed {
-			return fmt.Errorf("document: admission is %s", settlement.State)
+			return fmt.Errorf("document: the task is not stored: %s", settlement.State)
 		}
 		task, err = a.Task(admitted, id)
 		return err
@@ -418,7 +418,7 @@ func (a App) Run(ctx context.Context, id string) (returned Task, returnErr error
 		return task, ErrTaskOutcomeUnknown
 	}
 	if task.Definition.Policy != taskPolicy {
-		return task, errors.New("document: retained policy is unavailable")
+		return task, fmt.Errorf("document: unknown task policy %q", task.Definition.Policy)
 	}
 	var publisher Publisher
 	if task.Definition.Publication != nil {
@@ -511,7 +511,7 @@ func (a App) Cancel(ctx context.Context, id string) error {
 	}
 	return a.owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		if a.taskRun(id) != nil {
-			return framehost.ErrInUse
+			return ErrTaskRunning
 		}
 		state, err := readTaskState(ctx, tx, id)
 		if err != nil {

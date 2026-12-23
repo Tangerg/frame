@@ -83,7 +83,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	switch selected {
 	case commandGenerate:
 		if *projection == "" {
-			return errors.New("document: generate requires an output path")
+			return errors.New("document: generate requires -out")
 		}
 		return generateAPI(*projection)
 	case commandServe:
@@ -103,7 +103,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		}
 	case commandRun, commandStatus:
 		if *id == "" {
-			return errors.New("document: run and status require the original task identity")
+			return fmt.Errorf("document: %s requires -task", selected)
 		}
 		task = func(app document.App) (document.Task, error) {
 			if selected == commandRun {
@@ -116,6 +116,9 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 	}
 	return withApplication(ctx, *state, *directory, *publications, func(app document.App) error {
 		result, err := task(app)
+		if result.Definition.ID == "" {
+			return err
+		}
 		return errors.Join(err, json.NewEncoder(output).Encode(result))
 	})
 }

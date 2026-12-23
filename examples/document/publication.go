@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -26,7 +27,7 @@ type PublicationReceipt struct {
 	Bytes  int64        `json:"bytes"`
 }
 
-var ErrPublicationRefused = errors.New("document: validation refused publication")
+var ErrPublicationRefused = errors.New("document: a document with diagnostics is not published")
 
 type Publisher interface {
 	Identity() value.Digest
@@ -88,7 +89,7 @@ func (s *PublicationStore) loadIdentity() (_ value.Digest, err error) {
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	if _, err := io.ReadFull(file, seed[:]); err != nil {
-		return value.Digest{}, fmt.Errorf("document: incomplete publisher identity: %w", err)
+		return value.Digest{}, fmt.Errorf("document: read %s: %w", name, err)
 	}
 	if err := requireEnd(file); err != nil {
 		return value.Digest{}, err
@@ -171,7 +172,7 @@ func measurePublication(ctx context.Context, output io.Writer, input io.Reader) 
 
 func (a App) publicationAuthority(task Task) (Publisher, error) {
 	if task.Definition.Publication == nil || a.publisher == nil || a.publisher.Identity() != task.Definition.Publication.Publisher {
-		return nil, errors.New("document: original publisher is unavailable")
+		return nil, fmt.Errorf("%w: the task needs the publisher it was queued with", framehost.ErrUnavailable)
 	}
 	return a.publisher, nil
 }
@@ -213,7 +214,7 @@ func (a App) readPublication(ctx context.Context, id string) (_ []byte, err erro
 		return nil, err
 	}
 	if actual != expected {
-		return nil, errors.New("document: publication contents differ from the original receipt")
+		return nil, errors.New("document: the published file does not match its receipt")
 	}
 	return data.Bytes(), nil
 }

@@ -45,25 +45,31 @@ export class PreviewSession {
       onError: report,
       proofCapacity,
       remote: async () => {
-        throw new Error("this consumer has no remote import contract");
+        throw new Error("The preview must not import a remote plugin.");
       },
     });
   }
 
   get description(): string {
-    return `Realm ${this.#credentials.realm.slice(0, 12)}`;
+    switch (this.#session.connection) {
+      case "connected":
+        return "Connected";
+      case "paused":
+        return "Connection lost. Choose Reconnect.";
+      case "cleanupOnly":
+      case "closed":
+        return "This page can only release its preview. Choose Release preview.";
+    }
   }
 
   async activate(signal: AbortSignal): Promise<void> {
     this.#owner = await this.#server.request("activatePreview", { token: this.#credentials.token }, signal);
   }
 
-  async reconnect(signal: AbortSignal): Promise<string> {
-    if (this.#session.connection === "closed") throw new Error("reload this page before opening another Realm");
+  async reconnect(signal: AbortSignal): Promise<void> {
     await this.#session.reconnect(await this.#resumeTransport(signal));
     signal.throwIfAborted();
     if (this.#session.connection === "connected") await this.activate(signal);
-    return `Original Realm: ${this.#session.connection}`;
   }
 
   async #resumeTransport(signal?: AbortSignal): Promise<RealmTransport> {
@@ -93,17 +99,16 @@ export class PreviewSession {
   async #releasePreview(): Promise<void> {
     if (!this.#preview) return;
     const outcome = await this.#preview.close();
-    if (outcome.status !== "released") throw new Error("preview release is unconfirmed");
+    if (outcome.status !== "released") throw new Error("The previous preview did not end. Choose Release preview.");
     await this.#session.flushProofs();
     this.#preview = undefined;
   }
 
   async #mount(document: Converted, target: HTMLElement, current: () => boolean, signal: AbortSignal): Promise<void> {
     if (!current()) return;
-    if (this.#session.connection !== "connected")
-      throw new Error("connect the original Realm before using its preview");
+    if (this.#session.connection !== "connected") throw new Error(this.description);
     const owner = this.#owner;
-    if (!owner) throw new Error("preview activation has not completed; reconnect its Realm");
+    if (!owner) throw new Error("The preview is not ready. Choose Reconnect.");
     await this.#releasePreview();
     signal.throwIfAborted();
     if (!current()) return;
@@ -120,7 +125,7 @@ export class PreviewSession {
           .slice(0, 1),
       (value) => decodeWireValue("PreviewMetadata", value),
     );
-    if (!choice.publicationIds.length) throw new Error("no approved preview is available");
+    if (!choice.publicationIds.length) throw new Error("No plugin offers an HTML preview.");
     const use = await this.#session.acquire({ owner, reads: snapshot.reads, selections: [choice] });
     this.#preview = use;
     try {
@@ -135,7 +140,7 @@ export class PreviewSession {
       try {
         await this.#releasePreview();
       } catch (cleanup) {
-        throw new AggregateError([error, cleanup], "preview preparation and cleanup failed");
+        throw new AggregateError([error, cleanup], "The preview failed and did not end. Choose Release preview.");
       }
       throw error;
     }

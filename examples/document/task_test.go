@@ -19,7 +19,6 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/retirement"
-	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
@@ -287,9 +286,9 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskRunActive {
 		t.Fatalf("active task projection: %+v, %v", task, err)
 	}
-	testcheck.ErrorIs(t, app.Cancel(ctx, id), framehost.ErrInUse, "cancel declared an active callback stopped")
+	testcheck.ErrorIs(t, app.Cancel(ctx, id), document.ErrTaskRunning, "cancel declared an active callback stopped")
 	_, err = app.Run(ctx, id)
-	testcheck.ErrorIs(t, err, framehost.ErrInUse, "repeated an active execution")
+	testcheck.ErrorIs(t, err, document.ErrTaskRunning, "repeated an active execution")
 	unblock()
 	select {
 	case err := <-done:
@@ -342,7 +341,7 @@ func TestCancelOfAnEndedRunDoesNotSettleItsSuccessor(t *testing.T) {
 	for range 2 {
 		go func() { _, err := app.Run(abandoned, id); attempts <- err }()
 	}
-	testcheck.ErrorIs(t, <-attempts, framehost.ErrInUse, "a closed gate admitted the first run")
+	testcheck.ErrorIs(t, <-attempts, document.ErrTaskRunning, "a closed gate admitted the first run")
 	cancelling := &heldContext{Context: ctx, asked: make(chan struct{}), release: make(chan struct{})}
 	cancelled := make(chan error, 1)
 	go func() { cancelled <- app.Cancel(cancelling, id) }()
@@ -355,7 +354,7 @@ func TestCancelOfAnEndedRunDoesNotSettleItsSuccessor(t *testing.T) {
 	go func() { _, err := app.Run(ctx, id); second <- err }()
 	testcheck.Await(t, ctx, entered, "entered")
 	close(cancelling.release)
-	testcheck.ErrorIs(t, <-cancelled, framehost.ErrInUse, "a late cancellation settled an active run")
+	testcheck.ErrorIs(t, <-cancelled, document.ErrTaskRunning, "a late cancellation settled an active run")
 	close(finish)
 	testcheck.NoError(t, <-second)
 }
@@ -482,7 +481,7 @@ func TestInterruptedConverterReadinessKeepsTheCommitAndAllowsAnotherProbe(t *tes
 				t.Fatalf("lost committed installation or probe failure: %+v", failed)
 			}
 			_, _, err := app.Queue(ctx, "premature", "hello.md")
-			testcheck.ErrorIs(t, err, framehost.ErrInUse, "admitted work before readiness")
+			testcheck.ErrorIs(t, err, document.ErrConverterUpdating, "admitted work before readiness")
 			ready := beginUpdate(t, ctx, app, "retry", "2", document.ConverterReady)
 			if ready.Release != failed.Release || ready.Readiness == nil || attempts.Load() != 2 {
 				t.Fatalf("did not verify the installed revision: %+v", ready)
@@ -535,13 +534,13 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		t.Fatalf("status lost the original task or consumer: %+v", blocked)
 	}
 	_, _, err = app.Queue(ctx, "during-drain", "hello.md")
-	testcheck.ErrorIs(t, err, framehost.ErrInUse, "a new task extended the drain")
+	testcheck.ErrorIs(t, err, document.ErrConverterUpdating, "a new task extended the drain")
 	if repeated, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: "2", Path: "hello.md"}); err != nil ||
 		repeated.Phase != document.ConverterBlocked {
 		t.Fatalf("reobserving begin retried the original change: %+v %v", repeated, err)
 	}
 	_, err = app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: "1", Path: "hello.md"})
-	testcheck.ErrorIs(t, err, sqlite.ErrConflict, "same ID changed its original request")
+	testcheck.ErrorIs(t, err, document.ErrIDTaken, "same ID changed its original request")
 	task, err := app.Run(ctx, "retained")
 	if err != nil || task.State != document.Completed {
 		t.Fatalf("could not settle the original task: %+v %v", task, err)
@@ -574,7 +573,7 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		t.Fatalf("the original live cleanup was reported as settled: %+v", draining)
 	}
 	_, _, err = app.Queue(ctx, "premature", "hello.md")
-	testcheck.ErrorIs(t, err, framehost.ErrInUse, "a task selected the replacement before readiness")
+	testcheck.ErrorIs(t, err, document.ErrConverterUpdating, "a task selected the replacement before readiness")
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	failedRead, err := app.ConverterUpdate(canceled, id)

@@ -261,6 +261,8 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if err != nil || receipt != repeated {
 		t.Fatalf("idempotent domain request: %+v %v", repeated, err)
 	}
+	_, _, err = restored.Queue(ctx, "retained", "other.md")
+	testcheck.ErrorIs(t, err, document.ErrIDTaken, "one ID named two documents")
 	before, _ := original.Definition.Binding.Identity()
 	after, _ := again.Definition.Binding.Identity()
 	testcheck.Equal(t, before, after, "restoration selected a new graph")

@@ -118,7 +118,10 @@ async function until(predicate, message) {
 }
 
 function refusedApplicationCredential() {
-  return Response.json({ code: "unauthenticated", error: "application authentication required" }, { status: 401 });
+  return Response.json(
+    { code: "unauthenticated", error: "The application token is missing or wrong." },
+    { status: 401 },
+  );
 }
 
 test("connection recovery retries activation in the original Realm and exposes an unavailable preview", async (t) => {
@@ -127,11 +130,11 @@ test("connection recovery retries activation in the original Realm and exposes a
     (_request, next) => next(),
     async ({ click, element, requests, credentials }) => {
       await click("connect");
-      assert.match(element("error").textContent, /application response was not observed/);
+      assert.match(element("error").textContent, /No valid answer from the server \(activatePreview\)/);
       await click("connect");
-      assert.match(element("error").textContent, /application response was not observed/);
+      assert.match(element("error").textContent, /No valid answer from the server \(activatePreview\)/);
       await click("reconnect");
-      assert.match(element("error").textContent, /application response was not observed/);
+      assert.match(element("error").textContent, /No valid answer from the server \(activatePreview\)/);
       assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
       const activations = requests.filter(({ path }) => path === "/api/preview/activate");
       assert.equal(activations.length, 3);
@@ -139,10 +142,10 @@ test("connection recovery retries activation in the original Realm and exposes a
       element("task").value = "original-task";
       await click("convert");
       assert.match(element("status").textContent, /original-task: completed/);
-      assert.match(element("error").textContent, /activation has not completed/);
+      assert.match(element("error").textContent, /The preview is not ready\./);
       assert.equal(element("preview").querySelector("iframe"), null);
       await click("close");
-      assert.match(element("connection-state").textContent, /released/);
+      assert.match(element("connection-state").textContent, /^Preview released\./);
       assert.equal(element("reload").disabled, false);
     },
   );
@@ -177,7 +180,7 @@ test("release cancels pending activation before joining it and waits for actual 
       }
       await until(() => !element("close").disabled, "release did not join the original activation");
       assert.equal(element("error").textContent, "");
-      assert.match(element("connection-state").textContent, /released/);
+      assert.match(element("connection-state").textContent, /^Preview released\./);
       assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
       assert.equal(requests.filter(({ path }) => path === "/api/preview/activate").length, 1);
       assert.equal(element("connect").disabled, true);
@@ -237,11 +240,11 @@ test("a credential refusal during retry retains the uncertain opening", async (t
     },
     async ({ click, element, requests }) => {
       await click("connect");
-      assert.match(element("error").textContent, /response was not observed/);
+      assert.match(element("error").textContent, /No valid answer from the server \(openRealm\)/);
       await click("connect");
-      assert.equal(element("error").textContent, "application authentication required");
+      assert.equal(element("error").textContent, "The application token is missing or wrong.");
       await click("close");
-      assert.match(element("connection-state").textContent, /released/);
+      assert.match(element("connection-state").textContent, /^Preview released\./);
       const openings = requests.filter(({ path }) => path === "/api/realm/open");
       assert.equal(openings.length, 3);
       assert.deepEqual(openings[1].body, openings[0].body);
@@ -261,14 +264,14 @@ test("contract discovery retry retains an acknowledged opening without opening a
     },
     async ({ click, element, requests }) => {
       await click("connect");
-      assert.match(element("error").textContent, /response was not observed: contracts/);
+      assert.match(element("error").textContent, /No valid answer from the server \(contracts\)/);
       await click("connect");
-      assert.match(element("error").textContent, /application response was not observed/);
+      assert.match(element("error").textContent, /No valid answer from the server \(activatePreview\)/);
       assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
       assert.equal(discoveries, 2);
       assert.equal(requests.filter(({ path }) => path === "/api/realm/resume").length, 0);
       await click("close");
-      assert.match(element("connection-state").textContent, /released/);
+      assert.match(element("connection-state").textContent, /^Preview released\./);
     },
   );
 });
@@ -300,7 +303,7 @@ test("document actions retain their original task when the selection changes", a
           { path: "/api/queue", id: "convert-original" },
           { path: "/api/run", id: "convert-original" },
         ]);
-        assert.equal(element("status").textContent, "No result observed for convert-new-selection");
+        assert.equal(element("status").textContent, "convert-new-selection: not loaded");
 
         selectTask("cancel-original");
         const cancelling = click("cancel");
@@ -312,12 +315,29 @@ test("document actions retain their original task when the selection changes", a
           { path: "/api/cancel", id: "cancel-original" },
           { path: "/api/tasks?id=cancel-original", id: "cancel-original" },
         ]);
-        assert.equal(element("status").textContent, "No result observed for cancel-new-selection");
+        assert.equal(element("status").textContent, "cancel-new-selection: not loaded");
         assert.equal(element("error").textContent, "");
       } finally {
         queue.resolve();
         cancel.resolve();
       }
+    },
+  );
+});
+
+test("a failed run shows the task that the server stored", async (t) => {
+  const task = { ...taskView("failing", "failed"), failure: "no heading" };
+  await withApplication(
+    t,
+    (request, next) =>
+      request.path === "/api/run"
+        ? Response.json({ code: "internal", error: "run failed", task }, { status: 500 })
+        : next(),
+    async ({ click, element, selectTask }) => {
+      selectTask("failing");
+      await click("run");
+      assert.equal(element("error").textContent, "run failed");
+      assert.equal(element("status").textContent, "failing: failed — no heading");
     },
   );
 });
@@ -341,7 +361,7 @@ test("a reply from a previous visit to a task cannot populate the current result
       original.resolve(Response.json(taskView("same-task")));
       await observing;
       assert.doesNotMatch(element("status").textContent, /completed/);
-      assert.equal(element("binding").textContent, "No binding captured");
+      assert.equal(element("binding").textContent, "No task loaded");
 
       await click("observe");
       assert.equal(element("status").textContent, "same-task: completed");

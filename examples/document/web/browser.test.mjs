@@ -35,7 +35,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await page.locator("#connect").click();
     await page.waitForFunction(
       () =>
-        document.querySelector("#connection-state").textContent.startsWith("Realm ") ||
+        document.querySelector("#connection-state").textContent === "Connected" ||
         document.querySelector("#error").textContent.length > 0,
       {},
       { timeout: 15000 },
@@ -61,7 +61,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
   }
   async function released(page) {
     await page.waitForFunction(
-      () => document.querySelector("#connection-state").textContent === "Original Realm released and acknowledged",
+      () => document.querySelector("#connection-state").textContent.startsWith("Preview released."),
       {},
       { timeout: 15000 },
     );
@@ -98,7 +98,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     const [refusal] = await Promise.all([page.waitForResponse("**/api/realm/open"), page.locator("#connect").click()]);
     assert.equal(refusal.status(), 401);
     await page.waitForFunction(
-      () => document.querySelector("#error").textContent === "application authentication required",
+      () => document.querySelector("#error").textContent === "The application token is missing or wrong.",
     );
     assert.equal(
       await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))),
@@ -141,7 +141,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await page.locator("#reconnect").click();
     await page.waitForFunction(() => !document.querySelector("#reconnect").disabled);
     assert.equal(await page.locator("#error").textContent(), "");
-    assert.equal(await page.locator("#connection-state").textContent(), "Original Realm: connected");
+    assert.equal(await page.locator("#connection-state").textContent(), "Connected");
     await preview(page, "browser-original");
     assert.match(await page.locator("iframe.document-preview").getAttribute("srcdoc"), /<h1>Frame browser<\/h1>/);
     const original = await task("browser-original");
@@ -154,18 +154,18 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     });
     await page.locator("#task").fill(blocker);
     assert.equal(await page.locator("iframe.document-preview").isVisible(), false);
-    assert.equal(await page.locator("#status").textContent(), `No result observed for ${blocker}`);
-    assert.equal(await page.locator("#binding").textContent(), "No binding captured");
+    assert.equal(await page.locator("#status").textContent(), `${blocker}: not loaded`);
+    assert.equal(await page.locator("#binding").textContent(), "No task loaded");
     assert.equal((await previewRelease).status(), 200);
     await page.locator("iframe.document-preview").waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Queue", exact: true }).click();
+    await page.getByRole("button", { name: "Queue task" }).click();
     await page.waitForFunction((id) => document.querySelector("#status").textContent === id + ": queued", blocker);
     const updatePanel = page.locator("details.converter-update");
     const summary = updatePanel.locator("summary");
     await summary.focus();
     await page.keyboard.press("Space");
     assert.equal(await updatePanel.getAttribute("open"), "");
-    await updatePanel.getByLabel("Target converter revision").selectOption("2");
+    await updatePanel.getByLabel("Converter revision").selectOption("2");
     const startUpdate = updatePanel.getByRole("button", { name: "Start update" });
     await startUpdate.focus();
     await page.keyboard.press("Enter");
@@ -173,9 +173,9 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await page.waitForFunction(() =>
       document.querySelector("#converter-update-status").textContent.startsWith("Update "),
     );
-    const originalID = updatePanel.getByLabel("Original update ID");
+    const originalID = updatePanel.getByLabel("Update ID");
     const updateId = await originalID.inputValue();
-    const refresh = updatePanel.getByRole("button", { name: "Refresh update status" });
+    const refresh = updatePanel.getByRole("button", { name: "Refresh update" });
     const observe = (phase) =>
       t.waitFor(
         async () => {
@@ -197,14 +197,14 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.equal(await originalID.inputValue(), updateId);
     assert.match(await status.textContent(), /blocked/);
     await path.fill("hello.md");
-    await page.getByRole("button", { name: "Cancel idle task" }).click();
+    await page.getByRole("button", { name: "Cancel task" }).click();
     await page.waitForFunction((id) => document.querySelector("#status").textContent === id + ": cancelled", blocker);
-    await updatePanel.getByRole("button", { name: "Continue original update" }).click();
+    await updatePanel.getByRole("button", { name: "Continue update" }).click();
     await observe("ready");
     assert.equal(await originalID.inputValue(), updateId);
-    assert.match(await details.textContent(), /Original task browser-update-blocker settled · cancelled/);
-    assert.match(await details.textContent(), /Retired original instance/);
-    assert.match(await details.textContent(), /Readiness confirmed by conversion of hello\.md · Frame browser/);
+    assert.match(await details.textContent(), /Task browser-update-blocker has ended · cancelled/);
+    assert.match(await details.textContent(), /Old instance \S+ has ended/);
+    assert.match(await details.textContent(), /Test conversion of hello\.md succeeded · Frame browser/);
     await page.locator("#task").fill("browser-original");
 
     await writeFile(join(documents, "hello.md"), "# Changed source\nThe completed result must not change.\n");
@@ -253,7 +253,7 @@ test("real browser preview, original proofs, Host recovery and publication", { t
       clearTimeout(dropTimer);
     }
     await page.waitForFunction(() => !document.querySelector("#close").disabled);
-    assert.notEqual(await page.locator("#connection-state").textContent(), "Original Realm released and acknowledged");
+    assert.match(await page.locator("#connection-state").textContent(), /not released yet/);
     assert.equal(await page.locator("iframe.document-preview").count(), 0);
     await page.locator("#close").click();
     await released(page);
@@ -273,7 +273,8 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     assert.deepEqual(await task("browser-crash"), retained);
     await survivor.locator("#reconnect").click();
     await survivor.waitForFunction(
-      () => document.querySelector("#connection-state").textContent === "Original Realm: cleanupOnly",
+      () =>
+        document.querySelector("#connection-state").textContent.startsWith("This page can only release its preview."),
       {},
       { timeout: 15000 },
     );

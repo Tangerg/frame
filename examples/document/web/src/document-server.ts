@@ -5,22 +5,26 @@ import { parseJSON, projectNumber } from "@frame/sdk/json";
 import {
   decodeWireValue,
   httpRequest,
+  type APIFailure,
   type HTTPInputs,
   type HTTPOutputs,
   type Credentials,
   type PublicationView,
-  type WireValues,
+  type TaskView,
 } from "./api.generated.ts";
 
 const maximumApplicationResponseBytes = 32 * 1024 * 1024;
+const unknownAnswer = "This page does not understand the answer of the server. Build both from the same version.";
 
 export class ApplicationFailure extends Error {
-  readonly code: WireValues["APIFailure"]["code"];
+  readonly code: APIFailure["code"];
+  readonly task?: TaskView;
 
-  constructor(failure: WireValues["APIFailure"]) {
+  constructor(failure: APIFailure) {
     super(failure.error);
     this.name = "ApplicationFailure";
     this.code = failure.code;
+    this.task = failure.task;
   }
 }
 
@@ -57,22 +61,24 @@ export class DocumentServer {
         value = parseJSON(text);
         wait?.throwIfAborted();
       } catch (cause) {
-        throw new RealmError(failureCode, `application response was not observed: ${operation}`, { cause });
+        throw new RealmError(failureCode, `No valid answer from the server (${operation}). Check that it is running.`, {
+          cause,
+        });
       }
       if (!response.ok) {
         let failure;
         try {
           failure = decodeWireValue("APIFailure", value);
         } catch (cause) {
-          throw new RealmError(failureCode, "application error response is invalid", { cause });
+          throw new RealmError(failureCode, unknownAnswer, { cause });
         }
         throw new ApplicationFailure(failure);
       }
       try {
-        if (response.status !== contract.status) throw new TypeError("application response status is invalid");
+        if (response.status !== contract.status) throw new TypeError(`unexpected status ${response.status}`);
         return contract.decode(value);
       } catch (cause) {
-        throw new RealmError(failureCode, "application response is invalid", { cause });
+        throw new RealmError(failureCode, unknownAnswer, { cause });
       }
     });
   }
@@ -83,17 +89,17 @@ export class DocumentServer {
       const response = await this.#fetch(publication.path, { signal });
       if (response.status !== 200) {
         await response.body?.cancel();
-        throw new Error(`Publication download failed (HTTP ${response.status}).`);
+        throw new Error(`Unable to download the file (HTTP ${response.status}).`);
       }
       const bytes = await readResponseBytes(response, expectedBytes);
-      if (bytes.byteLength !== expectedBytes) throw new Error("Publication download ended early.");
+      if (bytes.byteLength !== expectedBytes) throw new Error("The download is incomplete. Try again.");
       return new Blob([bytes]);
     });
   }
 
   #fetch(path: string, request: RequestInit): Promise<Response> {
     const url = new URL(path, this.#baseURL);
-    if (url.origin !== this.#baseURL.origin) throw new TypeError("Application requests must use the workbench origin.");
+    if (url.origin !== this.#baseURL.origin) throw new TypeError("A request must stay on the origin of this page.");
     const headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${this.#credential()}`);
     return fetch(url, { ...request, headers, redirect: "error", credentials: "omit" });

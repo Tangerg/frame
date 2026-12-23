@@ -17,6 +17,8 @@ import (
 	"github.com/samber/lo"
 )
 
+var ErrConverterUpdating = errors.New("document: a converter update is not complete")
+
 type ConverterUpdateRequest struct {
 	ID       string            `json:"id"`
 	Revision ConverterRevision `json:"revision"`
@@ -118,7 +120,7 @@ func (a App) BeginConverterUpdate(ctx context.Context, request ConverterUpdateRe
 	a.mu.Unlock()
 	if current != nil && current.request.ID == request.ID {
 		if current.request != request {
-			return ConverterUpdateView{}, sqlite.ErrConflict
+			return ConverterUpdateView{}, current.idTaken()
 		}
 		return a.ConverterUpdate(ctx, request.ID)
 	}
@@ -143,7 +145,7 @@ func (a App) BeginConverterUpdate(ctx context.Context, request ConverterUpdateRe
 		if current := a.update; current != nil {
 			if current.request.ID == request.ID {
 				if current.request != request {
-					return sqlite.ErrConflict
+					return current.idTaken()
 				}
 				return nil
 			}
@@ -246,7 +248,7 @@ func (a App) applyConverterUpdate(work frame.Work, update *converterUpdate, prog
 func (a App) checkConverter(ctx context.Context, update *converterUpdate) (ConverterReadiness, error) {
 	plan, err := a.plan(ctx)
 	if err != nil {
-		return ConverterReadiness{}, fmt.Errorf("plan converter readiness: %w", frame.CaptureError(err))
+		return ConverterReadiness{}, fmt.Errorf("plan the test conversion: %w", frame.CaptureError(err))
 	}
 	var result TaskResult
 	err = a.host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
@@ -261,7 +263,7 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 		return err
 	})
 	if err != nil {
-		return ConverterReadiness{}, fmt.Errorf("check converter readiness: %w", frame.CaptureError(err))
+		return ConverterReadiness{}, fmt.Errorf("test conversion: %w", frame.CaptureError(err))
 	}
 	return ConverterReadiness{Source: update.probe, Title: strings.Clone(result.Converted.Title), Diagnostics: result.Diagnostics}, nil
 }
@@ -270,8 +272,12 @@ func (u *converterUpdate) release() frame.ReleaseRef {
 	return frame.ReleaseRef{InstallationID: u.desired.ID, Release: u.desired.Plugin.Revision()}
 }
 
+func (u *converterUpdate) idTaken() error {
+	return fmt.Errorf("%w: converter update %s installs revision %s", ErrIDTaken, u.request.ID, u.request.Revision)
+}
+
 func (u *converterUpdate) inProgress() error {
-	return fmt.Errorf("%w: observe converter update %s", framehost.ErrInUse, u.request.ID)
+	return fmt.Errorf("%w: %s", ErrConverterUpdating, u.request.ID)
 }
 
 func (a App) allowNewTasks() error {

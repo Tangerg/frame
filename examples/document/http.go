@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -210,24 +211,29 @@ type APIFailure struct {
 	Task    *TaskView   `json:"task,omitempty"`
 }
 
+var conflicts = []error{
+	ErrIDTaken, ErrTaskRunning, ErrTaskFinished, ErrTaskOutcomeUnknown, ErrSourceChanged, ErrPublicationRefused, ErrConverterUpdating,
+	sqlite.ErrConflict, framehost.ErrInUse, framehost.ErrStaleBinding, framehost.ErrUnavailable,
+}
+
 func describeError(err error) (int, APIFailure) {
 	switch {
 	case errors.Is(err, errAuthentication):
-		return http.StatusUnauthorized, APIFailure{Code: FailureUnauthenticated, Message: "application authentication required"}
+		return http.StatusUnauthorized, APIFailure{Code: FailureUnauthenticated, Message: "The application token is missing or wrong."}
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, fs.ErrNotExist):
-		return http.StatusNotFound, APIFailure{Code: FailureNotFound, Message: "resource not found"}
+		return http.StatusNotFound, APIFailure{Code: FailureNotFound, Message: "Not found. Check the ID and the document path."}
 	case errors.Is(err, frame.ErrCapacity):
-		return http.StatusRequestEntityTooLarge, APIFailure{Code: FailureCapacity, Message: "request exceeds the available capacity"}
+		return http.StatusRequestEntityTooLarge, APIFailure{Code: FailureCapacity, Message: "The request or the document is too large, or the server is at its limit."}
 	case errors.Is(err, frame.ErrInvalid):
-		return http.StatusBadRequest, APIFailure{Code: FailureInvalidRequest, Message: "invalid request"}
+		return http.StatusBadRequest, APIFailure{Code: FailureInvalidRequest, Message: "The request is invalid. Check the ID and the document path."}
 	case errors.Is(err, framehost.ErrFenced):
-		return http.StatusForbidden, APIFailure{Code: FailureFenced, Message: "authorization is no longer valid"}
+		return http.StatusForbidden, APIFailure{Code: FailureFenced, Message: "This page has lost its access. Release the preview and reload the page."}
 	case errors.Is(err, framehost.ErrRecoveryRequired), errors.Is(err, sqlite.ErrIndeterminate):
-		return http.StatusServiceUnavailable, APIFailure{Code: FailureRecoveryRequired, Message: "observe the original operation after recovery"}
-	case errors.Is(err, ErrTaskFinished), errors.Is(err, ErrTaskOutcomeUnknown), errors.Is(err, ErrSourceChanged), errors.Is(err, ErrPublicationRefused), errors.Is(err, sqlite.ErrConflict), errors.Is(err, framehost.ErrInUse), errors.Is(err, framehost.ErrStaleBinding), errors.Is(err, framehost.ErrUnavailable):
+		return http.StatusServiceUnavailable, APIFailure{Code: FailureRecoveryRequired, Message: "The server must first confirm that earlier work has ended. Release the preview in every open page, or restart the server."}
+	case slices.ContainsFunc(conflicts, func(conflict error) bool { return errors.Is(err, conflict) }):
 		return http.StatusConflict, APIFailure{Code: FailureConflict, Message: frame.Diagnostic(err)}
 	default:
-		return http.StatusInternalServerError, APIFailure{Code: FailureInternal, Message: "application operation failed"}
+		return http.StatusInternalServerError, APIFailure{Code: FailureInternal, Message: "The operation failed on the server."}
 	}
 }
 

@@ -9,7 +9,7 @@ the installations and the tasks, so both survive a restart.
 
 ```sh
 mkdir -p /tmp/frame-documents
-printf '# Hello\nAn original document.\n' > /tmp/frame-documents/hello.md
+printf '# Hello\nSome text.\n' > /tmp/frame-documents/hello.md
 go run ./examples/cmd/document \
   -documents /tmp/frame-documents -state /tmp/frame-document-state \
   -document hello.md -task first -command convert
@@ -36,8 +36,8 @@ go run ./examples/cmd/document -command serve \
 3. Before you leave the page choose **Release preview**. Then **Reload page** gives
    you a new one.
 
-If the server has restarted, choose **Reconnect Host**. The old page can only finish
-now, so continue with step 3.
+If the server has restarted, choose **Reconnect**. The old page can only finish now,
+so continue with step 3.
 
 If a page disappears before its release, for example because the browser crashed,
 nobody can confirm any more that its preview has ended. After its next start the
@@ -76,7 +76,7 @@ are refused until the update has ended.
 | Phase | Meaning |
 | --- | --- |
 | `applying` | The Host replaces the installation. |
-| `blocked` | Something still needs the old revision, and the page lists it. End those tasks and choose **Continue original update**. |
+| `blocked` | Something still needs the old revision, and the page lists it. End those tasks and choose **Continue update**. |
 | `retiring` | The new revision is installed. The old instances are ending. |
 | `checking` | The new revision converts the current **Document path** as a test. |
 | `ready` | The new revision is in use. |

@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-var ErrSourceChanged = errors.New("document: source revision changed")
+var ErrSourceChanged = errors.New("document: the file has changed since its digest was taken")
 
 type FileReader struct {
 	root     *os.Root
@@ -42,7 +42,7 @@ func (r FileReader) Reference(ctx context.Context, path string) (DocumentRef, er
 
 func (r FileReader) Read(ctx context.Context, reference DocumentRef) (string, error) {
 	if err := reference.Revision.Validate(); err != nil {
-		return "", errors.New("document: exact source identity is required")
+		return "", errors.New("document: a document reference needs a digest")
 	}
 	var text strings.Builder
 	revision, err := r.capture(ctx, reference.Path, &text)

@@ -34,25 +34,25 @@ export class PreviewConnection {
     return this.#state.status !== "idle" && this.#state.status !== "released";
   }
   get description(): string {
-    if (this.#state.status === "released") return "Original Realm released and acknowledged";
+    if (this.#state.status === "released") return "Preview released. Reload the page to connect again.";
+    if (this.closing) return "The preview is not released yet. Choose Release preview again.";
     if (this.#state.status === "resident") return this.#state.session.description;
-    return "Preview is not connected";
+    return "Not connected. Choose Connect preview.";
   }
 
-  connect(): Promise<string> {
+  connect(): Promise<void> {
     return this.#connections.run((signal) => this.#connect(signal));
   }
 
-  reconnect(): Promise<string> {
+  reconnect(): Promise<void> {
     return this.#connections.run(async (signal) => {
-      if (this.#state.status !== "resident") throw new Error("no original Realm exists");
-      return this.#state.session.reconnect(signal);
+      if (this.#state.status !== "resident") throw new Error(this.description);
+      await this.#state.session.reconnect(signal);
     });
   }
 
   mount(document: Converted, target: HTMLElement, current: () => boolean): Promise<void> {
-    if (this.#state.status !== "resident")
-      throw new Error("connect the preview before displaying the converted document");
+    if (this.#state.status !== "resident") throw new Error(this.description);
     return this.#state.session.mount(document, target, current);
   }
 
@@ -68,21 +68,14 @@ export class PreviewConnection {
     return this.#closing;
   }
 
-  reload(reload: () => void): void {
-    if (this.#state.status !== "released")
-      throw new Error("release and acknowledge the original Realm before reloading");
-    reload();
-  }
-
-  async #connect(signal: AbortSignal): Promise<string> {
+  async #connect(signal: AbortSignal): Promise<void> {
     const state = this.#state;
     if (state.status === "resident") return state.session.reconnect(signal);
-    if (state.status === "released") throw new Error("reload this page before opening another Realm");
     let credentials: Credentials;
     if (state.status === "opened") {
       credentials = state.credentials;
     } else {
-      const firstOpen = state.status === "idle";
+      const firstOpen = state.status !== "opening";
       const request = firstOpen
         ? { operationId: crypto.randomUUID(), resumeToken: crypto.randomUUID() + crypto.randomUUID() }
         : state.request;
@@ -102,18 +95,16 @@ export class PreviewConnection {
     const session = new PreviewSession(this.#server, credentials, contracts.previews, this.#actions, this.#report);
     this.#state = { status: "resident", session };
     await session.activate(signal);
-    return session.description;
   }
 
   async #close(): Promise<void> {
-    const exit = this.#actions.beginClose();
+    const actions = this.#actions.beginClose();
     const state = this.#state;
-    const settled = await Promise.allSettled([
-      state.status === "resident" ? state.session.close() : this.#seal(state),
-      exit.wait(),
-    ]);
-    const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
-    if (failures.length) throw new AggregateError(failures, "original preview release did not complete");
+    try {
+      await (state.status === "resident" ? state.session.close() : this.#seal(state));
+    } finally {
+      await actions.wait();
+    }
     await this.#server.request("recover", {});
     this.#state = { status: "released" };
   }

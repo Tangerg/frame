@@ -1,7 +1,7 @@
 import { RealmError } from "@frame/runtime/browser";
 import { ConverterRevisionValues, type ConverterUpdateView, type TaskView } from "./api.generated.ts";
 import { converterUpdateDetails } from "./converter-update.ts";
-import { DocumentServer } from "./document-server.ts";
+import { ApplicationFailure, DocumentServer } from "./document-server.ts";
 import { PreviewConnection } from "./preview-connection.ts";
 import "./style.css";
 
@@ -29,10 +29,12 @@ class DocumentWorkbench {
 
   constructor() {
     this.#action("connect", async () => {
-      element("connection-state").textContent = await this.#preview.connect();
+      await this.#preview.connect();
+      this.#showConnection();
     });
     this.#action("reconnect", async () => {
-      element("connection-state").textContent = await this.#preview.reconnect();
+      await this.#preview.reconnect();
+      this.#showConnection();
     });
     this.#action("queue", async () => {
       const selection = this.#selectedTask();
@@ -61,11 +63,14 @@ class DocumentWorkbench {
       this.#previewTarget.hidden = true;
       element<HTMLButtonElement>("connect").disabled = true;
       element<HTMLButtonElement>("reconnect").disabled = true;
-      await released;
-      element<HTMLButtonElement>("reload").disabled = false;
-      this.#showConnection();
+      try {
+        await released;
+        element<HTMLButtonElement>("reload").disabled = false;
+      } finally {
+        this.#showConnection();
+      }
     });
-    this.#action("reload", async () => this.#preview.reload(() => window.location.reload()));
+    this.#action("reload", async () => window.location.reload());
     for (const revision of ConverterRevisionValues) {
       const option = document.createElement("option");
       option.value = revision;
@@ -101,7 +106,13 @@ class DocumentWorkbench {
   }
 
   async #run(selection: TaskSelection): Promise<void> {
-    const task = await this.#server.request("run", { id: selection.id });
+    let task: TaskView;
+    try {
+      task = await this.#server.request("run", { id: selection.id });
+    } catch (error) {
+      if (error instanceof ApplicationFailure && error.task) this.#show(selection, error.task);
+      throw error;
+    }
     if (this.#show(selection, task) && task.result && !task.result.publication) {
       const current = () => this.#selection === selection;
       await this.#preview.mount(task.result.converted, this.#previewTarget, current);
@@ -131,7 +142,7 @@ class DocumentWorkbench {
     const { id, view } = this.#selection;
     const published = view?.result?.publication;
     this.#download.hidden = !published;
-    let status = id ? `No result observed for ${id}` : "No task selected";
+    let status = id ? `${id}: not loaded` : "No task selected";
     if (view) {
       status = `${id}: ${view.state}`;
       if (view.runStatus) status += ` / ${view.runStatus}`;
@@ -142,7 +153,7 @@ class DocumentWorkbench {
     element("binding").textContent =
       view?.binding.units
         .map((unit) => `${unit.source.installationId}/${unit.source.unitId}\n${unit.source.release.slice(0, 20)}`)
-        .join("\n\n") ?? "No binding captured";
+        .join("\n\n") ?? "No task loaded";
     const diagnostics = document.createDocumentFragment();
     for (const item of view?.result?.diagnostics ?? []) {
       const row = document.createElement("li");
@@ -178,12 +189,12 @@ class DocumentWorkbench {
 
   #updateId(): string {
     const id = this.#converterUpdateId.value.trim();
-    if (!id) throw new Error("Enter the original update ID.");
+    if (!id) throw new Error("Enter an update ID.");
     return id;
   }
 
   #resetConverterView(): void {
-    this.#converterStatus.textContent = "Refresh to observe this update.";
+    this.#converterStatus.textContent = "Choose Refresh update to see its status.";
     this.#converterDetails.replaceChildren();
   }
 

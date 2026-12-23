@@ -14,7 +14,10 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-var ErrTaskFinished = errors.New("document: task is already terminal")
+var (
+	ErrIDTaken      = errors.New("document: the ID is taken")
+	ErrTaskFinished = errors.New("document: the task has already ended")
+)
 
 type DocumentRef struct {
 	Path     string       `json:"path"`

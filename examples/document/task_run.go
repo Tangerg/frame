@@ -14,7 +14,10 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-var ErrTaskOutcomeUnknown = errors.New("document: original execution outcome is unknown; it will not be replayed")
+var (
+	ErrTaskRunning        = errors.New("document: the task is running")
+	ErrTaskOutcomeUnknown = errors.New("document: the outcome of the task is unknown; cancel it, or run it again if it is publishing")
+)
 
 type TaskRunStatus string
 
@@ -201,7 +204,7 @@ func (r *taskRun) resume(ctx context.Context) (Task, error) {
 		task, err := r.app.Task(ctx, r.id)
 		return task, errors.Join(ErrTaskOutcomeUnknown, err)
 	default:
-		return Task{}, framehost.ErrInUse
+		return Task{}, ErrTaskRunning
 	}
 }
 
@@ -222,7 +225,7 @@ func (r *taskRun) cancel(ctx context.Context) error {
 	r.mu.Lock()
 	if !r.exited() {
 		r.mu.Unlock()
-		return framehost.ErrInUse
+		return ErrTaskRunning
 	}
 	if r.conclusion == nil {
 		r.conclusion = &taskConclusion{}

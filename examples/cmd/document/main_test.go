@@ -123,4 +123,8 @@ func TestCommandsObserveTheOriginalTaskAcrossReopening(t *testing.T) {
 			t.Fatalf("%s replaced the original result", sample.command)
 		}
 	}
+	var output bytes.Buffer
+	missing := append(arguments, "-command", string(commandQueue), "-task", "missing", "-document", "missing.md")
+	testcheck.ErrorIs(t, run(t.Context(), missing, &output), fs.ErrNotExist, "queued a missing document")
+	testcheck.Equal(t, output.String(), "", "printed a task that does not exist")
 }

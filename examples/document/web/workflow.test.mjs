@@ -38,7 +38,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
           () => element("error").textContent + host.diagnostics,
         );
         assert.equal(element("error").textContent, "");
-        assert.equal(element("connection-state").textContent, "Original Realm released and acknowledged");
+        assert.match(element("connection-state").textContent, /^Preview released\./);
       }
     } finally {
       await window?.happyDOM.close();
@@ -123,7 +123,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => !element("connect").disabled,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.match(element("error").textContent, /not observed: activatePreview/);
+  assert.match(element("error").textContent, /No valid answer from the server \(activatePreview\)/);
   assert.equal(activationRequests, 1);
   assert.equal(previewExecutions.size, 0);
   assert.equal(realmOpens, 1);
@@ -132,7 +132,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => !element("connect").disabled,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.match(element("error").textContent, /not observed: activatePreview/);
+  assert.match(element("error").textContent, /No valid answer from the server \(activatePreview\)/);
   assert.equal(activationRequests, 2);
   assert.equal(previewExecutions.size, 1);
   assert.equal(realmOpens, 1);
@@ -142,7 +142,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => element("error").textContent + host.diagnostics,
   );
   assert.equal(element("error").textContent, "");
-  assert.equal(element("connection-state").textContent, "Original Realm: connected");
+  assert.equal(element("connection-state").textContent, "Connected");
   assert.equal(activationRequests, 3);
   assert.equal(realmOpens, 1);
   assert.equal(previewExecutions.size, 1);
@@ -195,7 +195,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => "release is waiting behind the pending preview mount",
   );
   await until(
-    () => element("connection-state").textContent === "Original Realm released and acknowledged",
+    () => element("connection-state").textContent.startsWith("Preview released."),
     () => element("error").textContent + host.diagnostics,
   );
   assert.equal(window.document.querySelector("iframe.document-preview"), null);
@@ -406,13 +406,14 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
     assert.equal(await host.start(address), origin);
 
     await click("close");
-    assert.match(element("error").textContent, /release did not complete/);
+    assert.notEqual(element("error").textContent, "");
+    assert.match(element("connection-state").textContent, /not released yet/);
     assert.equal(element("reload").disabled, true);
     assert.equal(element("reconnect").disabled, true);
     assert.equal(window.document.querySelector("iframe.document-preview"), null);
     await click("close");
     assert.equal(element("error").textContent, "");
-    assert.equal(element("connection-state").textContent, "Original Realm released and acknowledged");
+    assert.match(element("connection-state").textContent, /^Preview released\./);
     assert.equal(element("reload").disabled, false);
     assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
     assert.equal(requests.filter(({ path }) => path === "/api/preview/activate").length, 1);

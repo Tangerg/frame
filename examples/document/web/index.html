@@ -3,52 +3,48 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Frame Document Workbench</title>
+    <title>Frame document workbench</title>
   </head>
   <body>
     <main>
       <header>
-        <p class="eyebrow">FRAME / INDEPENDENT CONSUMER</p>
-        <h1>Document Workbench</h1>
-        <p>Exact source revisions, retained conversion tasks, and a browser preview owned by its original Use.</p>
+        <p class="eyebrow">FRAME EXAMPLE</p>
+        <h1>Document workbench</h1>
+        <p>Convert Markdown files to HTML, validate the result and see a preview.</p>
       </header>
       <section class="connection">
         <label
-          >Application token<input
-            id="token"
-            type="password"
-            autocomplete="off"
-            placeholder="From the application-token file"
+          >Application token (in the file application-token)<input id="token" type="password" autocomplete="off"
         /></label>
         <button id="connect">Connect preview</button>
-        <button id="reconnect" class="secondary">Reconnect Host</button>
+        <button id="reconnect" class="secondary">Reconnect</button>
         <button id="close" class="secondary">Release preview</button>
         <button id="reload" class="secondary" disabled>Reload page</button>
-        <p id="connection-state" role="status">Disconnected</p>
+        <p id="connection-state" role="status">Not connected. Choose Connect preview.</p>
       </section>
       <section class="task-controls">
         <label>Document path<input id="path" value="hello.md" /></label>
-        <label>Original task ID<input id="task" placeholder="Generated when first queued" /></label>
+        <label>Task ID (empty for a new task)<input id="task" /></label>
         <div class="actions">
-          <button id="convert">Convert and preview</button><button id="queue" class="secondary">Queue</button
-          ><button id="run" class="secondary">Run original task</button
-          ><button id="observe" class="secondary">Observe</button
-          ><button id="cancel" class="secondary">Cancel idle task</button>
+          <button id="convert">Convert and preview</button><button id="queue" class="secondary">Queue task</button
+          ><button id="run" class="secondary">Run task</button
+          ><button id="observe" class="secondary">Refresh task</button
+          ><button id="cancel" class="secondary">Cancel task</button>
         </div>
       </section>
       <details class="converter-update">
         <summary>Converter update</summary>
         <fieldset id="converter-update-controls" class="task-controls">
           <legend>Update controls</legend>
-          <label>Target converter revision<select id="converter-revision" name="revision"></select></label>
-          <label>Original update ID<input id="converter-update-id" name="updateId" autocomplete="off" /></label>
+          <label>Converter revision<select id="converter-revision" name="revision"></select></label>
+          <label>Update ID<input id="converter-update-id" name="updateId" autocomplete="off" /></label>
           <div class="actions">
             <button id="start-converter-update" type="button">Start update</button>
-            <button id="continue-converter-update" class="secondary" type="button">Continue original update</button>
-            <button id="observe-converter-update" class="secondary" type="button">Refresh update status</button>
+            <button id="continue-converter-update" class="secondary" type="button">Continue update</button>
+            <button id="observe-converter-update" class="secondary" type="button">Refresh update</button>
           </div>
         </fieldset>
-        <p>Readiness checks use the document path selected above.</p>
+        <p>The update ends with a test conversion of the document at the path above.</p>
         <p id="converter-update-status" role="status">No update selected</p>
         <ul id="converter-update-details"></ul>
       </details>
@@ -57,17 +53,17 @@
           <h2>Preview</h2>
           <div class="preview-surface">
             <div id="preview" hidden></div>
-            <p class="placeholder">Convert a document to mount its approved preview object.</p>
+            <p class="placeholder">No preview yet. Choose Connect preview, then Convert and preview.</p>
           </div>
         </section>
         <aside>
-          <h2>Original result</h2>
+          <h2>Result</h2>
           <p id="status" role="status">No task selected</p>
           <button id="download-publication" class="secondary" hidden>Download HTML</button>
           <h3>Diagnostics</h3>
           <ul id="diagnostics"></ul>
-          <h3>Retained binding</h3>
-          <pre id="binding">No binding captured</pre>
+          <h3>Plugin releases</h3>
+          <pre id="binding">No task loaded</pre>
         </aside>
       </div>
       <p id="error" role="alert"></p>

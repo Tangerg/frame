@@ -53,6 +53,18 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 	return lease, nil
 }
 
+// share extends an open claim. The content stays held throughout, so neither
+// admission nor another verification of the tree is needed.
+func (l Lease) share() (Lease, error) {
+	claim := l.claim
+	claim.mu.Lock()
+	defer claim.mu.Unlock()
+	if claim.store == nil {
+		return Lease{}, frame.ErrClosed
+	}
+	return claim.store.claimRelease(claim.release, claim.source), nil
+}
+
 // Valid reports whether the handle names a content claim; the zero Lease does not.
 func (l Lease) Valid() bool { return l.claim != nil }
 

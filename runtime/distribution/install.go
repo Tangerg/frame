@@ -23,8 +23,8 @@ type Installation struct {
 	Native        func(frame.UnitID) (frame.SetupFunc, error)
 }
 
-// Slow profile validation cannot relinquish content before the Host accepts
-// or rejects the original release.
+// Install holds its own claim, so closing the lease during slow profile
+// validation cannot relinquish content before the Host accepts or rejects it.
 func (l Lease) Install(ctx context.Context, host framehost.Host, config Installation) (record framehost.InstallationRecord, err error) {
 	if l.claim == nil || !host.Valid() {
 		return record, frame.ErrInvalid
@@ -32,29 +32,21 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 	if err := config.ID.Validate(); err != nil {
 		return record, err
 	}
-	claim := l.claim
-	claim.mu.Lock()
-	store := claim.store
-	digest := claim.release.Digest
-	source := claim.source
-	claim.mu.Unlock()
-	if store == nil {
-		return record, frame.ErrClosed
+	pin, err := l.share()
+	if err != nil {
+		return record, err
 	}
+	defer func() { err = errors.Join(err, pin.Close()) }()
+	store, source := pin.claim.store, pin.claim.source
 	if host.Admission() != store.admission {
 		return record, frame.ErrInvalid
 	}
 	if source == nil {
 		return record, fmt.Errorf("%w: installation requires original import provenance", ErrUntrusted)
 	}
-	pin, err := store.Acquire(ctx, digest)
-	if err != nil {
-		return record, err
-	}
-	defer func() { err = errors.Join(err, pin.Close()) }()
 	release := pin.Snapshot()
-	definition := frame.Definition{Revision: digest}
-	reference := frame.ReleaseRef{InstallationID: config.ID, Release: digest}
+	definition := frame.Definition{Revision: release.Digest}
+	reference := frame.ReleaseRef{InstallationID: config.ID, Release: release.Digest}
 	for _, entry := range release.Manifest.Units {
 		unit, e := entry.executableUnit(host, reference, config.Native)
 		if e != nil {

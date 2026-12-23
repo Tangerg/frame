@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, source Source, inspect Inspect) (Lease, error) {
@@ -32,7 +31,7 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		info, err := s.root.Lstat(destination)
 		switch {
 		case err == nil:
-			err = s.resealCached(ctx, release.Digest, info)
+			err = s.resealCached(ctx, release, info)
 		case errors.Is(err, os.ErrNotExist):
 			err = s.publishStaged(staged, destination)
 		}
@@ -63,27 +62,24 @@ func (s *storeAuthority) publishStaged(staged *staging, destination string) erro
 }
 
 // The admission gate keeps the original cached root in place through repair.
-func (s *storeAuthority) resealCached(ctx context.Context, digest value.Digest, original fs.FileInfo) (err error) {
+// Sealing restores modes only; the sealed tree then has to prove its content.
+func (s *storeAuthority) resealCached(ctx context.Context, release Release, original fs.FileInfo) (err error) {
 	if original.Mode()&specialFileModes != 0 || !modesMatch(original.Mode(), sealedDirectoryMode) && !modesMatch(original.Mode(), privateDirectoryMode) {
 		return ErrIntegrity
 	}
-	root, err := s.openDirectory(digest.String(), original)
+	root, err := s.openDirectory(release.Digest.String(), original)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	cached, err := validateTree(ctx, root, s.limits, unsealedTree)
-	if err != nil || cached.Digest != digest {
+	if err := sealReleaseContents(ctx, root, release.Manifest, s.limits.MaxEntries); err != nil {
 		return errors.Join(ErrIntegrity, err)
-	}
-	if err := sealReleaseContents(ctx, root, cached.Manifest, s.limits.MaxEntries); err != nil {
-		return err
 	}
 	if err := sealEntry(root, ".", original, sealedDirectoryMode); err != nil {
 		return err
 	}
 	verified, err := validateTree(ctx, root, s.limits, sealedTree)
-	if err != nil || verified.Digest != digest {
+	if err != nil || verified.Digest != release.Digest {
 		return errors.Join(ErrIntegrity, err)
 	}
 	return nil

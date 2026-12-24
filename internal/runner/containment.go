@@ -5,8 +5,6 @@ import (
 	"os/exec"
 )
 
-const directExit = "the process ended"
-
 var errWindowsJobUnavailable = errors.New("runner: Job Objects need Windows")
 
 type processGroup interface {
@@ -18,11 +16,20 @@ type processGroup interface {
 }
 
 func (c Config) createGroup() (processGroup, error) {
-	if c.WindowsJobs {
+	switch {
+	case c.WindowsJobs:
 		return createWindowsJob()
-	}
-	if c.CgroupRoot != "" {
+	case c.CgroupRoot != "":
 		return createCgroup(c.CgroupRoot)
+	default:
+		return directChild{}, nil
 	}
-	return nil, nil
 }
+
+type directChild struct{}
+
+func (directChild) start(command *exec.Cmd) error { return command.Start() }
+func (directChild) kill(command *exec.Cmd) error  { return requestChildTermination(command) }
+func (directChild) awaitEmpty() error             { return nil }
+func (directChild) conclusion() string            { return "the process ended" }
+func (directChild) remove() error                 { return nil }

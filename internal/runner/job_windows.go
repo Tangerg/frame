@@ -78,7 +78,7 @@ func resumeInitialThread(pid uint32) (err error) {
 
 func (j *windowsJob) kill(command *exec.Cmd) error {
 	if !j.assigned {
-		return requestChildTermination(command)
+		return directChild{}.kill(command)
 	}
 	return windows.TerminateJobObject(j.handle, 1)
 }
@@ -90,7 +90,7 @@ type jobAccounting struct {
 
 func (j *windowsJob) awaitEmpty() error {
 	if !j.assigned {
-		return nil
+		return directChild{}.awaitEmpty()
 	}
 	ticker := time.NewTicker(jobObservationInterval)
 	defer ticker.Stop()
@@ -107,7 +107,7 @@ func (j *windowsJob) awaitEmpty() error {
 
 func (j *windowsJob) conclusion() string {
 	if !j.assigned {
-		return directExit
+		return directChild{}.conclusion()
 	}
 	return "the process and its job ended"
 }

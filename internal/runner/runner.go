@@ -385,25 +385,14 @@ func spawn(path string, request LaunchRequest, config Config) (*process, error) 
 	if err != nil {
 		return nil, errors.Join(err, stdin.Close(), stdout.Close(), stdoutWriter.Close())
 	}
-	if group != nil {
-		err = group.start(command)
-	} else {
-		err = command.Start()
-	}
+	err = group.start(command)
 	_ = stdoutWriter.Close()
 	if command.Process == nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
-		if group != nil {
-			err = errors.Join(err, group.remove())
-		}
-		return nil, err
+		return nil, errors.Join(err, group.remove())
 	}
-	live := &process{command: command, group: group, kill: func() error { return requestChildTermination(command) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}
-	if group != nil {
-		live.kill = func() error { return group.kill(command) }
-	}
-	return live, err
+	return &process{command: command, group: group, kill: func() error { return group.kill(command) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}, err
 }
 
 func (s *Server) replayLaunch(request LaunchRequest, digest framevalue.Digest) (Observation, bool, error) {
@@ -487,26 +476,22 @@ func (s *Server) wait(id string, live *process, path string) {
 	err := live.command.Wait()
 	_ = live.stdin.Close()
 	exited := live.command.ProcessState != nil
-	conclusion := directExit
-	if exited && live.group != nil {
+	if exited {
 		err = live.group.awaitEmpty()
 		exited = err == nil
-		conclusion = live.group.conclusion()
 	}
 	var cleanupErr error
 	if exited {
 		cleanupErr = s.releaseExecutable(path)
 	}
 	s.mu.Lock()
-	if exited && live.group != nil {
-		cleanupErr = errors.Join(cleanupErr, live.group.remove())
-	}
 	item := s.journal.Attempts[id]
 	if exited {
+		cleanupErr = errors.Join(cleanupErr, live.group.remove())
 		item.Observation.State = Exited
 		item.Observation.ExitCode = new(live.command.ProcessState.ExitCode())
 		item.Observation.ProofID = rand.Text()
-		item.Observation.Reason = conclusion
+		item.Observation.Reason = live.group.conclusion()
 		if cleanupErr != nil {
 			item.Observation.Reason += "; " + cleanupErr.Error()
 		}

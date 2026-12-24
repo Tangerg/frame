@@ -78,13 +78,13 @@ func buildFeature(data []byte, decode func([]byte) (Publication, error)) (*featu
 	}
 	publication, err := decode(data)
 	if err != nil {
-		return nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	if !publication.Service.Valid() || publication.Descriptor.Validate() != nil || publication.Identity.Validate() != nil {
-		return nil, fmt.Errorf("%w: a publication requires its method service, descriptor and identity", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: Decode must return a capability, its descriptor and its identity", frame.ErrInvalid)
 	}
 	if _, reserved := publication.Metadata["contract"]; reserved {
-		return nil, fmt.Errorf("%w: contract metadata is derived from the published identity", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the metadata name \"contract\" is reserved for the digest of the identity", frame.ErrInvalid)
 	}
 	artifacts, err := projectMethods(publication.Service)
 	if err != nil {
@@ -121,11 +121,7 @@ func projectMethods(service frame.Capability) (*featureArtifacts, error) {
 		return nil, err
 	}
 	for pointer, members := range artifacts.stringEnums {
-		node := artifacts.projection.paths[pointer]
-		if node == nil {
-			return nil, fmt.Errorf("contractgen: enum schema missing at %q", pointer)
-		}
-		node.stringValues = members
+		artifacts.projection.paths[pointer].stringValues = members
 	}
 	return artifacts, nil
 }
@@ -134,7 +130,7 @@ func projectMethods(service frame.Capability) (*featureArtifacts, error) {
 // constants.
 func TypeScriptDeclarations(service frame.Capability) ([]byte, error) {
 	if !service.Valid() {
-		return nil, fmt.Errorf("%w: an admitted service is required", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the capability is empty", frame.ErrInvalid)
 	}
 	artifacts, err := projectMethods(service)
 	if err != nil {
@@ -293,32 +289,12 @@ func definitionOwners(definitions map[schemaDefinition]jsontext.Value) (map[sche
 		}
 	}
 	owners := make(map[schemaDefinition]schemaDefinition, len(definitions))
-	active := make(map[schemaDefinition]bool)
-	var resolve func(schemaDefinition) (schemaDefinition, error)
-	resolve = func(key schemaDefinition) (schemaDefinition, error) {
-		if owner, resolved := owners[key]; resolved {
-			return owner, nil
-		}
-		if active[key] {
-			return schemaDefinition{}, fmt.Errorf("contractgen: definition ownership cycle at %q in %s", key.name, key.root)
-		}
-		active[key] = true
+	for key := range definitions {
 		owner := key
-		if parent, exists := parents[key]; exists {
-			var err error
-			owner, err = resolve(parent)
-			if err != nil {
-				return schemaDefinition{}, err
-			}
+		for parent, exists := parents[owner]; exists; parent, exists = parents[owner] {
+			owner = parent
 		}
-		delete(active, key)
 		owners[key] = owner
-		return owner, nil
-	}
-	for _, key := range slices.SortedFunc(maps.Keys(definitions), schemaDefinition.compare) {
-		if _, err := resolve(key); err != nil {
-			return nil, err
-		}
 	}
 	return owners, nil
 }
@@ -397,34 +373,11 @@ func (f *featureArtifacts) addSchema(root string, raw jsontext.Value, names map[
 			return err
 		}
 	}
-	if err := f.recordEnums(enumerations, scope); err != nil {
-		return err
-	}
-	if err := f.recordDefinitions(projected); err != nil {
-		return err
-	}
-	f.definitions[root] = updated
-	return nil
-}
-
-func (f *featureArtifacts) recordEnums(enumerations []framevalue.StringEnumeration, scope definitionScope) error {
 	for _, enumeration := range enumerations {
-		pointer, err := scope.pointer(enumeration.Pointer)
-		if err != nil {
-			return err
-		}
-		f.stringEnums[pointer] = enumeration.Values
+		f.stringEnums[scope.pointer(enumeration.Pointer)] = enumeration.Values
 	}
-	return nil
-}
-
-func (f *featureArtifacts) recordDefinitions(projected map[string]jsontext.Value) error {
-	for name, body := range projected {
-		if previous, exists := f.definitions[name]; exists && string(previous) != string(body) {
-			return fmt.Errorf("contractgen: definition %q has competing schemas", name)
-		}
-		f.definitions[name] = body
-	}
+	maps.Copy(f.definitions, projected)
+	f.definitions[root] = updated
 	return nil
 }
 
@@ -452,16 +405,17 @@ type definitionScope struct {
 func (s definitionScope) definitions(local map[string]jsontext.Value) (map[string]jsontext.Value, error) {
 	projected := make(map[string]jsontext.Value, len(local))
 	for name, body := range local {
-		updated, err := s.schema(body)
+		target := s.renamed[name]
+		encoded, referenced, err := pureDefinitionReference(body)
 		if err != nil {
 			return nil, err
 		}
-		target := s.renamed[name]
-		if string(updated) == `{"$ref":"`+RefPrefix+target+`"}` {
+		if referenced && s.renamed[encoded] == target {
 			continue
 		}
-		if previous, exists := projected[target]; exists && string(previous) != string(updated) {
-			return nil, fmt.Errorf("contractgen: definition %q has competing schemas", name)
+		updated, err := s.schema(body)
+		if err != nil {
+			return nil, err
 		}
 		projected[target] = updated
 	}
@@ -503,27 +457,19 @@ func (s definitionScope) reference(encoded jsontext.Value) (jsontext.Value, erro
 	if err != nil {
 		return nil, err
 	}
-	pointer, err := s.pointer(path)
-	if err != nil {
-		return nil, err
-	}
-	fragment := url.URL{Fragment: string(pointer)}
+	fragment := url.URL{Fragment: string(s.pointer(path))}
 	return json.Marshal(fragment.String())
 }
 
-func (s definitionScope) pointer(pointer jsontext.Pointer) (jsontext.Pointer, error) {
+func (s definitionScope) pointer(pointer jsontext.Pointer) jsontext.Pointer {
 	if !definitionsPath.Contains(pointer) || pointer == definitionsPath {
-		return definitionsPath.AppendToken(s.root) + pointer, nil
+		return definitionsPath.AppendToken(s.root) + pointer
 	}
 	original := pointer
 	for original.Parent() != definitionsPath {
 		original = original.Parent()
 	}
-	renamed := s.renamed[original.LastToken()]
-	if renamed == "" {
-		return "", fmt.Errorf("contractgen: unknown definition %q", original.LastToken())
-	}
-	return definitionsPath.AppendToken(renamed) + pointer[len(original):], nil
+	return definitionsPath.AppendToken(s.renamed[original.LastToken()]) + pointer[len(original):]
 }
 
 func (s definitionScope) children(raw jsontext.Value, children framevalue.SchemaChildren) (jsontext.Value, error) {

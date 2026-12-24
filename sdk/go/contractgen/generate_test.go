@@ -130,103 +130,49 @@ func TestFeatureCanonicalDescriptorCanGenerateConsumers(t *testing.T) {
 	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
 }
 
-func TestFeatureGenerationCannotOverwriteDescriptorSource(t *testing.T) {
-	for _, name := range []string{"methods.generated.json", "capability.generated.json"} {
-		t.Run(name, func(t *testing.T) {
-			directory := t.TempDir()
-			source := filepath.Join(directory, name)
-			data := []byte(`{"authored":"retained"}`)
-			testcheck.NoError(t, os.WriteFile(source, data, 0600))
-			testcheck.Error(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory}), "generator overwrote its descriptor input")
-			retained, err := os.ReadFile(source)
-			if err != nil || string(retained) != string(data) {
-				t.Fatalf("source changed: %s, %v", retained, err)
-			}
-		})
-	}
-}
-
-func featureDescriptor(methods ...frame.MethodDescriptor) ([]byte, error) {
-	return jsonv2.Marshal(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "acme/reviews", Methods: methods})
-}
-
-func TestFeatureGenerationRefusesSourceHardLinkBeforeWritingAnyProjection(t *testing.T) {
-	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "acme/read", Kind: frame.Query, Target: "installation", Description: "Read."})
+func TestGenerateNeverOverwritesItsDescriptor(t *testing.T) {
+	method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "acme/read", Kind: frame.Query})
 	testcheck.NoError(t, err)
 	data, err := featureDescriptor(method.Descriptor())
 	testcheck.NoError(t, err)
 	directory := t.TempDir()
-	source := filepath.Join(directory, "source.json")
+	source := filepath.Join(directory, "capability.generated.json")
 	testcheck.NoError(t, os.WriteFile(source, data, 0600))
-	target := filepath.Join(directory, "aliased.go")
-	testcheck.NoError(t, os.Link(source, target))
-	outputs := filepath.Join(directory, "projections")
-	testcheck.Error(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: outputs, Go: []GoOutput{{Path: target, Package: "consumer"}}}), "overwrote source through hard link")
+	projection := filepath.Join(directory, "consumer", "types.go")
+	err = Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, Go: []GoOutput{{Path: projection, Package: "consumer"}}})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "descriptor in the output directory")
 	retained, err := os.ReadFile(source)
-	if err != nil || string(retained) != string(data) {
-		t.Fatalf("source changed: %v", err)
-	}
-	if _, err := os.Stat(outputs); !os.IsNotExist(err) {
-		t.Fatalf("wrote outputs before admitting all targets: %v", err)
-	}
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, string(retained), string(data), "descriptor changed")
+	entries, err := os.ReadDir(directory)
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, len(entries), 1, "files were written before the refusal")
 }
 
-func TestPublicationAdmitsEveryPhysicalDestinationBeforeReplacingFiles(t *testing.T) {
+func TestGenerateReplacesTheFilesOfAnEarlierRun(t *testing.T) {
 	directory := t.TempDir()
-	first := filepath.Join(directory, "first.go")
-	initial := []byte("original contents")
-	testcheck.NoError(t, os.WriteFile(first, initial, 0600))
-	hardlink := filepath.Join(directory, "hardlink.go")
-	testcheck.NoError(t, os.Link(first, hardlink))
-	alias := filepath.Join(directory, "alias")
-	testcheck.NoError(t, os.Symlink(directory, alias))
-	for _, outputs := range [][]artifact{
-		{{first, []byte("new")}, {hardlink, []byte("different")}},
-		{{filepath.Join(directory, "new", "out.go"), []byte("first")}, {filepath.Join(alias, "new", "out.go"), []byte("second")}},
-		{{first, []byte("new")}, {directory, []byte("cannot replace directory")}},
-		{{first, []byte("new")}, {filepath.Join(first, "child.go"), []byte("invalid descendant")}},
-	} {
-		testcheck.Error(t, publishArtifacts("-", nil, outputs), "admitted colliding or unwritable targets")
-		content, err := os.ReadFile(first)
-		if err != nil || string(content) != string(initial) {
-			t.Fatalf("altered earlier projection: %s, %v", content, err)
+	source := filepath.Join(directory, "source.json")
+	output := filepath.Join(directory, "new", "consumer", "types.go")
+	for _, name := range []string{"acme/first", "acme/second"} {
+		method, err := frame.NewMethod[struct{}, string](frame.MethodConfig{Name: name, Kind: frame.Query})
+		testcheck.NoError(t, err)
+		data, err := featureDescriptor(method.Descriptor())
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, os.WriteFile(source, data, 0600))
+		testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: []GoOutput{{Path: output, Package: "consumer"}}}))
+		generated, err := os.ReadFile(output)
+		testcheck.NoError(t, err)
+		if !bytes.Contains(generated, []byte(name)) {
+			t.Fatalf("output does not contain %s:\n%s", name, generated)
 		}
 	}
-	testcheck.NoError(t, os.Remove(hardlink))
-	testcheck.NoError(t, publishArtifacts("-", nil, []artifact{{first, []byte("new")}, {hardlink, []byte("separate")}}))
+	entries, err := os.ReadDir(filepath.Dir(output))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, len(entries), 1, "temporary files were left behind")
 }
 
-func TestCommitFailureRestoresPreviouslyPublishedProjections(t *testing.T) {
-	directory := t.TempDir()
-	target := filepath.Join(directory, "first.go")
-	testcheck.NoError(t, os.WriteFile(target, []byte("original"), 0600))
-	original, err := os.Stat(target)
-	testcheck.NoError(t, err)
-	stages := []stagedArtifact{{target: target, original: original}, {target: filepath.Join(directory, "second.go")}}
-	for i := range stages {
-		testcheck.NoError(t, stages[i].prepare([]byte("next")))
-	}
-	testcheck.NoError(t, os.Remove(filepath.Join(stages[1].stage.Path(), nextStageName)))
-	testcheck.Error(t, commitArtifacts(stages), "missing projection committed")
-	restored, err := os.Stat(target)
-	if err != nil || !os.SameFile(original, restored) {
-		t.Fatalf("lost original file on failed publication: %v", err)
-	}
-}
-
-func TestRefusedRollbackKeepsTheOriginalFile(t *testing.T) {
-	target := filepath.Join(t.TempDir(), "first.go")
-	testcheck.NoError(t, os.WriteFile(target, []byte("original"), 0600))
-	stage, err := resolveStage(target)
-	testcheck.NoError(t, err)
-	testcheck.NoError(t, stage.prepare([]byte("next")))
-	backup := filepath.Join(stage.stage.Path(), originalStageName)
-	testcheck.NoError(t, os.Remove(target))
-	testcheck.NoError(t, os.Mkdir(target, 0700))
-	testcheck.Error(t, stage.restore(), "a directory accepted the original file")
-	if original, err := os.ReadFile(backup); stage.stage != nil || err != nil || string(original) != "original" {
-		t.Fatalf("refused rollback leaves its backup to cleanup: %q, %v", original, err)
-	}
+func featureDescriptor(methods ...frame.MethodDescriptor) ([]byte, error) {
+	return jsonv2.Marshal(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "acme/reviews", Methods: methods})
 }
 
 func TestGeneratedNamespacesPreserveLegalContractNames(t *testing.T) {

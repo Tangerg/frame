@@ -2,7 +2,6 @@ package contractgen
 
 import (
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"go/format"
 	"go/token"
@@ -37,26 +36,19 @@ type featureGo struct {
 
 func (f *featureArtifacts) goProjection(output GoOutput) ([]byte, error) {
 	if output.Package == "_" || !token.IsIdentifier(output.Package) {
-		return nil, fmt.Errorf("%w: Go package must be a non-blank identifier", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the Go package %q is not an identifier", frame.ErrInvalid, output.Package)
 	}
 	if output.Prefix != "" && (!token.IsIdentifier(output.Prefix) || !unicode.IsUpper([]rune(output.Prefix)[0])) {
-		return nil, fmt.Errorf("%w: Go prefix must be an exported identifier", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the Go prefix %q is not an exported identifier", frame.ErrInvalid, output.Prefix)
 	}
-	emitter, err := f.goNames(output.Prefix)
-	if err != nil {
-		return nil, err
-	}
+	emitter := f.goNames(output.Prefix)
 	var body strings.Builder
 	for _, node := range f.projection.declarations {
 		if node.pureReference() {
 			continue
 		}
 		projectedName := emitter.names[node]
-		value, err := emitter.typ(node, projectedName, definitionPosition)
-		if err != nil {
-			return nil, fmt.Errorf("feature Go %s: %w", node.definitionName, err)
-		}
-		fmt.Fprintf(&body, "type %s %s\n\n", projectedName, value)
+		fmt.Fprintf(&body, "type %s %s\n\n", projectedName, emitter.typ(node, projectedName, definitionPosition))
 	}
 	fmt.Fprintf(&body, "const %s = %s\n\n", emitter.capability, strconv.Quote(f.publication.Descriptor.String()))
 	for _, method := range f.methods {
@@ -118,9 +110,9 @@ const (
 	definitionPosition
 )
 
-func (e *featureGo) typ(node *projectionNode, path string, position typePosition) (string, error) {
+func (e *featureGo) typ(node *projectionNode, path string, position typePosition) string {
 	if node == nil {
-		return e.opaque(position), nil
+		return e.opaque(position)
 	}
 	if position == inlinePosition && e.names[node] != "" {
 		return e.namedType(node)
@@ -129,42 +121,37 @@ func (e *featureGo) typ(node *projectionNode, path string, position typePosition
 		return e.namedType(node.reference)
 	}
 	if len(node.kinds) > 0 {
-		return e.opaque(position), nil
+		return e.opaque(position)
 	}
 	switch node.kind {
 	case framevalue.SchemaTypeBoolean:
-		return "bool", nil
+		return "bool"
 	case framevalue.SchemaTypeInteger, framevalue.SchemaTypeNumber:
-		return e.number(position), nil
+		return e.number(position)
 	case framevalue.SchemaTypeString:
-		return e.stringType(node, path, position), nil
+		return e.stringType(node, path, position)
 	case framevalue.SchemaTypeArray:
-		value, err := e.typ(node.items, path+"Item", inlinePosition)
-		return "[]" + value, err
+		return "[]" + e.typ(node.items, path+"Item", inlinePosition)
 	case framevalue.SchemaTypeObject:
 		return e.objectType(node, path)
 	default:
-		return e.opaque(position), nil
+		return e.opaque(position)
 	}
 }
 
-func (e *featureGo) namedType(node *projectionNode) (string, error) {
-	seen := make(map[*projectionNode]bool)
-	for node.pureReference() {
-		if seen[node] {
-			return "", fmt.Errorf("feature Go reference cycle at %s", node.referencePath)
-		}
-		seen[node] = true
-		node = node.reference
+func (n *projectionNode) resolved() *projectionNode {
+	for n.pureReference() {
+		n = n.reference
 	}
-	name := e.names[node]
-	if name == "" {
-		return "", errors.New("feature Go unresolved schema reference")
-	}
+	return n
+}
+
+func (e *featureGo) namedType(node *projectionNode) string {
+	node = node.resolved()
 	if node.goStruct() {
-		name = "*" + name
+		return "*" + e.names[node]
 	}
-	return name, nil
+	return e.names[node]
 }
 
 func (e *featureGo) stringType(node *projectionNode, path string, position typePosition) string {
@@ -182,24 +169,20 @@ func (e *featureGo) stringType(node *projectionNode, path string, position typeP
 	return path
 }
 
-func (e *featureGo) objectType(node *projectionNode, path string) (string, error) {
+func (e *featureGo) objectType(node *projectionNode, path string) string {
 	object := node.object
 	if !node.goStruct() {
 		if len(object.properties) == 0 && object.openness == objectTyped && !object.patterns {
-			value, err := e.typ(object.additional, path+"Value", inlinePosition)
-			return "map[string]" + value, err
+			return "map[string]" + e.typ(object.additional, path+"Value", inlinePosition)
 		}
 		e.usesValue = true
-		return "map[string]" + goValueImport + ".JSON", nil
+		return "map[string]" + goValueImport + ".JSON"
 	}
 	var out strings.Builder
 	out.WriteString("struct {\n")
 	for _, name := range slices.Sorted(maps.Keys(object.properties)) {
 		field := goFeatureIdentifier(name)
-		value, err := e.typ(object.properties[name], path+field, inlinePosition)
-		if err != nil {
-			return "", err
-		}
+		value := e.typ(object.properties[name], path+field, inlinePosition)
 		tag := name
 		if !node.required(name) {
 			value = object.properties[name].optionalGoField(value)
@@ -208,7 +191,7 @@ func (e *featureGo) objectType(node *projectionNode, path string) (string, error
 		fmt.Fprintf(&out, "%s %s `json:%s`\n", field, value, strconv.Quote(tag))
 	}
 	out.WriteString("}")
-	return out.String(), nil
+	return out.String()
 }
 
 func (n *projectionNode) goStruct() bool {
@@ -245,7 +228,7 @@ func (e *featureGo) opaque(position typePosition) string {
 	return goValueImport + ".JSON"
 }
 
-func (f *featureArtifacts) goNames(prefix string) (featureGo, error) {
+func (f *featureArtifacts) goNames(prefix string) featureGo {
 	emitter := featureGo{symbols: newSymbolTable(goValueImport), names: make(map[*projectionNode]string), enums: make(map[string]goStringEnum), methods: make(map[string]string)}
 	emitter.capability = emitter.symbols.claim(prefix + "CapabilityJSON")
 	for _, method := range f.methods {
@@ -257,22 +240,11 @@ func (f *featureArtifacts) goNames(prefix string) (featureGo, error) {
 			emitter.names[node] = emitter.symbols.claim(prefix + node.definitionName)
 		}
 	}
-	for _, node := range f.projection.declarations {
-		if node.pureReference() {
-			if _, err := emitter.namedType(node.reference); err != nil {
-				return emitter, err
-			}
-		}
-	}
-	return emitter, nil
+	return emitter
 }
 
 func (n *projectionNode) optionalGoField(expression string) string {
-	node := n
-	for node.pureReference() {
-		node = node.reference
-	}
-	if strings.HasPrefix(expression, "*") || node.zeroValueIsAbsence() {
+	if strings.HasPrefix(expression, "*") || n.resolved().zeroValueIsAbsence() {
 		return expression
 	}
 	return "*" + expression

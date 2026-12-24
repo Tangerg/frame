@@ -64,15 +64,15 @@ const (
 	typeScriptFile = "methods.generated.ts"
 )
 
-// Generate restores the files it has already replaced when a later one fails.
-// Until it returns, a reader can see old and new files together.
+// Generate writes nothing unless the descriptor and every projection are valid.
+// When a write fails, the files before it are already new: run it again.
 func Generate(config GenerateConfig) error {
 	if config.Source == "" {
-		return fmt.Errorf("%w: descriptor source is required", frame.ErrInvalid)
+		return fmt.Errorf("%w: a descriptor is required", frame.ErrInvalid)
 	}
 	for _, output := range config.Go {
 		if output.Path == "" {
-			return fmt.Errorf("%w: Go projection path is required", frame.ErrInvalid)
+			return fmt.Errorf("%w: the Go output needs a file", frame.ErrInvalid)
 		}
 	}
 	input, file, err := readDescriptor(config.Source)
@@ -115,7 +115,7 @@ func Generate(config GenerateConfig) error {
 		}
 		outputs = append(outputs, artifact{output.Path, body})
 	}
-	return publishArtifacts(config.Source, file, outputs)
+	return writeArtifacts(config.Source, file, outputs)
 }
 
 func readDescriptor(source string) (_ []byte, _ os.FileInfo, err error) {
@@ -135,7 +135,7 @@ func readDescriptor(source string) (_ []byte, _ os.FileInfo, err error) {
 	maximum := framevalue.PortableLimits().MaxDescriptorBytes
 	data, err := boundedio.ReadAll(reader, file.Size(), int64(maximum))
 	if err == boundedio.ErrTooLarge {
-		return nil, nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, framevalue.NewLimitError("descriptor bytes", maximum))
+		return nil, nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, framevalue.NewLimitError("the bytes of a descriptor", maximum))
 	}
 	return data, file, err
 }
@@ -145,159 +145,19 @@ type artifact struct {
 	body []byte
 }
 
-const (
-	stagePattern      = ".frame-contract-"
-	nextStageName     = "next"
-	originalStageName = "original"
-)
-
-type stagedArtifact struct {
-	target   string
-	original os.FileInfo
-	stage    *localfile.TemporaryDirectory
-}
-
-func publishArtifacts(source string, input os.FileInfo, outputs []artifact) (err error) {
-	stages, err := planStages(source, input, outputs)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		for _, s := range stages {
-			if s.stage != nil {
-				err = errors.Join(err, s.stage.Remove())
-			}
-		}
-	}()
-	for i := range stages {
-		if err := stages[i].prepare(outputs[i].body); err != nil {
-			return err
-		}
-	}
-	return commitArtifacts(stages)
-}
-
-func planStages(source string, input os.FileInfo, outputs []artifact) ([]stagedArtifact, error) {
-	targets := make(map[string]bool, len(outputs))
-	stages := make([]stagedArtifact, 0, len(outputs))
+func writeArtifacts(source string, descriptor os.FileInfo, outputs []artifact) error {
 	for _, output := range outputs {
-		stage, err := resolveStage(output.path)
-		if err != nil {
-			return nil, err
-		}
-		if targets[stage.target] {
-			return nil, fmt.Errorf("%w: duplicate output %s", frame.ErrInvalid, stage.target)
-		}
-		targets[stage.target] = true
-		if err := stage.checkDistinct(source, input, stages); err != nil {
-			return nil, err
-		}
-		stages = append(stages, stage)
-	}
-	for _, s := range stages {
-		for parent := filepath.Dir(s.target); parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
-			if targets[parent] {
-				return nil, fmt.Errorf("%w: output is also a parent: %s", frame.ErrInvalid, parent)
-			}
+		if existing, err := os.Lstat(output.path); err == nil && os.SameFile(descriptor, existing) {
+			return fmt.Errorf("%w: %s would overwrite the descriptor %s", frame.ErrInvalid, output.path, source)
 		}
 	}
-	return stages, nil
-}
-
-func resolveStage(path string) (stagedArtifact, error) {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return stagedArtifact{}, err
-	}
-	parent, err := canonicalParent(filepath.Dir(absolute))
-	if err != nil {
-		return stagedArtifact{}, err
-	}
-	target := filepath.Join(parent, filepath.Base(absolute))
-	info, err := os.Lstat(target)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return stagedArtifact{}, err
-	}
-	if info != nil && !info.Mode().IsRegular() {
-		return stagedArtifact{}, fmt.Errorf("%w: output is not a regular file: %s", frame.ErrInvalid, target)
-	}
-	return stagedArtifact{target: target, original: info}, nil
-}
-
-func (s stagedArtifact) checkDistinct(source string, input os.FileInfo, earlier []stagedArtifact) error {
-	if s.original == nil {
-		return nil
-	}
-	if input != nil && os.SameFile(input, s.original) {
-		return fmt.Errorf("%w: output would overwrite descriptor input %s", frame.ErrInvalid, source)
-	}
-	for _, prior := range earlier {
-		if prior.original != nil && os.SameFile(s.original, prior.original) {
-			return fmt.Errorf("%w: aliased outputs %s and %s", frame.ErrInvalid, prior.target, s.target)
+	for _, output := range outputs {
+		if err := os.MkdirAll(filepath.Dir(output.path), localfile.PublicDirectoryMode); err != nil {
+			return err
 		}
-	}
-	return nil
-}
-
-func commitArtifacts(stages []stagedArtifact) error {
-	for i := range stages {
-		s := &stages[i]
-		if err := os.Rename(filepath.Join(s.stage.Path(), nextStageName), s.target); err != nil {
-			for j := i - 1; j >= 0; j-- {
-				err = errors.Join(err, stages[j].restore())
-			}
+		if err := localfile.WriteGenerated(output.path, output.body); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func (s *stagedArtifact) restore() error {
-	if s.original == nil {
-		return os.Remove(s.target)
-	}
-	if err := os.Rename(filepath.Join(s.stage.Path(), originalStageName), s.target); err != nil {
-		backup := s.stage.Path()
-		s.stage = nil
-		return fmt.Errorf("contractgen: restore %s from %s: %w", s.target, backup, err)
-	}
-	return nil
-}
-
-func canonicalParent(directory string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(directory)
-	if err == nil {
-		return resolved, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	if _, e := os.Lstat(directory); e == nil || filepath.Dir(directory) == directory {
-		return "", err
-	}
-	parent, err := canonicalParent(filepath.Dir(directory))
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(parent, filepath.Base(directory)), nil
-}
-
-func (s *stagedArtifact) prepare(body []byte) error {
-	directory := filepath.Dir(s.target)
-	if err := os.MkdirAll(directory, localfile.PublicDirectoryMode); err != nil {
-		return err
-	}
-	stage, err := localfile.NewTemporaryDirectory(directory, stagePattern)
-	if err != nil {
-		return err
-	}
-	s.stage = stage
-	mode := localfile.PublicFileMode
-	if s.original != nil {
-		if err := os.Link(s.target, filepath.Join(stage.Path(), originalStageName)); err != nil {
-			return err
-		}
-		mode = s.original.Mode().Perm()
-	}
-	return os.WriteFile(filepath.Join(stage.Path(), nextStageName), body, mode)
 }

@@ -43,15 +43,15 @@ type DiffEdit struct {
 
 func CompareFiles(before, after string) (ContractDiff, error) {
 	if before == "" || after == "" || (before == StandardInput && after == StandardInput) {
-		return ContractDiff{}, fmt.Errorf("%w: two capability descriptors are required", frame.ErrInvalid)
+		return ContractDiff{}, fmt.Errorf("%w: two descriptors are required, and standard input can supply only one of them", frame.ErrInvalid)
 	}
 	old, err := readCapability(before)
 	if err != nil {
-		return ContractDiff{}, fmt.Errorf("previous descriptor: %w", err)
+		return ContractDiff{}, fmt.Errorf("the previous descriptor: %w", err)
 	}
 	next, err := readCapability(after)
 	if err != nil {
-		return ContractDiff{}, fmt.Errorf("new descriptor: %w", err)
+		return ContractDiff{}, fmt.Errorf("the new descriptor: %w", err)
 	}
 	return Compare(old, next)
 }
@@ -72,7 +72,7 @@ func readCapability(source string) (frame.Capability, error) {
 // compares declared shapes, never behavior.
 func Compare(before, after frame.Capability) (ContractDiff, error) {
 	if !before.Valid() || !after.Valid() {
-		return ContractDiff{}, frame.ErrInvalid
+		return ContractDiff{}, fmt.Errorf("%w: Compare needs two capabilities", frame.ErrInvalid)
 	}
 	left, right := before.Descriptor(), after.Descriptor()
 	diff := ContractDiff{Before: before.Identity().Digest(), After: after.Identity().Digest(), Compatibility: ShapeCompatible}

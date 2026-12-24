@@ -3,7 +3,6 @@ package contractgen
 import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -96,9 +95,6 @@ func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
 			return nil, err
 		}
 		target := p.paths[targetPath]
-		if target == nil {
-			return nil, fmt.Errorf("contractgen: unresolved schema reference %q", node.referencePath)
-		}
 		node.reference = target
 		if target.definitionName != "" {
 			continue
@@ -107,9 +103,6 @@ func newProjection(definitions map[string]jsontext.Value) (*projection, error) {
 		name := goFeatureIdentifier(strings.Join(tokens[1:], " "))
 		if named[name] != nil {
 			name += "Reference" + framevalue.Hash([]byte(targetPath)).String()
-			if named[name] != nil {
-				return nil, fmt.Errorf("contractgen: referenced node name collision %s", name)
-			}
 		}
 		target.definitionName = name
 		named[name] = target

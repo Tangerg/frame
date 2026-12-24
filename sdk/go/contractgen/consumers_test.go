@@ -523,7 +523,7 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 	t.Parallel()
 	const schema = `{
 			"$defs":{
-				"example.Public":{"$ref":"#/$defs/example.first"},
+				"example.Öffentlich":{"$ref":"#/$defs/example.first"},
 				"example.first":{"$ref":"#/$defs/example.second"},
 				"example.second":{"$ref":"#/$defs/example.third"},
 				"example.third":{"$ref":"#/$defs/example.text"},
@@ -534,7 +534,7 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 			},
 			"type":"object",
 			"properties":{
-				"head":{"$ref":"#/$defs/example.Public"},
+				"head":{"$ref":"#/$defs/example.Öffentlich"},
 				"middle":{"$ref":"#/$defs/example.second"},
 				"tail":{"$ref":"#/$defs/example.text"},
 				"left":{"$ref":"#/$defs/example.Left"},
@@ -566,7 +566,7 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}
 	testcheck.NoError(t, json.Unmarshal(original["schema/schema.json"], &bundle))
-	if len(bundle.Defs) != 6 || !sameJSON(bundle.Defs["Public"], []byte(`{"type":"string"}`)) || !sameJSON(bundle.Defs["Shared"], []byte(`{"type":"boolean"}`)) {
+	if len(bundle.Defs) != 6 || !sameJSON(bundle.Defs["Öffentlich"], []byte(`{"type":"string"}`)) || !sameJSON(bundle.Defs["Shared"], []byte(`{"type":"boolean"}`)) {
 		t.Fatalf("unexpected alias definitions: %v", bundle.Defs)
 	}
 	if !sameJSON(read("capability.json"), read("schema/capability.generated.json")) {
@@ -574,12 +574,12 @@ func TestGeneratedAliasChainsHaveOneDeterministicOwner(t *testing.T) {
 	}
 	for name, data := range map[string][]byte{
 		"consumer_test.go": []byte(`package consumer
-const text Public = "kept"
+const text Öffentlich = "kept"
 const shared Shared = true
 var _ = ReadOutput{Head:text, Middle:text, Tail:text, Left:shared, Right:shared}
 `),
-		"consumer.ts": []byte(`import type {Public,ReadOutput} from "./methods.generated.js";
-const text: Public = "kept";
+		"consumer.ts": []byte(`import type {Öffentlich,ReadOutput} from "./methods.generated.js";
+const text: Öffentlich = "kept";
 const output: ReadOutput = {head:text,middle:text,tail:text,left:true,right:true};
 // @ts-expect-error Every alias retains the canonical string shape.
 const wrong: ReadOutput["middle"] = 42;

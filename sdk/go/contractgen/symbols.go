@@ -37,8 +37,8 @@ func (s *symbolTable) claimFamily(preferred string, members ...string) string {
 	}
 }
 
-// Scope qualifies a definition label with package elements when a document
-// needs them, and appends generic arguments after an underscore.
+// The module scope/jsonschema qualifies a definition label with package elements
+// when a document needs them, and appends generic arguments after an underscore.
 func labelTypeName(label string) string {
 	prefix, _, _ := strings.Cut(label, "_")
 	return label[strings.LastIndexByte(prefix, '.')+1:]

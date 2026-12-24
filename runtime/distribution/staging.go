@@ -17,11 +17,16 @@ type staging struct {
 	root     *os.Root
 }
 
-func (s *storeAuthority) stage() (*staging, error) {
+func (s *storeAuthority) stage() (_ *staging, err error) {
 	name := stagingDirectoryPrefix + rand.Text()
 	if err := s.root.Mkdir(name, privateDirectoryMode); err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, s.root.Remove(name))
+		}
+	}()
 	identity, err := s.root.Lstat(name)
 	if err != nil {
 		return nil, err

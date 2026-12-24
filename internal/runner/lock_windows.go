@@ -59,7 +59,7 @@ func verifyAuthorityPath(path string) error {
 	if acl == nil {
 		return fmt.Errorf("runner: %s has no access control list, so everyone can write to it", path)
 	}
-	for index := uint32(0); index < uint32(acl.AceCount); index++ {
+	for index := range uint32(acl.AceCount) {
 		var entry *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(acl, index, &entry); err != nil {
 			return err

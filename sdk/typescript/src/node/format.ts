@@ -34,23 +34,41 @@ function mediaType(value: string): boolean {
   return true;
 }
 
-const resourceSyntax = new RegExp(profile.resourceUriPattern, "u");
+// These two only split. A pattern that also checked the text would repeat
+// alternatives, which exhausts the stack on a long data URI.
+const uriSyntax =
+  /^(?<scheme>[a-zA-Z][a-zA-Z0-9+.-]*):(?:\/\/(?<authority>[^/?#]*))?(?<path>[^?#]*)(?:\?(?<query>[^#]*))?(?:#(?<fragment>.*))?$/s;
+const authoritySyntax = /^(?:(?:(?<user>[^@]*)@)?(?:\[(?<ip>[0-9a-fA-F:.]+)\]|(?<name>[^:%]+))(?::(?<port>[0-9]+))?)?$/;
+
+function uriText(delimiters: string): (text: string | undefined) => boolean {
+  const refused = new RegExp(
+    String.raw`[^\w.~!$&'()*+,;=%${delimiters}\u{a1}-\u{10ffff}-]|\p{White_Space}|%(?![0-9a-fA-F]{2})`,
+    "u",
+  );
+  return (text = "") => !refused.test(text);
+}
+
+const uriName = uriText("");
+const uriUser = uriText(":");
+const uriPath = uriText(":@/");
+const uriQuery = uriText(":@/?");
 
 function resourceURI(value: string): boolean {
-  const match = resourceSyntax.exec(value);
-  const parts = match?.groups;
-  if (!parts?.scheme || match?.[0] !== value) return false;
-  if (parts.ip && !isIPv6(parts.ip)) return false;
-  if (parts.port && Number(parts.port) > 65535) return false;
-  switch (parts.scheme.toLowerCase()) {
+  const uri = uriSyntax.exec(value)?.groups;
+  if (!uri?.scheme || !(uri.authority || uri.path)) return false;
+  if (!uriPath(uri.path) || !uriQuery(uri.query) || !uriQuery(uri.fragment)) return false;
+  const authority = authoritySyntax.exec(uri.authority ?? "")?.groups;
+  if (!authority || !uriUser(authority.user) || !uriName(authority.name)) return false;
+  if ((authority.ip && !isIPv6(authority.ip)) || Number(authority.port) > 65535) return false;
+  switch (uri.scheme.toLowerCase()) {
     case "http":
     case "https":
     case "ws":
     case "wss":
     case "ftp":
-      return !!parts.host;
+      return !!uri.authority;
     case "file":
-      return !parts.user && !parts.port;
+      return authority.user === undefined && authority.port === undefined;
     default:
       return true;
   }

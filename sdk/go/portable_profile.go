@@ -1,9 +1,6 @@
 package frame
 
-import (
-	"github.com/Tangerg/frame/sdk/go/value"
-	"github.com/Tangerg/scope/jsonschema"
-)
+import "github.com/Tangerg/frame/sdk/go/value"
 
 type PortableProfileLimits struct {
 	value.PortableProfileLimits
@@ -14,13 +11,12 @@ type PortableProfileLimits struct {
 // PortableProfile is the published schema dialect, limits and capability
 // vocabulary.
 type PortableProfile struct {
-	ConflictCode       string                `json:"conflictCode"`
-	Protocol           string                `json:"protocol"`
-	Limits             PortableProfileLimits `json:"limits"`
-	Pattern            value.PatternSyntax   `json:"pattern"`
-	ResourceURIPattern string                `json:"resourceUriPattern"`
-	Formats            value.StringFormats   `json:"formats"`
-	Schema             value.SchemaProfile   `json:"schema"`
+	ConflictCode string                `json:"conflictCode"`
+	Protocol     string                `json:"protocol"`
+	Limits       PortableProfileLimits `json:"limits"`
+	Pattern      value.PatternSyntax   `json:"pattern"`
+	Formats      value.StringFormats   `json:"formats"`
+	Schema       value.SchemaProfile   `json:"schema"`
 }
 
 func CurrentPortableProfile() PortableProfile {
@@ -32,9 +28,8 @@ func CurrentPortableProfile() PortableProfile {
 			MaxMethods:             MaxCapabilityMethods,
 			MaxCommandIDCharacters: MaxCommandIDCharacters,
 		},
-		Pattern:            value.ProfilePatternSyntax(),
-		ResourceURIPattern: jsonschema.ResourceURIPattern,
-		Formats:            value.ProfileStringFormats(),
-		Schema:             value.ProfileSchema(),
+		Pattern: value.ProfilePatternSyntax(),
+		Formats: value.ProfileStringFormats(),
+		Schema:  value.ProfileSchema(),
 	}
 }

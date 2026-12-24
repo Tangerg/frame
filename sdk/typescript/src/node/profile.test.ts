@@ -59,6 +59,13 @@ describe("shared Go and Node schema profile", () => {
     });
   }
 
+  it("checks a data URI that would exhaust the stack of one pattern", () => {
+    const validate = compileSchema({ type: "string", format: "resource-uri" });
+    const uri = "data:,".padEnd(16 << 20, "a");
+    validate(uri);
+    expect(() => validate(`${uri} `)).toThrow(SchemaMismatch);
+  });
+
   it("keeps the descriptor and caller members immutable during validation", () => {
     const schema = freezeJSON(
       parseJSON(`{

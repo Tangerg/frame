@@ -61,7 +61,7 @@ every other keyword:
 
 - `format` is checked. The formats are `date`, `time`, `date-time`, `uuid`,
   `json-pointer`, `relative-json-pointer`, `base64`, `media-type` and
-  `resource-uri`, which is an absolute URI without credentials.
+  `resource-uri`, which is an absolute URI that can contain unescaped Unicode text.
 - A `pattern` consists of characters, classes such as `[a-z]` and `\d`, `^`, `$`,
   `\b`, `\B` and fixed repetitions such as `{8}`. It cannot contain `*`, `+`, `?`,
   `|`, groups or `{1,3}`. Use `minLength` and `maxLength` for a variable length.

@@ -369,28 +369,26 @@ func spawn(path string, request LaunchRequest, config Config) (*process, error) 
 	// A nil Env would inherit the runner's environment.
 	command.Env = append([]string{}, request.Env...)
 	command.Dir = request.Directory
-	stdin, err := command.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	stdout, stdoutWriter, err := os.Pipe()
-	if err != nil {
-		return nil, errors.Join(err, stdin.Close())
-	}
-	command.Stdout = stdoutWriter
 	if config.Stderr != nil {
 		command.Stderr = config.Stderr
 	}
+	stdout, stdoutWriter, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	command.Stdout = stdoutWriter
 	group, err := config.createGroup()
 	if err != nil {
-		return nil, errors.Join(err, stdin.Close(), stdout.Close(), stdoutWriter.Close())
+		return nil, errors.Join(err, stdout.Close(), stdoutWriter.Close())
 	}
-	err = group.start(command)
+	// Only Start closes the child's end of this pipe, so nothing may come between them.
+	stdin, err := command.StdinPipe()
+	if err == nil {
+		err = group.start(command)
+	}
 	_ = stdoutWriter.Close()
 	if command.Process == nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return nil, errors.Join(err, group.remove())
+		return nil, errors.Join(err, stdout.Close(), group.remove())
 	}
 	return &process{command: command, group: group, kill: func() error { return group.kill(command) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}, err
 }

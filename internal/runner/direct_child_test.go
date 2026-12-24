@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"syscall"
 	"testing"
@@ -30,6 +31,29 @@ func TestDirectChildWaitWithNoControlTransport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	checkDirectChildExit(t, server, ctx)
+}
+
+func TestFailedContainmentLeavesNoPipeOpen(t *testing.T) {
+	const launches = 64
+	// A collection would close the pipes that nobody holds.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	config := Config{CgroupRoot: filepath.Join(t.TempDir(), "missing")}
+	before := openDescriptors(t)
+	for range launches {
+		if live, err := spawn(os.Args[0], LaunchRequest{}, config); live != nil || err == nil {
+			t.Fatalf("a process started outside its cgroup: %+v, %v", live, err)
+		}
+	}
+	if added := openDescriptors(t) - before; added >= launches {
+		t.Fatalf("%d failed launches left %d descriptors open", launches, added)
+	}
+}
+
+func openDescriptors(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/dev/fd")
+	testcheck.NoError(t, err)
+	return len(entries)
 }
 
 func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {

@@ -135,7 +135,7 @@ it("only settles what it runs once the Host has sealed the Realm", async () => {
   await f.runtime.reconnect(f.control);
   expect(f.runtime.connection).toBe("cleanupOnly");
   await expect(f.use("reader")).rejects.toMatchObject({ code: "unavailable" });
-  await f.runtime.flushProofs();
+  await f.runtime.flush();
   expect(f.exits).toEqual([use.scope, { executionId: "reader" }]);
   await f.runtime.close();
 });
@@ -157,7 +157,6 @@ describe("closing a Runtime", () => {
     await f.runtime.prepare(plan("owned", "owned"));
     f.host.prove.mockRejectedValue(new RealmError("unavailable", "original Host is gone"));
     await expect(f.runtime.close()).rejects.toMatchObject({ code: "unavailable" });
-    expect(f.runtime.pendingProofs).toEqual([{ executionId: "owned" }]);
     const prove = vi.fn<HostMethods["prove"]>(async () => {});
     const poll = async () => ({ ...idle, sealed: true });
     await f.runtime.reconnect(hostControl({ ...f.host, poll, prove }));
@@ -230,7 +229,6 @@ async function closedHandles() {
       withdraw: unexpected,
       prove: acknowledge,
     }),
-    proofCapacity: 8,
     load: () =>
       defineUnit({
         id: "author",

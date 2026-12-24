@@ -7,7 +7,6 @@ import { DocumentServer } from "./document-server.ts";
 import { SerialActions } from "./serial-actions.ts";
 
 const maximumPreviewModuleBytes = 1024 * 1024;
-const proofCapacity = 512;
 const preparationCapacity = 1;
 const selectionRule = "documents.html-preview-priority/1";
 const previewFormat = "html";
@@ -43,7 +42,6 @@ export class PreviewSession {
       seal: () => this.#server.request("sealRealm", { token: this.#credentials.token }),
       preparationCapacity,
       onError: report,
-      proofCapacity,
       remote: async () => {
         throw new Error("The preview must not import a remote plugin.");
       },
@@ -104,7 +102,7 @@ export class PreviewSession {
     if (!this.#preview) return;
     const outcome = await this.#preview.close();
     if (outcome.status !== "released") throw new Error("The previous preview did not end. Choose Release preview.");
-    await this.#session.flushProofs();
+    await this.#session.flush();
     this.#preview = undefined;
   }
 

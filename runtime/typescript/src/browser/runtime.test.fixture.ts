@@ -84,7 +84,7 @@ export function aborted(signal: AbortSignal): Promise<never> {
 
 export function fixture(
   units: Readonly<Record<string, Unit>>,
-  { proofCapacity = 128, ...adapters }: Partial<Omit<RuntimeOptions, "control">> = {},
+  adapters: Partial<Omit<RuntimeOptions, "control">> = {},
 ) {
   const listed: { plans: LocalPlan[]; fences: ExitScope[] } = { plans: [], fences: [] };
   const reports: ReadyReport[] = [];
@@ -116,7 +116,6 @@ export function fixture(
   const control = hostControl(host);
   const runtime = new Runtime({
     control,
-    proofCapacity,
     load: ({ unit }) => units[unit.module.path]!,
     remote() {
       throw new Error("the test has to provide remote values");

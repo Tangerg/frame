@@ -92,10 +92,7 @@ test("public TS author tasks use the real Host and original resource owners", { 
     try {
       assert.equal(acquired.length, 0);
       await assert.rejects(task.run(), lostAcquisitionReply);
-      await until(
-        () => withdrawn.length > 0,
-        () => diagnostics,
-      );
+      await client.session.flush();
       assert.deepEqual(withdrawn, acquired);
       const [rendered, concurrent] = await Promise.all([task.run(), task.run()]);
       assert.equal(rendered, concurrent);
@@ -127,7 +124,6 @@ test("public TS author tasks use the real Host and original resource owners", { 
       await refused;
       await closing;
       assert.equal(exited.length, 1);
-      assert.deepEqual(client.session.pendingProofs, []);
       assert.deepEqual(await client.activity(), before);
     } finally {
       observeControl = undefined;
@@ -153,10 +149,6 @@ test("public TS author tasks use the real Host and original resource owners", { 
     assert.equal((await rendered.close()).status, "released");
     await assert.rejects(fetch(url));
     await assert.rejects(async () => rendered.with(() => {}), { code: "closed" });
-    await until(
-      () => client.session.pendingProofs.length === 0,
-      () => diagnostics,
-    );
     const untitled = client.createConversion(converter, {
       path: "untitled.md",
       revision: await sha256(new TextEncoder().encode("A document without a title.\n")),
@@ -167,10 +159,7 @@ test("public TS author tasks use the real Host and original resource owners", { 
       assert.deepEqual(resource.diagnostics, [{ rule: "title", message: "A document title is required." }]);
     });
     assert.equal((await validation.close()).status, "released");
-    await until(
-      () => client.session.pendingProofs.length === 0,
-      () => diagnostics,
-    );
+    await client.session.flush();
     assert.deepEqual(client.failures, []);
   });
 
@@ -199,10 +188,6 @@ test("public TS author tasks use the real Host and original resource owners", { 
       async () => (await client.activity()).cancelled === 1,
       () => diagnostics,
     );
-    await until(
-      () => client.session.pendingProofs.length === 0,
-      () => diagnostics,
-    );
   });
 
   await t.test("a failed setup releases its resource and leaves the other Units serving", async () => {
@@ -213,10 +198,7 @@ test("public TS author tasks use the real Host and original resource owners", { 
     await assert.rejects(fetch(releasedURL));
     const snapshot = await client.session.snapshot([converters.ref, validators.ref]);
     assert.deepEqual(snapshot.candidates.map(({ source }) => source.unitId).sort(), ["converter", "validator"]);
-    await until(
-      () => client.session.pendingProofs.length === 0,
-      () => diagnostics,
-    );
+    await client.session.flush();
     assert.deepEqual(
       client.failures.map((error) => error.name),
       ["PartialSetupFailure"],
@@ -228,7 +210,6 @@ test("public TS author tasks use the real Host and original resource owners", { 
     const rendered = await client.createConversion(converter, reference).run();
     const url = await rendered.with((resource) => resource.url);
     await client.close();
-    assert.deepEqual(client.session.pendingProofs, []);
     await assert.rejects(async () => rendered.with(() => {}), { code: "closed" });
     await assert.rejects(fetch(url));
   });

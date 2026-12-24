@@ -24,7 +24,7 @@ export class ControlPump {
     positiveInteger(options.preparationCapacity, "preparationCapacity");
     this.#runtime = runtime;
     this.#options = options;
-    runtime.observeOutbox(() => this.#flushProofs(), this.#stopping.signal);
+    runtime.observeOutbox(() => this.#flush(), this.#stopping.signal);
   }
 
   async run(): Promise<void> {
@@ -54,7 +54,7 @@ export class ControlPump {
       }
       void this.#prepare(plan);
     }
-    this.#flushProofs();
+    this.#flush();
   }
 
   async #prepare(plan: LocalPlan): Promise<void> {
@@ -76,9 +76,9 @@ export class ControlPump {
     this.#waking.abort();
   }
 
-  #flushProofs(): void {
+  #flush(): void {
     if (this.#stopping.signal.aborted || this.#runtime.connection === "paused") return;
-    const delivery = this.#runtime.flushProofs();
+    const delivery = this.#runtime.flush();
     if (delivery === this.#delivery) return;
     this.#delivery = delivery;
     delivery.catch((error) => this.#report(error));

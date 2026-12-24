@@ -29,7 +29,6 @@ function connect(original: RealmTransport, options: Partial<RealmOptions> = {}) 
   return connectRealm({
     transport: original,
     modules: { maximumBytes: 64 },
-    proofCapacity: 1,
     preparationCapacity: 1,
     remote() {
       throw new Error("unexpected remote import");

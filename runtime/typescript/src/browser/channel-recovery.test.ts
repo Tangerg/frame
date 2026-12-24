@@ -77,7 +77,6 @@ async function recoveryFixture({ name, is }: Suspended) {
   });
   const runtime = new Runtime({
     control: controls[0],
-    proofCapacity: 8,
     load: () => defineUnit({ id: "unit", imports: {}, exports: { files }, setup }),
     remote() {
       throw new Error("unexpected remote import");
@@ -99,7 +98,7 @@ async function recoveryFixture({ name, is }: Suspended) {
     const acquire = () => runtime.acquire(acquisition);
     if (name !== "an exit") return acquire;
     await (await acquire()).close();
-    return () => runtime.flushProofs();
+    return () => runtime.flush();
   }
   const start = await reach();
   const outcome = start().then(
@@ -132,7 +131,6 @@ describe("an unanswered control request", () => {
     expect(repeated).toEqual(original);
     expect(f.setup).toHaveBeenCalledTimes(suspended.name === "a read" ? 0 : 1);
     await f.pump.close();
-    expect(f.runtime.pendingProofs).toEqual([]);
   });
 
   it.each(acquiring)("ends $name over the replacement, where its caller may acquire anew", async (suspended) => {
@@ -141,12 +139,11 @@ describe("an unanswered control request", () => {
     await f.disconnected;
     expect(await f.outcome).toBe("outcome_unknown");
     await f.again();
-    await f.runtime.flushProofs();
+    await f.runtime.flush();
     expect(f.received(sends("withdraw"))).toEqual(suspended.withdrawals);
     expect(f.received(sends("prove"))).toEqual(suspended.exits.slice(0, -1));
     expect(f.setup).toHaveBeenCalledOnce();
     await f.pump.close();
-    expect(f.runtime.pendingProofs).toEqual([]);
   });
 
   it.each([...lasting, ...acquiring])(
@@ -159,7 +156,6 @@ describe("an unanswered control request", () => {
       expect(f.received(sends("prove"))).toEqual(suspended.exits);
       expect(f.received(sends("withdraw"))).toEqual(suspended.withdrawals);
       expect(f.released).toHaveBeenCalledTimes(f.setup.mock.calls.length);
-      expect(f.runtime.pendingProofs).toEqual([]);
     },
   );
 });

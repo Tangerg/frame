@@ -11,7 +11,7 @@ export interface Query<T> {
 }
 
 export class QueryTask<T> {
-  /** Rejects while the Use is not released. A later call tries again. */
+  /** Rejects while the Host can still hold the Use. A later call tries again. */
   readonly close = retryable(() => this.#close());
   readonly #session: RealmSession;
   readonly #owner: ExitScope;
@@ -61,9 +61,8 @@ export class QueryTask<T> {
   async #close(): Promise<void> {
     this.#closing = true;
     if (!this.#use) await this.#call?.catch(() => {});
-    if (!this.#use) return;
-    const outcome = await this.#use.close();
-    if (outcome.status !== "released") throw unreleased([outcome]);
-    await this.#session.flushProofs();
+    const outcome = await this.#use?.close();
+    if (outcome && outcome.status !== "released") throw unreleased([outcome]);
+    await this.#session.flush();
   }
 }

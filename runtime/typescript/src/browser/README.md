@@ -18,7 +18,6 @@ const session = connectRealm({
   transport: { endpoint, credential, maximumMessageBytes },
   modules: { maximumBytes: 16 * 1024 * 1024 },
   preparationCapacity: 4,
-  proofCapacity: 512,
   remote: (binding, lifetime) => connectProvider(binding, lifetime),
   onError: (error) => console.error(error),
   seal: () => application.sealRealm(),
@@ -31,7 +30,6 @@ const session = connectRealm({
 | `transport` | The control endpoint and the credential of the page. The endpoint needs HTTPS or a loopback address. Keep the credential away from units. |
 | `modules` | The size limit for modules from the origin of the endpoint, or a function that returns the bytes of a module. |
 | `preparationCapacity` | How many units prepare at the same time. |
-| `proofCapacity` | How many executions and Uses can exist, including those whose exit the Host has not recorded yet. |
 | `remote` | Returns the implementation of an import whose provider is outside the page. |
 | `onError` | Receives failures that no call returns, such as a lost connection or a unit that cannot prepare. |
 | `seal` | Asks the application to seal the Realm. `close` calls it. |
@@ -66,10 +64,15 @@ try {
   by the application that activated it, a Use by its `scope`. A Use ends with its
   owner.
 - If one of the points has changed, `acquire` fails with `stale_binding`. Read again
-  and choose again. After any failure of `acquire` the Host keeps no Use.
+  and choose again.
 
 When the application chooses on its server, call `session.acquireFrom`. It gives
 your request the command to pass to `Bridge.AcquirePlan`.
+
+After a failed acquisition you have nothing to release and nothing to repeat. The
+Host may have opened the Use although its answer was lost, so the session withdraws
+the request. Until the Host has recorded the withdrawal, it can still hold the Use.
+`session.flush()` waits for that.
 
 `session.route` delivers a native event from one member of a Use to another. It
 needs the grant that `Bridge.Route` returns.
@@ -97,9 +100,10 @@ JavaScript cannot unload a module. The runtime therefore fails with
 the Host has recorded every exit. If something has not ended, it fails and can be
 called again. Load the page again afterwards.
 
-An execution or Use counts as ended only after its last cleanup.
-`session.pendingProofs` lists the exits that the Host has not recorded yet, and
-`session.flushProofs()` delivers them.
+An execution or Use counts as ended only after its last cleanup. The session then
+tells the Host, and tries again after a lost connection. `session.flush()` waits until
+the Host has recorded everything that has ended so far. It fails while the Host cannot
+be reached and can be called again.
 
 A page can disappear without `close`. The application then has to
 [tell the Bridge](../../../browser/README.md#exit).
@@ -116,7 +120,7 @@ for an action:
 | `close_unconfirmed` | Something has not ended. Close again. |
 | `reload_required` | The page must be loaded again. |
 
-Every other code is a refusal: the Host has done nothing.
+Every other code is a refusal: what you asked for has not happened.
 
 ## Author projects
 

@@ -52,7 +52,7 @@ describe("acquisition of a Use", () => {
     const f = await readerFixture();
     const endpoint = vi.fn((_command: CommandID) => select());
     await expect(f.runtime.acquireFrom(endpoint)).rejects.toThrow();
-    await f.runtime.flushProofs();
+    await f.runtime.flush();
     expect(f.withdrawn).toEqual([endpoint.mock.calls[0]![0]]);
     const use = await f.use("reader");
     await f.runtime.close();
@@ -65,9 +65,9 @@ describe("acquisition of a Use", () => {
     endpoint.mockRejectedValueOnce(new RealmError("outcome_unknown", "reply lost"));
     await expect(f.runtime.acquireFrom(endpoint)).rejects.toMatchObject({ code: "outcome_unknown" });
     f.host.withdraw.mockRejectedValueOnce(new RealmError("outcome_unknown", "withdrawal acknowledgement lost"));
-    await expect(f.runtime.flushProofs()).rejects.toMatchObject({ code: "outcome_unknown" });
+    await expect(f.runtime.flush()).rejects.toMatchObject({ code: "outcome_unknown" });
     for (let held = 0; held < 2; held++) await f.runtime.acquireFrom(endpoint);
-    await f.runtime.flushProofs();
+    await f.runtime.flush();
     await f.runtime.acquireFrom(endpoint);
     const [lost, held, heldNext, lostNext] = endpoint.mock.calls.map(([command]) => command);
     expect(held!.slot).not.toBe(lost!.slot);
@@ -83,11 +83,11 @@ describe("acquisition of a Use", () => {
       const sibling = await f.use("reader");
       f.host.admit.mockRejectedValueOnce(new RealmError(code, "not admitted"));
       await expect(f.use("reader", { id: "unadmitted" })).rejects.toMatchObject({ code });
-      await setImmediate();
-      expect(f.runtime.pendingProofs).toEqual([{ ...f.execution, useId: "unadmitted" }]);
+      await f.runtime.flush();
+      expect(f.exits).toEqual([{ ...f.execution, useId: "unadmitted" }]);
+      expect(f.withdrawn).toEqual([]);
       expect(await sibling.with(sibling.objects[0]!, files, read)).toBe("reader");
       await f.runtime.close();
-      expect(f.withdrawn).toEqual([]);
     },
   );
 
@@ -95,8 +95,8 @@ describe("acquisition of a Use", () => {
     const f = await readerFixture();
     const objects = [...f.objects("reader"), "withdrawn"];
     await expect(f.use("reader", { id: "stale", objects })).rejects.toMatchObject({ code: "stale_binding" });
-    await setImmediate();
-    expect(f.runtime.pendingProofs).toEqual([{ ...f.execution, useId: "stale" }]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ ...f.execution, useId: "stale" }]);
     await f.runtime.close();
   });
 
@@ -269,11 +269,13 @@ describe("work within a Use", () => {
     const closing = owner.close();
     expect(delegated.lifetime.closing).toBe(true);
     await setImmediate();
-    expect(f.runtime.pendingProofs).toEqual([]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([]);
     finish.resolve();
     expect(await working).toBe("reader");
     expect((await closing).status).toBe("released");
-    expect(f.runtime.pendingProofs).toEqual([delegated.scope, owner.scope]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([delegated.scope, owner.scope]);
     await f.runtime.close();
   });
 
@@ -282,7 +284,8 @@ describe("work within a Use", () => {
     const cancelled = await f.use("reader");
     const sibling = await f.use("reader");
     await f.fence(cancelled.scope);
-    expect(f.runtime.pendingProofs).toEqual([cancelled.scope]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([cancelled.scope]);
     expect(await sibling.with(sibling.objects[0]!, files, read)).toBe("reader");
     await f.runtime.close();
   });

@@ -107,11 +107,11 @@ it("covers a member by the exit of its execution, whatever the Host still has to
   const dropped = expect(f.publication.publish()).rejects.toMatchObject({ code: "closed" });
   await f.fence({ executionId: "author" });
   await dropped;
-  expect(f.runtime.pendingProofs).toEqual([{ executionId: "author" }]);
   reply.resolve();
   await setImmediate();
   await f.publication.withdraw();
   expect(f.host.withdraw).not.toHaveBeenCalled();
   expect(() => f.add()).toThrow(expect.objectContaining({ code: "stale_binding" }));
   await f.runtime.close();
+  expect(f.exits).toEqual([{ executionId: "author" }]);
 });

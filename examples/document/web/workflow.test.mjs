@@ -289,7 +289,6 @@ test("dynamic native publication exits through its original execution and resend
       onError(error) {
         sessionDiagnostics += String(error);
       },
-      proofCapacity: 128,
       load(plan, owner, modules) {
         owner.cleanup(() => {
           cleanups++;
@@ -322,10 +321,8 @@ test("dynamic native publication exits through its original execution and resend
     });
     await assert.rejects(session.close(), { code: "outcome_unknown" });
     assert.equal(cleanups, 1);
-    assert.deepEqual(session.pendingProofs, [owner]);
     await session.close();
     assert.equal(cleanups, 1, "proof retry must not repeat cleanup");
-    assert.equal(session.pendingProofs.length, 0);
     assert.deepEqual(
       proofs.filter((proof) => !proof.useId),
       [owner, owner],

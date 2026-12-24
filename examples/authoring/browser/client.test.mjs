@@ -213,13 +213,14 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
   });
 }
 
-async function emptyUnit() {
+async function ownerFixture(t, control) {
   const module = new TextEncoder().encode(
     'export const units = [{id:"empty", imports:{}, exports:{}, setup(){return {}}}];',
   );
   const digest = await sha256(module);
+  const owner = { executionId: "empty-execution" };
   const plan = {
-    executionId: "empty-execution",
+    ...owner,
     unit: {
       source: { installationId: "author", release: digest, unitId: "empty" },
       configurationJson: "{}",
@@ -228,30 +229,32 @@ async function emptyUnit() {
       exports: [],
     },
   };
-  return { module, plan };
-}
-
-test("a query closes only when its Use is released", async (t) => {
-  const { module, plan } = await emptyUnit();
-  const owner = { executionId: plan.executionId };
   const prepared = Promise.withResolvers();
-  const { client } = fixture(
+  const f = fixture(
     t,
     (path) => {
       if (path === plan.unit.module.path) return new Response(module);
     },
-    (method, input) => {
+    (method, input, signal) => {
       if (method === "poll" && input.after === undefined)
         return json({ realm, revision: "1", sealed: false, plans: [plan], fences: [] });
-      if (method === "ready") prepared.resolve();
       if (method === "snapshot") return json({ reads: [], candidates: [] });
-      if (method === "acquire") return json({ id: "use", owner, objects: [] });
+      if (method === "ready") prepared.resolve();
+      return control(method, input, signal);
     },
   );
   await prepared.promise;
+  return { ...f, owner };
+}
+
+const nothingSelected = { points: [], select: () => [] };
+
+test("a query closes only when its Use is released", async (t) => {
+  const { client, owner } = await ownerFixture(t, (method, input) => {
+    if (method === "acquire") return json({ id: "use", owner: input.owner, objects: [] });
+  });
   const task = client.query(owner, {
-    points: [],
-    select: () => [],
+    ...nothingSelected,
     call: async (use) => use.lifetime.cleanup(() => ({ status: "unconfirmed" }), "preview window"),
   });
   const cleanup = await task.run();
@@ -263,40 +266,52 @@ test("a query closes only when its Use is released", async (t) => {
   await task.close();
 });
 
+test("a query that lost its Use closes only when the Host has withdrawn that", async (t) => {
+  const asked = [];
+  const acknowledgement = Promise.withResolvers();
+  const { client, owner, release } = await ownerFixture(t, (method, input) => {
+    if (method === "acquire") {
+      asked.push(input.command);
+      throw new Error("acquisition reply lost");
+    }
+    if (method !== "withdraw") return;
+    asked.push(input);
+    return acknowledgement.promise;
+  });
+  release.push(() => acknowledgement.resolve(json(null)));
+  const task = client.query(owner, { ...nothingSelected, call: async () => {} });
+  await assert.rejects(task.run(), { code: "outcome_unknown" });
+  let closed = false;
+  const closing = task.close().then(() => {
+    closed = true;
+  });
+  await setImmediate();
+  assert.equal(closed, false);
+  acknowledgement.resolve(json(null));
+  await closing;
+  assert.deepEqual(asked, [asked[0], asked[0]]);
+});
+
 test("close keeps proof transport alive until the original execution is acknowledged", async (t) => {
-  const { module, plan } = await emptyUnit();
-  const prepared = Promise.withResolvers();
   const proving = Promise.withResolvers();
   const acknowledgement = Promise.withResolvers();
-  const { client, release } = fixture(
-    t,
-    (path) => {
-      if (path === plan.unit.module.path) return new Response(module);
-    },
-    (method, input, signal) => {
-      if (method === "poll" && input.after === undefined)
-        return json({ realm, revision: "1", sealed: false, plans: [plan], fences: [] });
-      if (method === "ready") prepared.resolve();
-      if (method !== "prove") return;
-      proving.resolve({ proof: input, signal });
-      return acknowledgement.promise;
-    },
-  );
+  const { client, owner, release } = await ownerFixture(t, (method, input, signal) => {
+    if (method !== "prove") return;
+    proving.resolve({ proof: input, signal });
+    return acknowledgement.promise;
+  });
   release.push(() => acknowledgement.resolve(json(null)));
-  await prepared.promise;
   let closed = false;
   const closing = client.close();
   closing.then(() => {
     closed = true;
   });
   const observed = await proving.promise;
-  assert.deepEqual(observed.proof, { executionId: "empty-execution" });
+  assert.deepEqual(observed.proof, owner);
   assert.equal(observed.signal.aborted, false);
   await setImmediate();
   assert.equal(closed, false);
-  assert.equal(client.session.pendingProofs.length, 1);
   acknowledgement.resolve(json(null));
   await closing;
-  assert.equal(client.session.pendingProofs.length, 0);
   assert.equal(observed.signal.aborted, true);
 });

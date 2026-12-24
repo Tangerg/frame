@@ -87,7 +87,6 @@ export function connectAuthor(
     transport: { endpoint: applicationURL(protocol.controlPath).href, credential, maximumMessageBytes },
     modules: { maximumBytes: protocol.maximumModuleBytes },
     preparationCapacity: 4,
-    proofCapacity: 128,
     onError: (error) => failures.report(error, observeError),
     seal: () => send(protocol.httpRequest("sealRealm", {})),
     async load(plan, owner, modules) {

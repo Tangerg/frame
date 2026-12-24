@@ -12,7 +12,7 @@ import { Runtime, type RuntimeOptions } from "./runtime.js";
 export type RealmTransport = Omit<HTTPControlOptions, "lifetime">;
 type OpenModule = (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
 
-export interface RealmOptions extends Pick<RuntimeOptions, "proofCapacity" | "remote">, PumpOptions {
+export interface RealmOptions extends Pick<RuntimeOptions, "remote">, PumpOptions {
   readonly transport: RealmTransport;
   readonly modules: { readonly maximumBytes: number } | OpenModule;
   /** Asks the Host to seal this Realm. Close calls it. */
@@ -43,7 +43,6 @@ export function connectRealm(options: RealmOptions) {
   const open = (transport: RealmTransport) => new HTTPControl({ ...transport, lifetime: transports });
   const runtime = new Runtime({
     control: open(options.transport),
-    proofCapacity: options.proofCapacity,
     load: (plan, lifetime) => (options.load ? options.load(plan, lifetime, modules) : modules.load(plan, lifetime)),
     remote: (binding, lifetime) => options.remote(binding, lifetime),
   });
@@ -64,9 +63,6 @@ export function connectRealm(options: RealmOptions) {
     get connection() {
       return runtime.connection;
     },
-    get pendingProofs() {
-      return runtime.pendingProofs;
-    },
     snapshot(points: readonly ContractRef[], signal?: AbortSignal): Promise<Snapshot> {
       return runtime.channel.control.request("snapshot", points, signal);
     },
@@ -74,7 +70,7 @@ export function connectRealm(options: RealmOptions) {
     acquireFrom: runtime.acquireFrom.bind(runtime),
     route: runtime.route.bind(runtime),
     publication: runtime.publication.bind(runtime),
-    flushProofs: runtime.flushProofs.bind(runtime),
+    flush: runtime.flush.bind(runtime),
     reconnect,
     close: retryable(async () => {
       if (runtime.connection === "closed" && options.resume) await reconnect(await options.resume());

@@ -32,12 +32,12 @@ function owned() {
 describe("admission of an approved plan", () => {
   it("runs nothing that the Host refuses and owes it the exit", async () => {
     const { setup, units } = owned();
-    const f = fixture(units, { proofCapacity: 1 });
+    const f = fixture(units);
     f.host.admit.mockRejectedValueOnce(new RealmError("stale_binding", "plan is no longer current"));
     await expect(f.runtime.prepare(plan("stale", "owned"))).rejects.toMatchObject({ code: "stale_binding" });
     expect(setup).not.toHaveBeenCalled();
-    expect(f.runtime.pendingProofs).toEqual([{ executionId: "stale" }]);
-    await f.runtime.flushProofs();
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ executionId: "stale" }]);
     await f.runtime.prepare(plan("current", "owned"));
     expect(setup).toHaveBeenCalledOnce();
     await f.runtime.close();
@@ -90,7 +90,6 @@ describe("preparation of an admitted plan", () => {
     });
     class Options implements RuntimeOptions {
       readonly control = f.control;
-      readonly proofCapacity = 1;
       readonly #calls: string[] = [];
 
       get calls() {
@@ -214,7 +213,8 @@ describe("preparation of an admitted plan", () => {
     });
     expect(open).not.toHaveBeenCalled();
     expect(setup).not.toHaveBeenCalled();
-    expect(f.runtime.pendingProofs).toEqual([{ executionId }]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ executionId }]);
     await f.runtime.close();
   });
 
@@ -253,7 +253,8 @@ describe("preparation of an admitted plan", () => {
       message: expect.stringContaining(problem),
     });
     expect(f.host.ready).not.toHaveBeenCalled();
-    expect(f.runtime.pendingProofs).toEqual([{ executionId: "author" }]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ executionId: "author" }]);
     await f.runtime.close();
   });
 
@@ -308,7 +309,8 @@ describe("preparation of an admitted plan", () => {
     f.host.ready.mockRejectedValueOnce(new RealmError("capacity", "ready report exceeds capacity"));
     await expect(f.runtime.prepare(plan("owned", "owned"))).rejects.toMatchObject({ code: "capacity" });
     expect(released).toHaveBeenCalledOnce();
-    expect(f.runtime.pendingProofs).toEqual([{ executionId: "owned" }]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ executionId: "owned" }]);
     await f.runtime.close();
   });
 
@@ -374,13 +376,15 @@ describe("preparation of an admitted plan", () => {
       await started.promise;
       await f.fence({ executionId: "consumer" });
       expect(released).not.toHaveBeenCalled();
-      expect(f.runtime.pendingProofs).toEqual([]);
+      await f.runtime.flush();
+      expect(f.exits).toEqual([]);
       finish.resolve();
       await ended;
       expect(calls.at(-1)).toBe(phase);
       expect(released).toHaveBeenCalledOnce();
       expect(f.host.ready).not.toHaveBeenCalled();
-      expect(f.runtime.pendingProofs).toEqual([{ executionId: "consumer" }]);
+      await f.runtime.flush();
+      expect(f.exits).toEqual([{ executionId: "consumer" }]);
       await f.runtime.close();
     },
   );
@@ -420,9 +424,10 @@ describe("exit of an execution", () => {
     await f.runtime.prepare(original);
     end();
     await setImmediate();
-    expect(f.runtime.pendingProofs).toEqual([{ executionId: "ending" }]);
     f.listed.plans = [original];
     expect(await f.runtime.poll()).toEqual([]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ executionId: "ending" }]);
     await f.runtime.close();
   });
 
@@ -440,7 +445,8 @@ describe("exit of an execution", () => {
     admission.resolve();
     await refused;
     expect(load.mock.calls.map(([{ executionId }]) => executionId)).toEqual(["provider", "replacement"]);
-    expect(f.runtime.pendingProofs).toEqual([{ executionId: "provider" }, { executionId: "consumer" }]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ executionId: "provider" }, { executionId: "consumer" }]);
     await f.runtime.close();
   });
 
@@ -451,9 +457,11 @@ describe("exit of an execution", () => {
     const use = await f.use("consumer");
     await f.fence({ executionId: "provider" });
     expect(await use.with(use.objects[0]!, text, (value) => value.text())).toBe("provider");
-    expect(f.runtime.pendingProofs).toEqual([]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([]);
     await f.fence({ executionId: "provider" }, { executionId: "consumer" });
-    expect(f.runtime.pendingProofs).toEqual([use.scope, { executionId: "consumer" }, { executionId: "provider" }]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([use.scope, { executionId: "consumer" }, { executionId: "provider" }]);
     await f.runtime.close();
   });
 
@@ -470,11 +478,13 @@ describe("exit of an execution", () => {
     await f.runtime.prepare(consumerPlan(f.objects("provider")[0]!));
     const sibling = await f.use("sibling");
     await f.fence({ executionId: "consumer" }, { executionId: "provider" });
-    expect(f.runtime.pendingProofs).toEqual([]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([]);
     expect(await sibling.with(sibling.objects[0]!, files, (value) => value.read())).toBe("sibling");
     resource.confirmReleased("the owner observed the release");
     await setImmediate();
-    expect(f.runtime.pendingProofs).toEqual([{ executionId: "consumer" }, { executionId: "provider" }]);
+    await f.runtime.flush();
+    expect(f.exits).toEqual([{ executionId: "consumer" }, { executionId: "provider" }]);
     await f.runtime.close();
   });
 });

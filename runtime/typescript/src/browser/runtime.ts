@@ -19,18 +19,17 @@ import { RealmObjects } from "./objects.js";
 import { Outbox } from "./outbox.js";
 import { openPublication, type Publication } from "./publication.js";
 import { openRoute, type EventRoute } from "./route.js";
-import { RealmScope } from "./scope.js";
+import { onRelease, RealmScope } from "./scope.js";
 import { openUse, type Use } from "./use.js";
 
 export interface RuntimeOptions extends UnitAdapters {
   readonly control: HostControl;
-  readonly proofCapacity: number;
 }
 
 export class Runtime {
   readonly close = retryable(() => this.#close());
   readonly #adapters: UnitAdapters;
-  readonly #outbox: Outbox;
+  readonly #outbox = new Outbox();
   readonly #commands = new Commands();
   readonly #objects = new RealmObjects();
   readonly #executions = new Map<string, BrowserExecution>();
@@ -43,7 +42,6 @@ export class Runtime {
 
   constructor(options: RuntimeOptions) {
     this.#adapters = options;
-    this.#outbox = new Outbox(options.proofCapacity);
     this.#channel = new ControlChannel(options.control);
   }
 
@@ -52,9 +50,6 @@ export class Runtime {
   }
   get connection(): ConnectionState {
     return this.#connection;
-  }
-  get pendingProofs(): readonly ExitScope[] {
-    return this.#outbox.proofs;
   }
 
   observeOutbox(recorded: () => void, signal: AbortSignal): void {
@@ -70,10 +65,8 @@ export class Runtime {
     const { executionId } = plan;
     let execution = this.#executions.get(executionId);
     if (!execution) {
-      const scope = this.#hold(
-        { executionId },
-        () => new Lifetime(`execution ${executionId}`),
-        () => this.#executions.delete(executionId),
+      const scope = this.#hold({ executionId }, new Lifetime(`execution ${executionId}`), () =>
+        this.#executions.delete(executionId),
       );
       execution = new BrowserExecution(plan, scope, this.#adapters, this.#objects);
       this.#executions.set(executionId, execution);
@@ -81,9 +74,9 @@ export class Runtime {
     await execution.prepare(() => this.#channel);
   }
 
-  #hold(name: ExitScope, open: () => Lifetime, settled: () => void): RealmScope {
-    Object.freeze(name);
-    return new RealmScope(name, this.#outbox.owe(name, open, settled));
+  #hold(name: ExitScope, lifetime: Lifetime, settled: () => void): RealmScope {
+    onRelease(lifetime, () => this.#outbox.record({ method: "prove", input: name }, settled));
+    return new RealmScope(Object.freeze(name), lifetime);
   }
 
   #scope({ executionId, useId }: ExitScope): RealmScope | undefined {
@@ -120,7 +113,8 @@ export class Runtime {
         await scope.admit(this.#channel);
         return openUse(scope, objects, this.#objects, () => this.assertConnected());
       } catch (error) {
-        scope.lifetime.beginClose();
+        // The caller may flush as soon as it knows of the failure.
+        await scope.lifetime.close();
         throw error;
       }
     });
@@ -135,16 +129,13 @@ export class Runtime {
       const received = await this.#channel.acquire((signal) => select(command, signal), abort);
       const { id, owner, objects } = captureProtocol("AcquiredUse", received);
       const { lifetime } = this.#servingScope(owner);
-      const scope = this.#hold(
-        { executionId: owner.executionId, useId: id },
-        () => lifetime.branch(`Use ${id}`),
-        () => this.#uses.delete(id),
-      );
+      const name = { executionId: owner.executionId, useId: id };
+      const scope = this.#hold(name, lifetime.branch(`Use ${id}`), () => this.#uses.delete(id));
       this.#uses.set(id, scope);
       this.#commands.release(command);
       return { scope, objects };
     } catch (error) {
-      this.#outbox.withdraw(command, () => this.#commands.release(command));
+      this.#outbox.record({ method: "withdraw", input: command }, () => this.#commands.release(command));
       throw error;
     }
   }
@@ -244,7 +235,7 @@ export class Runtime {
     return [...plans.values()];
   }
 
-  flushProofs(): Promise<void> {
+  flush(): Promise<void> {
     return this.#outbox.flush(() => this.#channel);
   }
 
@@ -256,7 +247,7 @@ export class Runtime {
     const exits = [...this.#executions.values()].map(({ scope }) => scope.lifetime.beginClose());
     await acquisitions;
     const outcomes = await Promise.all(exits.map((exit) => exit.settled()));
-    await this.flushProofs();
-    if (!this.#outbox.empty) throw unreleased(outcomes);
+    await this.flush();
+    if (this.#executions.size) throw unreleased(outcomes);
   }
 }

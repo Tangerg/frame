@@ -1,130 +1,72 @@
 import { expect, it, vi } from "vitest";
-import { Lifetime } from "@frame/sdk";
 import type { CommandID, ExitScope } from "../protocol.generated.js";
 import { ControlChannel } from "./control.js";
 import { Outbox } from "./outbox.js";
-import { fixture, hostControl, type HostMethods } from "./runtime.test.fixture.js";
+import { fixture, hostControl } from "./runtime.test.fixture.js";
 
-type Prove = HostMethods["prove"];
+type Acknowledge = (stated: ExitScope | CommandID) => Promise<void>;
 
-const channelTo = (prove: Prove) => new ControlChannel(hostControl({ ...fixture({}).host, prove }));
+const channelTo = (acknowledge: Acknowledge) =>
+  new ControlChannel(hostControl({ ...fixture({}).host, prove: acknowledge, withdraw: acknowledge }));
 
-function outboxFixture(capacity: number) {
-  const outbox = new Outbox(capacity);
-  return {
-    outbox,
-    owe(executionId: string) {
-      const scope: ExitScope = { executionId };
-      const settled = vi.fn();
-      return { scope, settled, lifetime: outbox.owe(scope, () => new Lifetime(executionId), settled) };
-    },
-  };
-}
+const first = { method: "prove", input: { executionId: "first" } } as const;
+const second = { method: "withdraw", input: { slot: 0, turn: 1 } } as const;
+const later = { method: "prove", input: { executionId: "later" } } as const;
 
-it("holds the place of a scope until its exit is acknowledged", async () => {
-  const { outbox, owe } = outboxFixture(1);
-  const { scope, settled, lifetime } = owe("original");
-  const open = vi.fn(() => new Lifetime("excess"));
-  const refused = () => outbox.owe({ executionId: "excess" }, open, () => {});
-  const full = expect.objectContaining({ name: "RealmError", code: "capacity" });
-  expect(refused).toThrow(full);
-  await lifetime.close();
-  expect(outbox.proofs).toEqual([scope]);
-  expect(refused).toThrow(full);
-  expect(open).not.toHaveBeenCalled();
-  expect(settled).not.toHaveBeenCalled();
-  await outbox.flush(() => channelTo(async () => {}));
-  expect(settled).toHaveBeenCalledOnce();
-  expect(outbox.proofs).toEqual([]);
-  expect(outbox.empty).toBe(true);
-  owe("next");
-  expect(outbox.empty).toBe(false);
-});
-
-it("joins one delivery, which states every exit in order and also takes those recorded meanwhile", async () => {
-  const { outbox, owe } = outboxFixture(3);
-  const [later, first, second] = [owe("later"), owe("first"), owe("second")];
-  await first.lifetime.close();
-  await second.lifetime.close();
+it("joins one delivery, which states everything in order and also takes what is recorded meanwhile", async () => {
+  const outbox = new Outbox();
   const acknowledgement = Promise.withResolvers<void>();
-  const prove = vi.fn<Prove>(() => acknowledgement.promise);
-  const channel = channelTo(prove);
+  const acknowledge = vi.fn<Acknowledge>(() => acknowledgement.promise);
+  const channel = channelTo(acknowledge);
+  for (const statement of [first, second]) outbox.record(statement, () => {});
   const delivery = outbox.flush(() => channel);
   expect(outbox.flush(() => channel)).toBe(delivery);
-  expect(prove).toHaveBeenCalledExactlyOnceWith(first.scope, expect.any(AbortSignal));
-  await later.lifetime.close();
+  expect(acknowledge).toHaveBeenCalledExactlyOnceWith(first.input, expect.any(AbortSignal));
+  outbox.record(later, () => {});
   acknowledgement.resolve();
   await delivery;
-  expect(prove.mock.calls.map(([scope]) => scope)).toEqual([first.scope, second.scope, later.scope]);
-  expect(outbox.empty).toBe(true);
-});
-
-it("states exits and withdrawals in the order in which they became true", async () => {
-  const { outbox, owe } = outboxFixture(3);
-  const [first, second] = [owe("first"), owe("second")];
-  const command: CommandID = { slot: 0, turn: 1 };
-  const withdrawn = vi.fn();
-  await first.lifetime.close();
-  outbox.withdraw(command, withdrawn);
-  await second.lifetime.close();
-  expect(outbox.proofs).toEqual([first.scope, second.scope]);
-  const stated: unknown[] = [];
-  const state = async (input: unknown) => void stated.push(input);
-  const channel = new ControlChannel(hostControl({ ...fixture({}).host, prove: state, withdraw: state }));
-  await outbox.flush(() => channel);
-  expect(stated).toEqual([first.scope, command, second.scope]);
-  expect(withdrawn).toHaveBeenCalledOnce();
-  expect(outbox.empty).toBe(true);
+  expect(acknowledge.mock.calls.map(([stated]) => stated)).toEqual([first.input, second.input, later.input]);
 });
 
 it("never joins a delivery that has ended", async () => {
-  const outbox = new Outbox(1);
-  const prove = vi.fn<Prove>(async () => {});
-  const channel = channelTo(prove);
-  const flush = () => void outbox.flush(() => channel);
-  const lifetime = new Lifetime("original");
-  lifetime.observeExit(flush);
-  outbox.owe(
-    { executionId: "original" },
-    () => lifetime,
-    () => {},
-  );
-  outbox.recorded.addEventListener("recorded", flush);
-  await lifetime.close();
-  await vi.waitFor(() => expect(outbox.empty).toBe(true));
-  expect(prove).toHaveBeenCalledOnce();
-});
-
-it("keeps an unacknowledged exit and what follows it for the next delivery", async () => {
-  const { outbox, owe } = outboxFixture(2);
-  const [first, second] = [owe("first"), owe("second")];
-  await first.lifetime.close();
-  await second.lifetime.close();
-  const prove = vi.fn<Prove>(async () => {});
-  const failure = new Error("acknowledgement lost");
-  prove.mockRejectedValueOnce(failure);
-  const channel = channelTo(prove);
-  await expect(outbox.flush(() => channel)).rejects.toBe(failure);
-  expect(outbox.proofs).toEqual([first.scope, second.scope]);
+  const outbox = new Outbox();
+  const acknowledge = vi.fn<Acknowledge>(async () => {});
+  const channel = channelTo(acknowledge);
+  void outbox.flush(() => channel);
+  outbox.record(first, () => {});
   await outbox.flush(() => channel);
-  expect(prove.mock.calls.map(([scope]) => scope)).toEqual([first.scope, first.scope, second.scope]);
-  expect(first.settled).toHaveBeenCalledOnce();
+  expect(acknowledge).toHaveBeenCalledOnce();
 });
 
-it("states an exit again over the channel that replaced its retired one", async () => {
-  const { outbox, owe } = outboxFixture(1);
-  const { scope, settled, lifetime } = owe("original");
-  await lifetime.close();
+it("keeps what the Host has not acknowledged, and what follows it, for the next delivery", async () => {
+  const outbox = new Outbox();
+  const failure = new Error("acknowledgement lost");
+  const acknowledge = vi.fn<Acknowledge>(async () => {});
+  acknowledge.mockRejectedValueOnce(failure);
+  const channel = channelTo(acknowledge);
+  const settled = vi.fn();
+  for (const statement of [first, second]) outbox.record(statement, () => settled(statement));
+  await expect(outbox.flush(() => channel)).rejects.toBe(failure);
+  expect(settled).not.toHaveBeenCalled();
+  await outbox.flush(() => channel);
+  expect(acknowledge.mock.calls.map(([stated]) => stated)).toEqual([first.input, first.input, second.input]);
+  expect(settled.mock.calls).toEqual([[first], [second]]);
+});
+
+it("repeats a statement over the channel that replaced its retired one", async () => {
+  const outbox = new Outbox();
+  const settled = vi.fn();
+  outbox.record(first, settled);
   const late = Promise.withResolvers<void>();
   const retired = channelTo(() => late.promise);
-  const prove = vi.fn<Prove>(async () => {});
+  const acknowledge = vi.fn<Acknowledge>(async () => {});
   let channel = retired;
   const delivery = outbox.flush(() => channel);
-  channel = channelTo(prove);
+  channel = channelTo(acknowledge);
   retired.retire();
   await delivery;
   late.resolve();
   await late.promise;
-  expect(prove).toHaveBeenCalledExactlyOnceWith(scope, expect.any(AbortSignal));
+  expect(acknowledge).toHaveBeenCalledExactlyOnceWith(first.input, expect.any(AbortSignal));
   expect(settled).toHaveBeenCalledOnce();
 });

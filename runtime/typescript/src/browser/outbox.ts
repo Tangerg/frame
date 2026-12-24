@@ -1,51 +1,17 @@
-import type { Lifetime } from "@frame/sdk";
 import type { CommandID, ExitScope } from "../protocol.generated.js";
 import type { ControlChannel } from "./control.js";
-import { positiveInteger, RealmError } from "./error.js";
-import { onRelease } from "./scope.js";
 
 type Statement =
   { readonly method: "prove"; readonly input: ExitScope } | { readonly method: "withdraw"; readonly input: CommandID };
 
 export class Outbox {
   readonly recorded = new EventTarget();
-  readonly #capacity: number;
-  readonly #running = new Set<ExitScope>();
   readonly #pending = new Map<Statement, () => void>();
   #delivery?: Promise<void>;
 
-  constructor(capacity: number) {
-    this.#capacity = positiveInteger(capacity, "proofCapacity");
-  }
-
-  owe(scope: ExitScope, open: () => Lifetime, settled: () => void): Lifetime {
-    if (this.#running.size + this.#pending.size >= this.#capacity)
-      throw new RealmError("capacity", `the page already has ${this.#capacity} executions and Uses (proofCapacity)`);
-    const lifetime = open();
-    this.#running.add(scope);
-    onRelease(lifetime, () => {
-      this.#running.delete(scope);
-      this.#record({ method: "prove", input: scope }, settled);
-    });
-    return lifetime;
-  }
-
-  withdraw(command: CommandID, settled: () => void): void {
-    this.#record({ method: "withdraw", input: command }, settled);
-  }
-
-  #record(statement: Statement, settled: () => void): void {
+  record(statement: Statement, settled: () => void): void {
     this.#pending.set(statement, settled);
     this.recorded.dispatchEvent(new Event("recorded"));
-  }
-
-  get proofs(): readonly ExitScope[] {
-    const proofs: ExitScope[] = [];
-    for (const { method, input } of this.#pending.keys()) if (method === "prove") proofs.push(input);
-    return Object.freeze(proofs);
-  }
-  get empty(): boolean {
-    return this.#running.size + this.#pending.size === 0;
   }
 
   flush(channel: () => ControlChannel): Promise<void> {

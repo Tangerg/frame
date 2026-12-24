@@ -62,6 +62,10 @@ that create something, `Publish` and `Acquire`, therefore carry a `CommandID`.
 One Runtime must issue all commands of a Realm.
 [protocol.go](protocol.go) describes every message.
 
+The Runtime withdraws every acquisition that failed in its page, for example because
+the answer was lost. Until that request arrives, the Host keeps the Use and its
+approval open.
+
 ## Failed requests
 
 A page gets the code of the failure and, if the request itself is wrong or the
@@ -84,8 +88,8 @@ A request that fails only because its page has left is not logged.
 | `MaxPending` | Executions of all Realms whose exit is owed. | 4096 |
 | `MaxMessageBytes` | One control message. A plan or Use is refused when the pending work of its Realm would no longer fit into one. | 4 MiB |
 
-The `MaxRequestBytes` of the SQLite store also limits the approval of each
-execution and Use.
+`Limits.MaxUses` of the Host bounds the open Uses. The `MaxRequestBytes` of the SQLite
+store also limits the approval of each execution and Use.
 
 ## Types for your own API
 

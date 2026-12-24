@@ -119,23 +119,20 @@ func (p *realmProcess) matches(next candidate) bool {
 func startRealm(node, script string, candidate candidate, credentials browser.Credentials, destroyed func() error, diagnostics io.Writer) (*realmProcess, error) {
 	command := exec.Command(node, script)
 	command.Stderr = diagnostics
-	input, err := command.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
-		_ = input.Close()
 		return nil, err
 	}
 	command.Stdout = writer
-	if err := command.Start(); err != nil {
-		_ = input.Close()
-		_ = reader.Close()
-		_ = writer.Close()
-		return nil, err
+	// Only Start closes the child's end of this pipe, so nothing may come between them.
+	input, err := command.StdinPipe()
+	if err == nil {
+		err = command.Start()
 	}
 	_ = writer.Close()
+	if err != nil {
+		return nil, errors.Join(err, reader.Close())
+	}
 	p := newRealmProcess(candidate, credentials, input, command.Process.Pid)
 	located := operation.NewCompletion[realmLocation]()
 	go p.read(reader, located)

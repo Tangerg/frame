@@ -47,10 +47,10 @@ export class HTTPControl implements HostControl {
     this.#endpoint = endpoint.href;
     this.#credential = credential;
     this.#maximumMessageBytes = positiveInteger(maximumMessageBytes, "maximumMessageBytes");
-    this.#lifetime = lifetime.branch("the connection to the Host");
     const nativeFetch = globalThis.fetch;
     this.#fetch =
       fetchRequest && fetchRequest !== nativeFetch ? fetchRequest.bind(options) : nativeFetch.bind(globalThis);
+    this.#lifetime = lifetime.branch("the connection to the Host");
     this.#lifetime.cleanup(() => {
       this.#credential = "";
     }, "the credential");

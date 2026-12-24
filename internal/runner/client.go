@@ -143,6 +143,8 @@ func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	return dialControl(ctx, filepath.Join(directory, filepath.Base(c.socket)))
 }
 
+// exchange lets the end of ctx close the connection. With an answer, the caller
+// gets the connection back open, and ctx no longer affects it.
 func (c controlConnection) exchange(ctx context.Context, request []byte) ([]byte, error) {
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, errors.Join(ErrNotDispatched, err)
@@ -155,6 +157,9 @@ func (c controlConnection) exchange(ctx context.Context, request []byte) ([]byte
 	line, err := c.readLine()
 	if err != nil {
 		return nil, controlTransportError(ctx, err)
+	}
+	if !stop() {
+		return nil, frame.ContextError(ctx)
 	}
 	return line, nil
 }

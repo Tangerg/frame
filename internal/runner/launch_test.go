@@ -524,8 +524,9 @@ func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 
 type cancellationControlConnection struct {
 	net.Conn
-	onWrite func()
-	onRead  func()
+	onWrite  func()
+	onRead   func()
+	onAnswer func()
 }
 
 func (c cancellationControlConnection) Write(data []byte) (int, error) {
@@ -539,13 +540,17 @@ func (c cancellationControlConnection) Read(data []byte) (int, error) {
 	if c.onRead != nil {
 		c.onRead()
 	}
-	return c.Conn.Read(data)
+	n, err := c.Conn.Read(data)
+	if c.onAnswer != nil {
+		c.onAnswer()
+	}
+	return n, err
 }
 
 func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
 	request := encoded(t, identityMethod, noParameters{})
 	for _, category := range []error{context.Canceled, context.DeadlineExceeded} {
-		for _, stage := range []string{"before-write", "write", "read"} {
+		for _, stage := range []string{"before-write", "write", "read", "answered"} {
 			t.Run(category.Error()+"/"+stage, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					cause := errors.New("caller stopped waiting for runner control")
@@ -582,16 +587,24 @@ func TestControlExchangePreservesCancellationAtIOBoundaries(t *testing.T) {
 							_, err := bufio.NewReader(peer).ReadString('\n')
 							peerRead <- err
 						}()
+					case "answered":
+						connection.onAnswer = func() {
+							trigger()
+							<-ctx.Done()
+							synctest.Wait()
+						}
+						go func() {
+							if _, err := bufio.NewReader(peer).ReadString('\n'); err == nil {
+								_, _ = io.WriteString(peer, "{\"result\":\"runner\"}\n")
+							}
+						}()
 					}
 					_, err := newControlConnection(connection).exchange(ctx, request)
 					if !errors.Is(err, category) || !errors.Is(err, cause) {
 						t.Fatalf("control exchange lost cancellation category or cause: %v", err)
 					}
-					if stage == "before-write" {
-						testcheck.ErrorIs(t, err, ErrNotDispatched, "pre-write cancellation")
-					} else if errors.Is(err, ErrNotDispatched) || !errors.Is(err, io.ErrClosedPipe) {
-						t.Fatalf("I/O cancellation lost uncertain dispatch or original I/O error: %v", err)
-					}
+					testcheck.Equal(t, errors.Is(err, ErrNotDispatched), stage == "before-write", "only an unsent request is certainly not dispatched")
+					testcheck.Equal(t, errors.Is(err, io.ErrClosedPipe), stage == "write" || stage == "read", "interrupted I/O keeps its error")
 					if peerRead != nil {
 						testcheck.ErrorIs(t, <-peerRead, nil, "read cancellation happened before request delivery")
 					}

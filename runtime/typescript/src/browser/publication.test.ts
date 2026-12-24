@@ -1,9 +1,13 @@
 import { setImmediate } from "node:timers/promises";
-import { expect, it, vi } from "vitest";
-import { contribution, defineUnit } from "@frame/sdk";
-import type { CommandID } from "../protocol.generated.js";
+import { expect, it } from "vitest";
+import { contribution, defineUnit, Lifetime } from "@frame/sdk";
+import { Commands } from "./command.js";
+import { ControlChannel } from "./control.js";
 import { RealmError } from "./error.js";
+import { RealmObjects } from "./objects.js";
+import { openPublication } from "./publication.js";
 import { additions, fixture, plan } from "./runtime.test.fixture.js";
+import { RealmScope } from "./scope.js";
 
 const read = (value: { value: string }) => value.value;
 
@@ -91,16 +95,47 @@ it("lets a new member take the next turn only after the Host has withdrawn the o
   await f.runtime.close();
 });
 
-it("takes no command for a member that its execution has no room for", async () => {
+it("keeps a member that finds no free command until it is published or withdrawn", async () => {
+  const { host, control } = fixture({});
+  const commands = new Commands();
+  const taken = Array.from({ length: 2 ** 16 }, () => commands.take());
+  const lifetime = new Lifetime("the publisher", { tasks: 1, resources: 1 });
+  const publisher = new RealmScope({ executionId: "publisher" }, lifetime);
+  const open = () =>
+    openPublication(
+      publisher,
+      additions,
+      "added",
+      contribution({ title: "added" }, { value: "added" }),
+      new RealmObjects(),
+      commands,
+      { channel: new ControlChannel(control), assertConnected() {} },
+    );
+  const full = expect.objectContaining({ code: "capacity" });
+
+  const withdrawn = open();
+  await expect(withdrawn.publish()).rejects.toEqual(full);
+  expect(open).toThrow(full);
+  await withdrawn.withdraw();
+  await setImmediate();
+
+  const published = open();
+  await expect(published.publish()).rejects.toEqual(full);
+  expect(host.publish).not.toHaveBeenCalled();
+  commands.release(taken[7]!);
+  await published.publish();
+  expect(host.publish.mock.calls).toEqual([
+    [expect.objectContaining({ command: { slot: 7, turn: 2 } }), expect.anything()],
+  ]);
+  await lifetime.close();
+});
+
+it("withdraws a member that was never published without the Host", async () => {
   const f = await publicationFixture();
-  let members = 1;
-  const fill = () => {
-    for (; ; members++) f.add();
-  };
-  expect(fill).toThrow(expect.objectContaining({ code: "capacity" }));
-  const select = vi.fn(async (_command: CommandID) => f.acquired("author"));
-  await expect(f.runtime.acquireFrom(select)).rejects.toMatchObject({ code: "capacity" });
-  expect(select.mock.calls).toEqual([[{ slot: members, turn: 1 }, expect.anything()]]);
+  f.runtime.disconnect();
+  await f.publication.withdraw();
+  expect(f.host.withdraw).not.toHaveBeenCalled();
+  await expect(f.publication.publish()).rejects.toMatchObject({ code: "closed" });
   await f.runtime.close();
 });
 

@@ -77,8 +77,9 @@ the request. Until the Host has recorded the withdrawal, it can still hold the U
 `session.route` delivers a native event from one member of a Use to another. It
 needs the grant that `Bridge.Route` returns.
 
-`session.publication` adds a member to a point after its unit has started. The unit
-must declare the point, and the name must be new in this execution.
+`session.publication` creates a member for a point after its unit has started, and
+its `publish()` adds the member. The unit must declare the point, and the name must
+be new in this execution.
 
 ## Modules
 

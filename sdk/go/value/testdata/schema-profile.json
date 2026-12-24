@@ -420,7 +420,8 @@
       "a+b.c-1:~_-.!$&'()*+,;=",
       "data:text/plain,x%20y",
       "https://a:b@[2001:db8::1]:65535/x%20y?q=:@/?#:@/?",
-      "custom://[::ffff:192.0.2.1]:0/"
+      "custom://[::ffff:192.0.2.1]:0/",
+      "urn:x\ufeffy"
     ],
     "rejects": [
       "urn:x　y",
@@ -440,7 +441,7 @@
       "ftp:/path",
       "1a:b",
       "https://a]",
-      "http://example.com:65537/",
+      "http://example.com:65536/",
       "file://host:8/x",
       "file://user@host/x",
       "file://@host/x",

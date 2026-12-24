@@ -82,8 +82,9 @@ branch `dependsOn` the second.
 
 If a cleanup fails, the outcome is `unconfirmed`, and the providers of this lifetime
 stay open. The code that knows when the resource is gone then calls
-`confirmReleased` on its `Cleanup`. `wait()` waits until everything is released. The
-signal of `close` and `wait` ends only the waiting.
+`confirmReleased` on its `Cleanup`, and the close goes on. Another `close()` returns
+the new outcome, and `wait()` waits until everything is released. The signal of
+`close` and `wait` ends only the waiting.
 
 A lifetime accepts 4096 running tasks, 4096 cleanups and 256 branches, unless its
 constructor receives other limits.

@@ -260,7 +260,6 @@ test("a query closes only when its Use is released", async (t) => {
     message: "the release of preview window is not confirmed",
   });
   cleanup.confirmReleased("the window is closed");
-  await setImmediate();
   await task.close();
 });
 

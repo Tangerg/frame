@@ -88,6 +88,49 @@ describe("structured lifetime", () => {
     expect(order).toEqual(["consumer", "provider"]);
   });
 
+  const dependentOn = (owner: Lifetime) => {
+    const dependent = new Lifetime("dependent");
+    dependent.dependsOn(owner);
+    return dependent;
+  };
+  const holders: [string, (owner: Lifetime) => Lifetime][] = [
+    ["itself", (owner) => owner],
+    ["a branch", (owner) => owner.branch("branch")],
+    ["a dependent", dependentOn],
+  ];
+  it.each(holders)("closes on once a release is confirmed in %s", async (_name, open) => {
+    const owner = new Lifetime("owner");
+    const holder = open(owner);
+    const cleaning = deferred<void>();
+    holder.cleanup(() => cleaning.promise, "provider");
+    const consumer = holder.cleanup(() => ({ status: "unconfirmed" }), "consumer");
+    holder.beginClose();
+    expect((await owner.close()).status).toBe("unconfirmed");
+    consumer.confirmReleased("the consumer has stopped");
+    const closing = owner.close();
+    cleaning.resolve();
+    expect((await closing).status).toBe("released");
+  });
+
+  it("does not settle while a branch closes on", async () => {
+    const owner = new Lifetime("owner");
+    const [first, second] = [deferred<void>(), deferred<void>()];
+    const dependent = dependentOn(owner);
+    dependent.cleanup(() => first.promise);
+    dependent.beginClose();
+    const branch = owner.branch("branch");
+    branch.cleanup(() => second.promise, "provider");
+    const consumer = branch.cleanup(() => ({ status: "unconfirmed" }), "consumer");
+    const closing = owner.close();
+    expect((await branch.close()).status).toBe("unconfirmed");
+    consumer.confirmReleased("the consumer has stopped");
+    first.resolve();
+    await dependent.wait();
+    await setImmediate();
+    second.resolve();
+    expect((await closing).status).toBe("released");
+  });
+
   it("finishes independent branches while retaining a failed branch and parent dependencies", async () => {
     const owner = new Lifetime("owner");
     const order: string[] = [];

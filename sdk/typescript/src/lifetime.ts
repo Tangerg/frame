@@ -119,7 +119,7 @@ const UNSETTLED: CloseOutcome = Object.freeze({
 class ExitRecord {
   readonly view: Exit;
   #outcome = UNSETTLED;
-  #published = false;
+  #progress: "sealed" | "draining" | "settled" = "sealed";
   readonly #observers = new ExitObservers();
 
   constructor() {
@@ -137,6 +137,9 @@ class ExitRecord {
   get outcome(): CloseOutcome {
     return this.#outcome;
   }
+  get running(): boolean {
+    return this.#progress !== "settled";
+  }
 
   settled(signal?: AbortSignal): Promise<CloseOutcome> {
     return this.#waitFor(false, signal);
@@ -148,7 +151,7 @@ class ExitRecord {
 
   #waitFor(terminal: boolean, signal?: AbortSignal): Promise<CloseOutcome> {
     if (signal?.aborted) return Promise.reject(abortReason(signal));
-    if (this.#published && (!terminal || this.#outcome.status === "released")) return Promise.resolve(this.#outcome);
+    if (!this.running && (!terminal || this.#outcome.status === "released")) return Promise.resolve(this.#outcome);
     return new Promise((resolve, reject) => {
       const abort = () => {
         unsubscribe();
@@ -169,10 +172,15 @@ class ExitRecord {
     return this.#observers.subscribe(observer);
   }
 
+  startDraining(): boolean {
+    if (this.#progress === "draining" || this.#outcome.status === "released") return false;
+    this.#progress = "draining";
+    return true;
+  }
+
   publish(outcome: CloseOutcome): void {
-    if (this.#outcome.status === "released") return;
     this.#outcome = outcome;
-    this.#published = true;
+    this.#progress = "settled";
     this.#observers.publish(outcome);
   }
 }
@@ -244,8 +252,7 @@ export class Lifetime {
   #failures: Failure[] = [];
   #omittedFailures = 0;
   #exit?: ExitRecord;
-  #draining = false;
-  #parentRelease?: (outcome: CloseOutcome) => void;
+  #parent?: Lifetime;
   #providers = new Set<Lifetime>();
   #dependents = new Set<Lifetime>();
   readonly #exitObservers = new ExitObservers();
@@ -364,16 +371,17 @@ export class Lifetime {
       throw new FrameError("capacity", `${this.label} already has ${this.#limits.children} children`);
     const child = new Lifetime(label, this.#limits);
     this.#children.add(child);
-    child.#parentRelease = (outcome) => {
-      this.#children.delete(child);
-      for (const item of outcome.failures) {
-        if (this.#failures.length < MAX_CLOSE_FAILURES) this.#failures.push(item);
-        else this.#omittedFailures++;
-      }
-      this.#omittedFailures += outcome.omittedFailures;
-      this.#resume();
-    };
+    child.#parent = this;
     return child;
+  }
+
+  #childReleased(child: Lifetime, { failures, omittedFailures }: CloseOutcome): void {
+    this.#children.delete(child);
+    for (const item of failures) {
+      if (this.#failures.length < MAX_CLOSE_FAILURES) this.#failures.push(item);
+      else this.#omittedFailures++;
+    }
+    this.#omittedFailures += omittedFailures;
   }
 
   /** The provider cannot finish closing before this lifetime does. */
@@ -421,17 +429,26 @@ export class Lifetime {
   }
 
   #resume(): void {
-    if (!this.#exit || this.#exit.outcome.status === "released" || this.#draining) return;
-    this.#draining = true;
-    void this.#drain();
+    const draining: Lifetime[] = [];
+    const pending: Lifetime[] = [this];
+    for (const owner of pending) {
+      if (!owner.#exit?.startDraining()) continue;
+      draining.push(owner);
+      // They wait for this lifetime, so they have not settled either.
+      if (owner.#parent) pending.push(owner.#parent);
+      pending.push(...owner.#providers);
+    }
+    for (const owner of draining) void owner.#drain();
+  }
+
+  #stillClosing(): Lifetime[] {
+    return [...this.#children, ...this.#dependents].filter((other) => other.#exit?.running);
   }
 
   async #drain(): Promise<void> {
     await Promise.allSettled(this.#tasks);
-    await Promise.all([...this.#children].map((child) => child.close()));
-    await Promise.all(
-      [...this.#dependents].filter((dependent) => dependent.closing).map((dependent) => dependent.close()),
-    );
+    for (let others = this.#stillClosing(); others.length > 0; others = this.#stillClosing())
+      await Promise.all(others.map((other) => other.close()));
     while (this.#children.size === 0 && this.#dependents.size === 0 && this.#resources.length) {
       const resource = this.#resources.at(-1)!;
       await resource.attempt((error) => this.#record("cleanup", resource.label, error));
@@ -447,7 +464,6 @@ export class Lifetime {
       failures: Object.freeze([...this.#failures]),
       omittedFailures: this.#omittedFailures,
     });
-    this.#draining = false;
     this.#exit!.publish(outcome);
     this.#exitObservers.publish(outcome);
     if (outcome.status === "released") {
@@ -455,14 +471,10 @@ export class Lifetime {
       this.#resources = [];
       this.#children.clear();
       this.#failures = [];
-      for (const provider of this.#providers) {
-        provider.#dependents.delete(this);
-        provider.#resume();
-      }
+      for (const provider of this.#providers) provider.#dependents.delete(this);
       this.#providers.clear();
-      const releaseParent = this.#parentRelease;
-      this.#parentRelease = undefined;
-      releaseParent?.(outcome);
+      if (this.#parent) this.#parent.#childReleased(this, outcome);
+      this.#parent = undefined;
     }
   }
 }

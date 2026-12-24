@@ -1,4 +1,3 @@
-import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { contribution, defineUnit, Event, Point, type Cleanup } from "@frame/sdk";
 import { expectCollected } from "../../../../scripts/testdata/retention.test.fixture.js";
@@ -190,7 +189,6 @@ describe("closing a Runtime", () => {
     });
     expect(f.exits).toEqual([{ executionId: "reader" }]);
     resource.confirmReleased("the owner observed the release");
-    await setImmediate();
     await f.runtime.close();
     expect(f.exits).toEqual([{ executionId: "reader" }, { executionId: "owned" }]);
   });

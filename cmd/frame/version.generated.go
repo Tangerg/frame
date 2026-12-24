@@ -2,6 +2,6 @@
 
 package main
 
-const artifactVersion = "v0.31.0"
+const artifactVersion = "v0.32.0"
 const artifactGoVersion = "1.27.5"
 const artifactModule = "github.com/Tangerg/frame"

@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -172,7 +173,8 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, plan fra
 	}
 	if err := b.registerUse(ctx, use); err != nil {
 		held.Lifetime().BeginClose(err)
-		return AcquiredUse{}, err
+		_, closeErr := held.Close(context.WithoutCancel(ctx))
+		return AcquiredUse{}, errors.Join(err, closeErr)
 	}
 	return use.acquired, nil
 }

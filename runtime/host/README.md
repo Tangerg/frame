@@ -90,7 +90,8 @@ Set `UseConfig.ExecutionID` only for an execution that can outlive the Host. Suc
 a Use closes in two steps: it releases its resources, then it settles its stored
 approval. If the settlement fails, `Use.Close` returns
 `frame.ErrUnconfirmedRelease`, and another call tries again. `Use.WaitRetired`
-waits for both steps across retries. `Host.ObserveUse` reports them separately.
+waits for both steps across retries. `Host.ObserveUse` reports them separately. A
+failed acquisition takes both steps before it returns.
 
 ### Withdraw an instance
 

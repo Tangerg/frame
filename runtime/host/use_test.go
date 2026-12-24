@@ -673,6 +673,32 @@ func TestUnpublishedUseKeepsItsOriginalSettlement(t *testing.T) {
 	}
 }
 
+func TestARefusedAcquisitionReturnsAfterItsSettlement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(testContext(t))
+		defer cancel()
+		protection := &reservedUseProtection{releases: make(chan recordedUseRelease)}
+		protection.approve = func() (framehost.CommitState, error) {
+			cancel()
+			return framehost.Committed, nil
+		}
+		host := testHost(t, framehost.Config{Authority: protectionAuthority(protection)})
+		root, _ := installCleanupProbe(t, host, "provider", "provider resource")
+		owner, scope := ownerAndScope(t, host)
+		refused := make(chan error, 1)
+		go func() {
+			_, err := acquire(ctx, host, framehost.PlanRequest{Realm: "realm", UnitRoots: []frame.UnitRef{root}}, framehost.UseConfig{Owner: owner, Scope: scope, ExecutionID: "execution"})
+			refused <- err
+		}()
+		synctest.Wait()
+		if len(refused) != 0 {
+			t.Error("the acquisition was refused before its approval was settled")
+		}
+		<-protection.releases
+		testcheck.ErrorIs(t, <-refused, context.Canceled, "acquisition that was cancelled after its approval")
+	})
+}
+
 func TestUseReservesLocalCapacityBeforeProtection(t *testing.T) {
 	for _, hostFull := range []bool{false, true} {
 		name := "owner capacity"

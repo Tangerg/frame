@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -330,9 +331,13 @@ func (h *hostState) acquirePrepared(ctx context.Context, plan *capturedPlan, con
 	published := false
 	defer func() {
 		close(use.admissionConcluded)
-		if !published {
-			use.lifetime.BeginClose(err)
+		if published {
+			return
 		}
+		use.lifetime.BeginClose(err)
+		// The caller does not get the Use and so cannot wait for its release.
+		_, releaseErr := use.retirement.Start().Wait(context.Background())
+		err = errors.Join(err, releaseErr)
 	}()
 	context.AfterFunc(use.lifetime.Context(), func() { use.retirement.Start() })
 	err = h.admission.Admit(ctx, func(admitted context.Context) error {

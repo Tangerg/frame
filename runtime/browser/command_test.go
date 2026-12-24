@@ -163,6 +163,21 @@ func TestNothingRemainsOfAWithdrawnCommand(t *testing.T) {
 	}
 }
 
+func TestARefusedAcquisitionLeavesNoApproval(t *testing.T) {
+	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "store.db"), true, func(config *browser.BridgeConfig) { config.MaxMessageBytes = 4096 })
+	plan := e.start("view")
+	accepted := 0
+	for {
+		_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, e.selectionRequest(plan))
+		if errors.Is(err, frame.ErrCapacity) {
+			break
+		}
+		testcheck.NoError(t, err)
+		accepted++
+	}
+	testcheck.Equal(t, len(e.unreleased()), accepted, "approvals after a refused acquisition")
+}
+
 func TestWithdrawalFinishesWhatAnInterruptedOneLeft(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	request := e.dynamicMember(e.start("publisher"))

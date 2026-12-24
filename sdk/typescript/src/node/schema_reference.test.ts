@@ -74,12 +74,24 @@ describe("admitted schema reference graph", () => {
 
 it.each([
   [
-    "inside allOf",
-    { allOf: [{ properties: { count: { type: "integer" } } }] },
-    { count: "2" },
-    /^\/count does not satisfy "type": "integer"$/,
+    "of a member inside an item",
+    { items: { properties: { "a/b": { type: "integer" } } } },
+    [{ "a/b": 1 }, { "a/b": "2" }],
+    /^\/1\/a~1b does not satisfy "type": "integer"$/,
   ],
   ["against a closed object", { additionalProperties: false }, { extra: 1 }, /^\/extra is not allowed$/],
+  [
+    "of allOf, not of a branch that anyOf lets fail",
+    { anyOf: [{ type: "string" }, { type: "integer" }], allOf: [{ minimum: 3 }] },
+    1,
+    /^the value does not satisfy "minimum": 3$/,
+  ],
+  [
+    "of the branch that if selects",
+    { if: { type: "string" }, else: { minimum: 3 } },
+    1,
+    /^the value does not satisfy "minimum": 3$/,
+  ],
   [
     "with the start of a long operand",
     { enum: ["x".repeat(1000)] },

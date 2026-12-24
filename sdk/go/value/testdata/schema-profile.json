@@ -27,6 +27,14 @@
   },
   {
     "admitted": true,
+    "digest": "6b14e104f488844520c90a5bd28a9a81c41e99a3ea0c4825960ddc74b338e57c",
+    "name": "every branch of allOf applies beside the other keywords",
+    "schema": { "type": "integer", "allOf": [{ "minimum": 1 }, { "maximum": 3 }] },
+    "accepts": [1, 3],
+    "rejects": [0, 4, 1.5]
+  },
+  {
+    "admitted": true,
     "digest": "922756aea93357c5fdb4443952ae9b8ccaed863bc152b9e30f7e4d596cb55dfe",
     "name": "each item has its own composition verdict alongside array constraints",
     "schema": {

@@ -55,9 +55,11 @@ function unimplemented(key: string): never {
 }
 
 type Predicate = (value: JSONValue) => boolean;
-type Verdicts = ReadonlyMap<number, boolean>;
-type Condition = (results: Verdicts) => boolean;
-type Rule<T> = { readonly keyword: string; readonly operand: unknown; readonly holds: T };
+type Rule = { readonly keyword: string; readonly operand: unknown };
+type Failure = Rule | { readonly member: string | number; readonly failure: Failure };
+type Check = (value: JSONValue) => Failure | undefined;
+type Failures = ReadonlyMap<number, Failure | undefined>;
+type Condition = (failures: Failures) => Failure | undefined;
 
 const predicatesByType = {
   null: (value) => value === null,
@@ -96,44 +98,65 @@ interface SchemaNode {
   descend: number[];
   local: number;
   unique: boolean;
-  checks: Rule<Predicate>[];
-  conditions: Rule<Condition>[];
+  checks: { readonly rule: Rule; readonly holds: Predicate }[];
+  conditions: Condition[];
   fields: Map<string, number>;
   patterned: Map<RegExp, number>;
   additional?: number;
   items?: number;
 }
 
-function everyMember(
-  { fields, patterned, additional, items }: SchemaNode,
+function memberSchemas({ fields, patterned, additional }: SchemaNode, name: string): number[] {
+  const targets: number[] = [];
+  const declared = fields.get(name);
+  if (declared !== undefined) targets.push(declared);
+  for (const [pattern, target] of patterned) if (pattern.test(name)) targets.push(target);
+  if (targets.length === 0 && additional !== undefined) targets.push(additional);
+  return targets;
+}
+
+function memberFailure(
+  node: SchemaNode,
   value: JSONValue,
-  accept: (target: number, item: JSONValue, key: string | number) => boolean,
-): boolean {
-  if (Array.isArray(value)) return items === undefined || value.every((item, index) => accept(items, item, index));
-  if (!isJSONObject(value) || (fields.size === 0 && patterned.size === 0 && additional === undefined)) return true;
-  for (const name in value) {
-    const item = value[name]!;
-    const declared = fields.get(name);
-    if (declared !== undefined && !accept(declared, item, name)) return false;
-    let matched = declared !== undefined;
-    for (const [pattern, target] of patterned) {
-      if (!pattern.test(name)) continue;
-      if (!accept(target, item, name)) return false;
-      matched = true;
+  failureOf: (target: number, item: JSONValue) => Failure | undefined,
+): Failure | undefined {
+  if (Array.isArray(value)) {
+    if (node.items === undefined) return undefined;
+    for (let index = 0; index < value.length; index++) {
+      const failure = failureOf(node.items, value[index]!);
+      if (failure) return { member: index, failure };
     }
-    if (!matched && additional !== undefined && !accept(additional, item, name)) return false;
+  } else if (isJSONObject(value)) {
+    for (const name in value) {
+      for (const target of memberSchemas(node, name)) {
+        const failure = failureOf(target, value[name]!);
+        if (failure) return { member: name, failure };
+      }
+    }
   }
-  return true;
+  return undefined;
 }
 
 const equalityWork = "the work to compare values";
 const maximumOperandText = 100;
+const nothingAllowed: Rule = { keyword: "false", operand: false };
 
-function refusal(pointer: string, { keyword, operand }: Rule<unknown>): string {
-  const place = pointer || "the value";
-  if (keyword === "false") return `${place} is not allowed`;
-  return `${place} does not satisfy ${JSON.stringify(keyword)}: ${stringifyJSON(operand).slice(0, maximumOperandText)}`;
+function describe(failure: Failure): string {
+  let place = "";
+  while ("member" in failure) {
+    place += "/" + pointerToken(String(failure.member));
+    failure = failure.failure;
+  }
+  place ||= "the value";
+  if (failure === nothingAllowed) return `${place} is not allowed`;
+  const operand = stringifyJSON(failure.operand).slice(0, maximumOperandText);
+  return `${place} does not satisfy ${JSON.stringify(failure.keyword)}: ${operand}`;
 }
+
+const requires =
+  (target: number): Condition =>
+  (failures) =>
+    failures.get(target);
 
 function compileGraph(document: unknown) {
   const nodes: SchemaNode[] = [];
@@ -164,7 +187,7 @@ function compileGraph(document: unknown) {
     nodes.push(node);
     paths.set(path, index);
     if (typeof schema === "boolean") {
-      if (!schema) node.checks.push({ keyword: "false", operand: schema, holds: () => false });
+      if (!schema) node.checks.push({ rule: nothingAllowed, holds: () => false });
       return index;
     }
     if (!isJSONObject(schema)) throw new Error("a schema must be an object or a boolean");
@@ -177,8 +200,10 @@ function compileGraph(document: unknown) {
       const annotation = "annotation" in keyword && keyword.annotation;
       const shape = "value" in keyword ? keyword.value : undefined;
       const childPath = path + "/" + pointerToken(key);
-      const check = (holds: Predicate) => node.checks.push({ keyword: key, operand: field, holds });
-      const condition = (holds: Condition) => node.conditions.push({ keyword: key, operand: field, holds });
+      const rule: Rule = { keyword: key, operand: field };
+      const check = (holds: Predicate) => node.checks.push({ rule, holds });
+      const condition = (holds: (failures: Failures) => boolean) =>
+        node.conditions.push((failures) => (holds(failures) ? undefined : rule));
       function child(value: unknown, suffix = "") {
         const target = visit(value, childPath + suffix);
         if (edge) node[edge].push(target);
@@ -196,7 +221,19 @@ function compileGraph(document: unknown) {
         if (!Array.isArray(field) || field.length === 0)
           throw new Error(`${key} must be an array with at least one schema`);
         const branches = field.map((value, i) => child(value, "/" + i));
-        condition(composition(key, branches));
+        switch (key) {
+          case "allOf":
+            node.conditions.push(...branches.map(requires));
+            break;
+          case "anyOf":
+            condition((failures) => branches.some((branch) => !failures.get(branch)));
+            break;
+          case "oneOf":
+            condition((failures) => branches.filter((branch) => !failures.get(branch)).length === 1);
+            break;
+          default:
+            unimplemented(key);
+        }
       } else if (children === "schema") {
         const target = child(field);
         switch (key) {
@@ -207,13 +244,13 @@ function compileGraph(document: unknown) {
             node.items = target;
             break;
           case "contains":
-            check((value) => !Array.isArray(value) || value.some(predicates[target]!));
+            check((value) => !Array.isArray(value) || value.some((item) => !failureOf(target, item)));
             break;
           case "propertyNames":
-            check((value) => !isJSONObject(value) || Object.keys(value).every(predicates[target]!));
+            check((value) => !isJSONObject(value) || Object.keys(value).every((name) => !failureOf(target, name)));
             break;
           case "not":
-            condition((results) => !results.get(target));
+            condition((failures) => failures.get(target) !== undefined);
             break;
           case "if":
           case "then":
@@ -239,11 +276,10 @@ function compileGraph(document: unknown) {
     }
     const test = conditional.get("if");
     if (test !== undefined) {
-      const holds: Condition = (results) => {
-        const branch = conditional.get(results.get(test) ? "then" : "else");
-        return branch === undefined || results.get(branch)!;
-      };
-      node.conditions.push({ keyword: "if", operand: schema.if, holds });
+      node.conditions.push((failures) => {
+        const branch = conditional.get(failures.get(test) ? "else" : "then");
+        return branch === undefined ? undefined : failures.get(branch);
+      });
     }
     return index;
   }
@@ -252,87 +288,54 @@ function compileGraph(document: unknown) {
     const target = paths.get(path);
     if (target === undefined) throw new Error(`$ref "#${path}" points to no schema`);
     source.same.push(target);
-    source.conditions.push({ keyword: "$ref", operand: "#" + path, holds: (results) => results.get(target)! });
+    source.conditions.push(requires(target));
   }
 
   const budget = schemaWork(nodes);
-  const accepts = (target: number, item: JSONValue) => predicates[target]!(item);
-  const local: Predicate[] = nodes.map((node) => (value) => {
-    for (const { holds } of node.checks) if (!holds(value)) return false;
-    return everyMember(node, value, accepts);
+  const local: Check[] = nodes.map((node) => (value) => {
+    for (const { rule, holds } of node.checks) if (!holds(value)) return rule;
+    return node.descend.length > 0 ? memberFailure(node, value, failureOf) : undefined;
   });
-  const predicates: Predicate[] = nodes.map((node, index) =>
+  const complete: Check[] = nodes.map((node, index) =>
     node.same.length ? (value) => evaluate(nodes, local, index, value) : local[index]!,
   );
-  function explain(index: number, value: JSONValue, pointer: string): string {
-    const node = nodes[index]!;
-    const failed = node.checks.find(({ holds }) => !holds(value));
-    if (failed) return refusal(pointer, failed);
-    let inner: string | undefined;
-    everyMember(node, value, (target, item, key) => {
-      if (accepts(target, item)) return true;
-      inner = explain(target, item, `${pointer}/${pointerToken(String(key))}`);
-      return false;
-    });
-    if (inner !== undefined) return inner;
-    const results = new Map(node.same.map((child) => [child, accepts(child, value)]));
-    const broken = node.conditions.find(({ holds }) => !holds(results))!;
-    const required = broken.keyword === "$ref" || broken.keyword === "allOf";
-    const cause = required ? node.same.find((child) => !results.get(child)) : undefined;
-    return cause === undefined ? refusal(pointer, broken) : explain(cause, value, pointer);
+  function failureOf(target: number, item: JSONValue): Failure | undefined {
+    return complete[target]!(item);
   }
-  function matches({ value, size }: ReturnType<typeof captureValue>): boolean {
+  function validate({ value, size }: ReturnType<typeof captureValue>): Failure | undefined {
     if (budget.unique && size.equality > PORTABLE_LIMITS.maxEqualityWork)
       exceeded(equalityWork, PORTABLE_LIMITS.maxEqualityWork);
     if (budget.work[size.depth]! > PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys))
       exceeded("the work to validate a value", PORTABLE_LIMITS.maxValidationWork);
-    return predicates[0]!(value);
+    return failureOf(0, value);
   }
   return {
-    acceptsNull: () => matches(captureValue(null)),
+    acceptsNull: () => !validate(captureValue(null)),
     admit(source: unknown): JSONValue {
       const captured = captureValue(source);
-      if (!matches(captured)) throw new SchemaMismatch(explain(0, captured.value, ""));
+      const failure = validate(captured);
+      if (failure) throw new SchemaMismatch(describe(failure));
       return captured.value;
     },
   };
 }
 
-function evaluate(nodes: SchemaNode[], local: Predicate[], root: number, value: JSONValue): boolean {
-  const results = new Map<number, boolean>();
+function evaluate(nodes: SchemaNode[], local: Check[], root: number, value: JSONValue): Failure | undefined {
+  const failures = new Map<number, Failure | undefined>();
   const pending = [root];
   while (pending.length) {
     const current = pending.pop()!;
-    if (results.has(current)) continue;
+    if (failures.has(current)) continue;
     const node = nodes[current]!;
-    if (node.same.some((child) => !results.has(child))) {
+    if (node.same.some((child) => !failures.has(child))) {
       pending.push(current, ...node.same);
       continue;
     }
-    results.set(current, local[current]!(value) && node.conditions.every(({ holds }) => holds(results)));
+    let failure = local[current]!(value);
+    for (const condition of node.conditions) failure ??= condition(failures);
+    failures.set(current, failure);
   }
-  return results.get(root)!;
-}
-
-function composition(key: string, branches: number[]): Condition {
-  switch (key) {
-    case "allOf":
-      return (results) => branches.every((i) => results.get(i));
-    case "anyOf":
-      return (results) => branches.some((i) => results.get(i));
-    case "oneOf":
-      return (results) => {
-        let found = false;
-        for (const index of branches) {
-          if (!results.get(index)) continue;
-          if (found) return false;
-          found = true;
-        }
-        return found;
-      };
-    default:
-      return unimplemented(key);
-  }
+  return failures.get(root);
 }
 
 function constraint(

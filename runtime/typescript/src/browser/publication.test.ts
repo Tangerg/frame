@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { contribution, defineUnit } from "@frame/sdk";
+import type { CommandID } from "../protocol.generated.js";
 import { RealmError } from "./error.js";
 import { additions, fixture, plan } from "./runtime.test.fixture.js";
 
@@ -87,6 +88,19 @@ it("lets a new member take the next turn only after the Host has withdrawn the o
   const [original, meanwhile, next] = f.host.publish.mock.calls.map(([{ command }]) => command);
   expect(meanwhile!.slot).not.toBe(original!.slot);
   expect(next).toEqual({ slot: original!.slot, turn: original!.turn + 1 });
+  await f.runtime.close();
+});
+
+it("takes no command for a member that its execution has no room for", async () => {
+  const f = await publicationFixture();
+  let members = 1;
+  const fill = () => {
+    for (; ; members++) f.add();
+  };
+  expect(fill).toThrow(expect.objectContaining({ code: "capacity" }));
+  const select = vi.fn(async (_command: CommandID) => f.acquired("author"));
+  await expect(f.runtime.acquireFrom(select)).rejects.toMatchObject({ code: "capacity" });
+  expect(select.mock.calls).toEqual([[{ slot: members, turn: 1 }, expect.anything()]]);
   await f.runtime.close();
 });
 

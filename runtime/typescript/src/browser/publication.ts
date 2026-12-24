@@ -27,8 +27,8 @@ export function openPublication<M, V>(
   host: { readonly channel: ControlChannel; assertConnected(): void },
 ): Publication {
   const metadataJson = canonicalJSON(metadata);
-  const command = commands.take();
   const lifetime = execution.lifetime.branch(`publication ${name}`);
+  const command = commands.take();
   onRelease(lifetime, () => commands.release(command));
   const object = objects.provide(name, point.ref, value, lifetime);
   const request: PublicationRequest = {

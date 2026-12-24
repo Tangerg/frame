@@ -28,7 +28,7 @@ describe("structured lifetime", () => {
           ["branch", () => child.branch("late")],
           ["cleanup", () => child.cleanup(() => {})],
         ] as const) {
-          expect(enter).toThrow("no longer accepts");
+          expect(enter).toThrow("accepts no more work");
           attempted.push(name);
         }
       });
@@ -53,7 +53,7 @@ describe("structured lifetime", () => {
       order.push("task");
       return finished.promise;
     });
-    expect(() => owner.run(() => 2)).toThrow("no longer accepts");
+    expect(() => owner.run(() => 2)).toThrow("accepts no more work");
     await setImmediate();
     expect(order).toEqual(["task"]);
     finished.resolve(3);
@@ -76,7 +76,7 @@ describe("structured lifetime", () => {
     const first = await owner.close();
     expect(first.status).toBe("unconfirmed");
     expect(first.pending).toEqual(["provider", "consumer"]);
-    expect(first.failures).toEqual([{ phase: "cleanup", category: "exception" }]);
+    expect(first.failures).toEqual([{ phase: "cleanup", label: "consumer", detail: "Error: resource remains alive" }]);
     expect(owner.beginClose()).toBe(exit);
     expect(order).toEqual(["consumer"]);
     failed.confirmReleased("original-resource:terminated");
@@ -140,7 +140,9 @@ describe("structured lifetime", () => {
     const report = await owner.close();
     expect(report.status).toBe("released");
     expect(report.pending).toEqual([]);
-    expect(report.failures).toEqual([{ phase: "cleanup", category: "exception" }]);
+    expect(report.failures).toEqual([
+      { phase: "cleanup", label: "resource", detail: "Error: post-close reporting failed" },
+    ]);
   });
 
   it("returns a borrowed operation's error without recording it as a close failure", async () => {
@@ -188,9 +190,9 @@ describe("structured lifetime", () => {
     const parent = new Lifetime("parent");
     const child = parent.branch("child");
     const outside = new Lifetime("outside");
-    expect(() => parent.dependsOn(child)).toThrow("dependency cycle");
+    expect(() => parent.dependsOn(child)).toThrow("parent cannot depend on child, which depends on it");
     parent.dependsOn(outside);
-    expect(() => outside.dependsOn(child)).toThrow("dependency cycle");
+    expect(() => outside.dependsOn(child)).toThrow("which depends on it");
     const outcomes = await Promise.all([parent.wait(), outside.wait()]);
     expect(outcomes.map((outcome) => outcome.status)).toEqual(["released", "released"]);
   });
@@ -199,7 +201,7 @@ describe("structured lifetime", () => {
     const root = new Lifetime("root");
     let leaf = root;
     for (let i = 0; i < 4096; i++) leaf = leaf.branch("child");
-    expect(() => root.dependsOn(leaf)).toThrow("dependency cycle");
+    expect(() => root.dependsOn(leaf)).toThrow("which depends on it");
     const provider = new Lifetime("provider");
     root.dependsOn(provider);
     expect((await root.wait()).status).toBe("released");
@@ -232,9 +234,9 @@ describe("structured lifetime", () => {
       owner.run(() => {
         throw new Error("not dispatched");
       }),
-    ).toThrow("capacity");
+    ).toThrow("owner already runs 1 tasks");
     owner.cleanup(() => ({ status: "unconfirmed" }));
-    expect(() => owner.cleanup(() => {})).toThrow("capacity");
+    expect(() => owner.cleanup(() => {})).toThrow("owner already owns 1 resources");
     gate.resolve();
     expect((await owner.close()).status).toBe("unconfirmed");
   });

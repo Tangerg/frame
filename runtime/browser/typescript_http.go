@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/internal/tsliteral"
-	"github.com/Tangerg/frame/internal/tsmodel"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -30,7 +29,7 @@ type HTTPOperation struct {
 
 func WriteTypeScriptHTTP(out io.Writer, operations []HTTPOperation, roots ...reflect.Type) error {
 	if len(operations) == 0 {
-		return errors.New("http projection: operations are required")
+		return errors.New("typescript: an HTTP client needs at least one operation")
 	}
 	roots = slices.Clone(roots)
 	seen := make(map[string]bool, len(operations))
@@ -41,7 +40,7 @@ func WriteTypeScriptHTTP(out io.Writer, operations []HTTPOperation, roots ...ref
 		}
 		pattern := operation.Method + " " + operation.Path
 		if seen[operation.Name] || patterns[pattern] {
-			return fmt.Errorf("http projection: duplicate operation %q", operation.Name)
+			return fmt.Errorf("typescript: the name or the path of operation %q (%s) is already used", operation.Name, pattern)
 		}
 		seen[operation.Name], patterns[pattern] = true, true
 		for _, model := range []reflect.Type{operation.Input, operation.Output} {
@@ -54,9 +53,9 @@ func WriteTypeScriptHTTP(out io.Writer, operations []HTTPOperation, roots ...ref
 	if err != nil {
 		return err
 	}
-	for _, reserved := range []string{"HTTPInputs", "HTTPOutputs", "HTTPMessage", "WireValues"} {
+	for _, reserved := range []string{"HTTPInputs", "HTTPOutputs", "WireValues", "WireCheck"} {
 		if _, exists := emitter.Types[reserved]; exists {
-			return fmt.Errorf("http projection: generated name %s is reserved", reserved)
+			return fmt.Errorf("typescript: the HTTP client has its own type %s; rename the Go type", reserved)
 		}
 	}
 	if err := emitter.writeHTTPOperations(operations); err != nil {
@@ -66,21 +65,22 @@ func WriteTypeScriptHTTP(out io.Writer, operations []HTTPOperation, roots ...ref
 }
 
 func (o HTTPOperation) validate() error {
-	if !frame.ValidName(o.Name) || !strings.HasPrefix(o.Path, "/") || strings.ContainsAny(o.Path, "{}?#\\ \t\r\n") {
-		return fmt.Errorf("http projection: invalid operation %q", o.Name)
+	if !frame.ValidName(o.Name) {
+		return fmt.Errorf("typescript: %q is not a valid name for an operation", o.Name)
 	}
 	parsed, err := url.ParseRequestURI(o.Path)
-	if err != nil || strings.HasPrefix(o.Path, "//") || parsed.Path != path.Clean(parsed.Path) || strings.ContainsAny(parsed.Path, "\\{}") {
-		return fmt.Errorf("http projection: %s requires a canonical absolute path", o.Name)
+	if err != nil || !strings.HasPrefix(o.Path, "/") || strings.HasPrefix(o.Path, "//") || parsed.Path != path.Clean(parsed.Path) ||
+		strings.ContainsAny(o.Path, "?#\\ \t\r\n") || strings.ContainsAny(parsed.Path, "\\{}") {
+		return fmt.Errorf("typescript: the path %q of operation %s must be a fixed, absolute path such as /tasks/open", o.Path, o.Name)
 	}
 	if o.Method != http.MethodGet && o.Method != http.MethodPost {
-		return fmt.Errorf("http projection: %s requires a GET or POST binding", o.Name)
+		return fmt.Errorf("typescript: operation %s must use GET or POST, not %q", o.Name, o.Method)
 	}
 	if o.SuccessStatus != http.StatusOK && o.SuccessStatus != http.StatusNoContent {
-		return fmt.Errorf("http projection: %s requires a JSON response or no-content acknowledgement", o.Name)
+		return fmt.Errorf("typescript: operation %s must succeed with status 200 or 204, not %d", o.Name, o.SuccessStatus)
 	}
 	if o.SuccessStatus == http.StatusNoContent && o.Output != nil {
-		return fmt.Errorf("http projection: %s has a body for a no-content acknowledgement", o.Name)
+		return fmt.Errorf("typescript: operation %s succeeds with status 204, so it cannot have an output", o.Name)
 	}
 	if o.Method == http.MethodGet {
 		return o.validateQueryInputs()
@@ -97,34 +97,31 @@ func (o HTTPOperation) validateQueryInputs() error {
 		return err
 	}
 	if encoding.Model.Kind() != reflect.Struct {
-		return fmt.Errorf("http projection: %s query input must be an object", o.Name)
+		return fmt.Errorf("typescript: the input of the GET operation %s must be a struct", o.Name)
 	}
 	for _, field := range framevalue.Fields(o.Input) {
 		if field.Optional || field.Type.Kind() != reflect.String {
-			return fmt.Errorf("http projection: %s query input %s must be a required string", o.Name, field.Name)
+			return fmt.Errorf("typescript: %s in the input of the GET operation %s must be a required string", field.Name, o.Name)
 		}
 	}
 	return nil
 }
 
 func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) error {
-	if err := e.ReserveValues("http projection", "httpOperations", "httpRequest", "captureJSONInput", "stringifyJSON", "prepareHTTPInput", "decodeHTTPResult", "wireValues", "decodeWireValue"); err != nil {
-		return err
-	}
 	var bindings strings.Builder
 	body, capture := "undefined", "input"
 	for _, operation := range operations {
 		if operation.Input != nil {
-			capture = "captureJSONInput(input)"
+			capture = "contract.accepts === undefined ? input : captureJSONInput(input)"
 			if operation.Method == http.MethodPost {
 				body = `method === "POST" && captured !== undefined ? stringifyJSON(captured) : undefined`
 			}
 		}
-		inputCheck, err := e.httpMessageMatcher(operation.Input)
+		inputCheck, err := e.httpMessageCheck(operation.Input)
 		if err != nil {
 			return err
 		}
-		outputCheck, err := e.httpMessageMatcher(operation.Output)
+		outputCheck, err := e.httpMessageCheck(operation.Output)
 		if err != nil {
 			return err
 		}
@@ -142,30 +139,32 @@ func (e *typeScriptEmitter) writeHTTPOperations(operations []HTTPOperation) erro
 		}
 		fmt.Fprintf(e, "import { %s } from \"@frame/sdk/json\";\n\n", names)
 	}
-	if err := e.WriteWireMatchers(); err != nil {
+	for _, messages := range []struct {
+		name  string
+		model func(HTTPOperation) reflect.Type
+	}{
+		{"HTTPInputs", func(o HTTPOperation) reflect.Type { return o.Input }},
+		{"HTTPOutputs", func(o HTTPOperation) reflect.Type { return o.Output }},
+	} {
+		if err := writeMessageMap(e, messages.name, operations, func(o HTTPOperation) (string, reflect.Type) {
+			return o.Name, messages.model(o)
+		}); err != nil {
+			return err
+		}
+	}
+	if err := e.WriteWireChecks(); err != nil {
 		return err
 	}
 	fmt.Fprintf(e, "const httpOperations = {\n%s} as const;\n\n", bindings.String())
-	fmt.Fprintf(e, `type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T ? T : void;
-export type HTTPInputs = { readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["accepts"]> };
-export type HTTPOutputs = { readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["returns"]> };
-
-function prepareHTTPInput(matches: ((value: unknown) => boolean) | undefined, input: unknown): unknown {
-  const captured = matches ? %s : input;
-  if (matches ? !matches(captured) : captured !== undefined) throw new TypeError("invalid application request");
-  return captured;
-}
-
-function decodeHTTPResult(matches: ((value: unknown) => boolean) | undefined, value: unknown): unknown {
-  if (matches ? !matches(value) : value !== null) throw new TypeError("invalid application response");
-  return matches ? value : undefined;
+	fmt.Fprintf(e, `function checkHTTPMessage(message: string, check: WireCheck | undefined, value: unknown, empty: null | undefined): void {
+  const result = check ? check(value) : value === empty || " is not " + empty;
+  if (result !== true) throw new TypeError(message + result);
 }
 
 export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>) {
-  if (!Object.hasOwn(httpOperations, operation))
-    throw new TypeError("unknown application operation");
   const contract = httpOperations[operation];
-  const captured = prepareHTTPInput(contract.accepts, input);
+  const captured: unknown = %s;
+  checkHTTPMessage(operation + " request", contract.accepts, captured, undefined);
   const method: string = contract.method;
   let path: string = contract.path;
   if (method === "GET" && captured !== undefined) {
@@ -177,30 +176,22 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
     path,
     status: contract.status as (typeof httpOperations)[K]["status"],
     body: %s,
-    decode: (value: unknown): HTTPOutputs[K] => decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
+    decode: (value: unknown): HTTPOutputs[K] => {
+      checkHTTPMessage(operation + " response", contract.returns, value, null);
+      return (contract.returns === undefined ? undefined : value) as HTTPOutputs[K];
+    },
   };
 }
 
 `, capture, body)
-	e.WriteValueDecoders("WireValues", "decodeWireValue", "invalid application value")
+	e.WriteValueDecoders("WireValues", "decodeWireValue")
 	return nil
 }
 
-func (e *typeScriptEmitter) httpMessageMatcher(model reflect.Type) (string, error) {
+func (e *typeScriptEmitter) httpMessageCheck(model reflect.Type) (string, error) {
 	if model == nil {
 		return "undefined", nil
 	}
-	name := tsmodel.TypeName(model)
-	if declaration, exists := e.Types[name]; exists && declaration.Source == model {
-		return "matchesWire" + name, nil
-	}
-	spelling, err := e.renderMessage(model)
-	if err != nil {
-		return "", err
-	}
-	check, err := e.ValidateWireType(model, "value")
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("(value: unknown): value is %s => %s", spelling, check), nil
+	check, err := e.CheckOf(model, "value")
+	return "(value: unknown) => " + check, err
 }

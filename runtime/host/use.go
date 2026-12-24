@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -138,14 +137,14 @@ func (u Use) RootInstance(ctx context.Context, source frame.UnitRef) (InstanceRe
 			return InstanceRef{ID: instance.id, Withdrawn: instance.withdrawn}, nil
 		}
 	}
-	return InstanceRef{}, ErrStaleBinding
+	return InstanceRef{}, fmt.Errorf("%w: the Use does not hold the unit %s", ErrStaleBinding, source)
 }
 
 // Enter starts work inside the Use. It fails as soon as the Use's scope is
 // fenced, even before the Use has begun to close.
 func (u Use) Enter(ctx context.Context) (frame.Work, error) {
 	if u.borrow == nil {
-		return frame.Work{}, frame.ErrInvalid
+		return frame.Work{}, errNoUse
 	}
 	return u.borrow.enter(ctx)
 }
@@ -162,16 +161,18 @@ func (u *useBorrow) enter(ctx context.Context) (frame.Work, error) {
 	return work, nil
 }
 
+var errUseClosed = fmt.Errorf("%w: the Use", frame.ErrClosed)
+
 func (u *useBorrow) validate() error {
 	if u.lifetime.IsClosing() || u.host.lifetime.IsClosing() || u.owner.IsClosing() {
-		return frame.ErrClosed
+		return errUseClosed
 	}
 	if err := u.host.admission.ValidateScope(u.scope); err != nil {
 		return err
 	}
 	for _, instance := range u.reachable {
 		if instance.lifetime.IsClosing() {
-			return frame.ErrClosed
+			return fmt.Errorf("%w: the unit %s", frame.ErrClosed, instance.binding.Source)
 		}
 	}
 	return nil
@@ -184,7 +185,7 @@ func (h *hostState) ValidateUse(ctx context.Context, use Use) error {
 		return err
 	}
 	if !use.Valid() {
-		return frame.ErrInvalid
+		return errNoUse
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -193,17 +194,17 @@ func (h *hostState) ValidateUse(ctx context.Context, use Use) error {
 
 func (h *hostState) validateUseLocked(use *useBorrow) error {
 	if use == nil || !h.useDomain.Owns(use.lifetime) {
-		return frame.ErrInvalid
+		return errNoUse
 	}
 	if h.uses.byID[use.id] != use {
-		return frame.ErrClosed
+		return errUseClosed
 	}
 	return use.validate()
 }
 
 func (h *hostState) Acquire(ctx context.Context, plan BindingPlan, config UseConfig) (Use, error) {
 	if !plan.Valid() {
-		return Use{}, frame.ErrInvalid
+		return Use{}, errNoPlan
 	}
 	realm := plan.Realm()
 	if err := h.validateRootUse(realm, config); err != nil {
@@ -214,14 +215,14 @@ func (h *hostState) Acquire(ctx context.Context, plan BindingPlan, config UseCon
 
 func (h *hostState) AcquireChild(ctx context.Context, parent Use, plan BindingPlan) (Use, error) {
 	if !plan.Valid() {
-		return Use{}, frame.ErrInvalid
+		return Use{}, errNoPlan
 	}
 	request, err := h.childRequest(parent)
 	if err != nil {
 		return Use{}, err
 	}
 	if request.realm != plan.Realm() {
-		return Use{}, frame.ErrContractMismatch
+		return Use{}, fmt.Errorf("%w: the plan is for realm %q and the parent use for realm %q", frame.ErrContractMismatch, plan.Realm(), request.realm)
 	}
 	return plan.plan.acquire(ctx, h, request)
 }
@@ -229,8 +230,11 @@ func (h *hostState) AcquireChild(ctx context.Context, parent Use, plan BindingPl
 // AcquireRecord acquires the binding that Config.ReadAcceptedBinding returns
 // for recordID, without resolving providers again.
 func (h *hostState) AcquireRecord(ctx context.Context, realm RealmID, recordID string, config UseConfig) (Use, error) {
-	if h.readAcceptedBinding == nil || !frame.ValidName(recordID) {
-		return Use{}, frame.ErrInvalid
+	if h.readAcceptedBinding == nil {
+		return Use{}, fmt.Errorf("%w: AcquireRecord needs Config.ReadAcceptedBinding", frame.ErrInvalid)
+	}
+	if err := frame.ValidateName("record ID", recordID); err != nil {
+		return Use{}, err
 	}
 	if err := h.validateRootUse(realm, config); err != nil {
 		return Use{}, err
@@ -240,10 +244,10 @@ func (h *hostState) AcquireRecord(ctx context.Context, realm RealmID, recordID s
 
 func (h *hostState) validateRootUse(realm RealmID, config UseConfig) error {
 	if !config.Owner.Valid() {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: UseConfig.Owner is empty", frame.ErrInvalid)
 	}
 	if config.Owner.HasDomain() && !h.domain.Owns(config.Owner) {
-		return fmt.Errorf("%w: root use requires an application or local instance lifetime", frame.ErrInvalid)
+		return fmt.Errorf("%w: the owner of a use must be the application or an instance of this host", frame.ErrInvalid)
 	}
 	if realm != "" {
 		if err := realm.Validate(); err != nil {
@@ -252,9 +256,9 @@ func (h *hostState) validateRootUse(realm RealmID, config UseConfig) error {
 	}
 	if config.ExecutionID != "" {
 		if realm == "" || h.durable == nil {
-			return fmt.Errorf("%w: surviving execution requires a realm and durable authority", frame.ErrInvalid)
+			return fmt.Errorf("%w: a use with an execution ID needs a realm and a durable authority", frame.ErrInvalid)
 		}
-		return frame.ValidateName("execution identity", config.ExecutionID)
+		return frame.ValidateName("execution ID", config.ExecutionID)
 	}
 	return nil
 }
@@ -370,7 +374,7 @@ func (h *hostState) checkAcceptedBinding(admitted context.Context, recordID stri
 		return err
 	}
 	if !binding.sameIdentity(accepted) {
-		return ErrStaleBinding
+		return fmt.Errorf("%w: the accepted binding of the record %s has changed", ErrStaleBinding, recordID)
 	}
 	return nil
 }
@@ -382,7 +386,7 @@ func (h *hostState) attachPlanMembers(use *useBorrow, plan *capturedPlan) error 
 		return err
 	}
 	if len(h.uses.byID) >= h.limits.MaxUses {
-		return fmt.Errorf("%w: active uses", frame.ErrCapacity)
+		return fmt.Errorf("%w: MaxUses is %d", frame.ErrCapacity, h.limits.MaxUses)
 	}
 	for i, id := range plan.rootPublications {
 		use.members[i] = h.catalog.live[id]
@@ -406,7 +410,7 @@ func (u *useBorrow) holdLocked(roots []*unitInstance) error {
 	u.reachable = uniteGraphs(u.instanceHolds)
 	for _, instance := range u.reachable {
 		if !instance.accepts(u.scope) {
-			return ErrFenced
+			return instance.otherScope()
 		}
 	}
 	return nil
@@ -430,7 +434,7 @@ func (h *hostState) validateUseOwnerLocked(owner frame.Lifetime, instances iter.
 		pending = pending[:len(pending)-1]
 		id := current.lifetime.Identity()
 		if id == owner.Identity() {
-			return fmt.Errorf("%w: use owner depends on its held instances", ErrDependencyCycle)
+			return fmt.Errorf("%w: the use would hold an instance that depends on its owner", ErrDependencyCycle)
 		}
 		if visited[id] {
 			continue
@@ -496,29 +500,14 @@ func (h *hostState) protectUse(admitted context.Context, use *useBorrow) error {
 		Epoch:           h.Epoch(),
 		Binding:         use.binding,
 	}
-	concluded := false
-	defer func() {
-		if !concluded {
-			h.admission.RequireRecovery(fmt.Errorf("%w: use approval interrupted", ErrRecoveryRequired))
-		}
-	}()
 	use.approval = &approval
-	state, err := h.durable.ApproveUse(admitted, approval.clone())
-	concluded = true
-	switch state {
-	case Committed:
-		return err
-	case NotCommitted:
+	state, err := h.admission.commit("the use approval", func() (CommitState, error) {
+		return h.durable.ApproveUse(admitted, approval.clone())
+	})
+	if state == NotCommitted {
 		use.approval = nil
-		if err == nil {
-			err = fmt.Errorf("%w: use approval refused", ErrUnavailable)
-		}
-		return err
-	default:
-		err = errors.Join(ErrRecoveryRequired, err)
-		h.admission.RequireRecovery(err)
-		return err
 	}
+	return err
 }
 
 func (h *hostState) reserveUse(use *useBorrow) error {

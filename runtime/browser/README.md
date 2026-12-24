@@ -7,8 +7,8 @@ document is one Realm.
 
 ## Set up
 
-1. Create the Host with a [SQLite store](../sqlite/README.md), create the Bridge
-   with `NewBridge` and register it as a driver.
+1. Create the Host with a [SQLite store](../sqlite/README.md) and a `Log`, create
+   the Bridge with `NewBridge` and register it as a driver.
 2. Give the Bridge its sources. `ModuleSource` returns the path and digest of the
    module of an approved unit, which the application serves from its own origin.
    `RemoteSource` connects a portable import to a provider outside the document.
@@ -20,9 +20,6 @@ document is one Realm.
    `OpenRealm` and send the `Credentials` to the page. If the reply is lost, the
    same arguments return the same Realm. Keep credentials out of URLs, logs, unit
    configuration and plugin modules.
-
-An application that creates and destroys documents itself uses `OpenDocument`
-instead and calls `Document.Destroyed` when a document is gone.
 
 ## Prepare and use units
 
@@ -42,13 +39,17 @@ document can use. `Route` lets a native event pass between two members of one Us
 
 Only the document knows when its objects are gone. The Host keeps an execution,
 its providers and its releases until the Runtime has stated the exit or the
-application has called `Document.Destroyed`. Navigation, a closed connection and a
-missing heartbeat prove nothing. `Retained` lists the exits that are still owed
-and the releases that they need.
+application has called `DocumentDestroyed`. Navigation, a closed connection and a
+missing heartbeat prove nothing.
 
 `SealRealm` stops a Realm from starting anything new. A restarted Host seals every
 earlier Realm. `ResumeRealm` then gives the page a new credential, with which it
 can deliver the exits that it still owes.
+
+`Retained` lists the exits that are still owed, their Realms and the releases that
+they need. If the page of such a Realm is gone, call `DocumentDestroyed`. You must
+know this for certain, for example because your application has closed the window
+itself or because the user has confirmed that the page is closed.
 
 ## Repeated requests
 
@@ -60,6 +61,18 @@ that create something, `Publish` and `Acquire`, therefore carry a `CommandID`.
 `Withdraw` ends a command, even before it arrives, and removes what it created.
 One Runtime must issue all commands of a Realm.
 [protocol.go](protocol.go) describes every message.
+
+## Failed requests
+
+A page gets the code of the failure and, if the request itself is wrong, what is
+wrong with it. Any other cause can contain what only the Host may know. It goes to
+the `Log` of the Host, together with the Realm and the method:
+
+| Level | Failures |
+| --- | --- |
+| `Error` | The outcome is unknown. |
+| `Warn` | The Host refused the request because of a plan, a limit or a contract, or could not serve it. |
+| `Debug` | What the request refers to has changed or ended. This is normal while pages come and go. |
 
 ## Limits
 

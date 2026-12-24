@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"runtime/debug"
 	"strconv"
 	"sync"
 
@@ -27,8 +29,8 @@ func (a answer) read(result any) error {
 	if a.failure != nil {
 		return a.failure
 	}
-	if err := framevalue.DecodeValue(a.result, result, "process reply"); err != nil {
-		return fmt.Errorf("%w: invalid reply: %w", frame.ErrOutcomeUnknown, err)
+	if err := framevalue.DecodeValue(a.result, result, "result"); err != nil {
+		return fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return nil
 }
@@ -48,6 +50,7 @@ const MaxRequestSequence = ^uint64(0)
 type Peer struct {
 	transport         io.ReadWriteCloser
 	handle            dispatch
+	log               *slog.Logger
 	ctx               context.Context
 	stop              context.CancelCauseFunc
 	out               chan []byte
@@ -67,10 +70,12 @@ func WriteCapacity() int {
 	return 2 * spec.MaxInFlight
 }
 
-func NewPeer(maxFrame int, handle dispatch) *Peer {
+// NewPeer writes to log why a request failed, because the answer to an unknown
+// outcome does not say it.
+func NewPeer(maxFrame int, handle dispatch, log *slog.Logger) *Peer {
 	ctx, stop := context.WithCancelCause(context.Background())
 	return &Peer{
-		handle: handle, ctx: ctx, stop: stop,
+		handle: handle, log: log, ctx: ctx, stop: stop,
 		out: make(chan []byte, WriteCapacity()), maxFrame: maxFrame,
 		pending: make(map[uint64]pendingRequest), running: make(map[uint64]context.CancelFunc),
 	}
@@ -78,12 +83,12 @@ func NewPeer(maxFrame int, handle dispatch) *Peer {
 
 func (p *Peer) Attach(channel io.ReadWriteCloser) error {
 	if lo.IsNil(channel) {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the channel to the process is nil", frame.ErrInvalid)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.transport != nil {
-		return frame.ErrClosed
+		return fmt.Errorf("%w: a connection takes only one channel", frame.ErrClosed)
 	}
 	p.transport = channel
 	p.workers.Go(p.writeLoop)
@@ -104,7 +109,7 @@ func (p *Peer) End(err error) {
 	p.once.Do(func() {
 		p.mu.Lock()
 		p.stop(err)
-		lost := answer{failure: errors.Join(frame.ErrOutcomeUnknown, context.Cause(p.ctx))}
+		lost := answer{failure: fmt.Errorf("%w: the connection ended before the answer: %w", frame.ErrOutcomeUnknown, context.Cause(p.ctx))}
 		for _, request := range p.pending {
 			request.reply <- lost
 		}
@@ -114,13 +119,13 @@ func (p *Peer) End(err error) {
 	})
 }
 
-var errIncomingFrameTooLarge = fmt.Errorf("process: incoming frame: %w", boundedio.ErrTooLarge)
+var errIncomingFrameTooLarge = fmt.Errorf("process: the other side sent a message that is too long: %w", boundedio.ErrTooLarge)
 
 func (p *Peer) ReduceFrame(size int64) error {
 	p.mu.Lock()
 	if size < 1 || size > int64(p.maxFrame) {
 		p.mu.Unlock()
-		return errors.New("process: invalid negotiated frame limit")
+		return fmt.Errorf("process: the other side chose maxFrameBytes %d; it must be between 1 and %d", size, p.maxFrame)
 	}
 	p.maxFrame = int(size)
 	tooLarge := p.partialFrameBytes > p.maxFrame
@@ -151,7 +156,7 @@ func (p *Peer) sendLocked(message any) error {
 		return err
 	}
 	if len(data)+1 > p.maxFrame {
-		return &wire.Problem{Code: spec.Errors.Capacity, Message: "frame exceeds limit"}
+		return &wire.Problem{Code: spec.Errors.Capacity, Message: fmt.Sprintf("the message has %d bytes; the limit is %d", len(data)+1, p.maxFrame)}
 	}
 	if err := p.ctx.Err(); err != nil {
 		return context.Cause(p.ctx)
@@ -160,7 +165,7 @@ func (p *Peer) sendLocked(message any) error {
 	case p.out <- append(data, boundedio.LineDelimiter):
 		return nil
 	default:
-		return &wire.Problem{Code: spec.Errors.Capacity, Message: "output queue full"}
+		return &wire.Problem{Code: spec.Errors.Capacity, Message: "the other side does not read its messages"}
 	}
 }
 
@@ -202,7 +207,7 @@ func (p *Peer) readLoop() {
 	}
 }
 
-var errInvalidEnvelope = errors.New("process: invalid envelope fields")
+var errInvalidEnvelope = errors.New("process: received something other than a protocol message; a plugin must not print to its standard output")
 
 type incoming interface {
 	deliverTo(*Peer) error
@@ -224,7 +229,7 @@ type (
 func parseEnvelope(raw []byte) (incoming, error) {
 	var env envelope
 	if err := json.Unmarshal(raw, &env, json.RejectUnknownMembers(true)); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errInvalidEnvelope, err)
 	}
 	shapes := currentWire().Shapes
 	switch names := env.names(); {
@@ -253,8 +258,8 @@ func parseEnvelope(raw []byte) (incoming, error) {
 		return incomingReply{number: number, answer: answer{result: env.Result}}, nil
 	case shapes["failure"].Admits(names):
 		var problem wire.Problem
-		if err := framevalue.DecodeValue(env.Error, &problem, "failure error"); err != nil {
-			return nil, err
+		if err := framevalue.DecodeValue(env.Error, &problem, "error"); err != nil {
+			return nil, fmt.Errorf("%w: %w", errInvalidEnvelope, err)
 		}
 		number, ok := requestNumber(env.text(env.ID))
 		if !ok || !problem.Valid() {
@@ -264,7 +269,7 @@ func parseEnvelope(raw []byte) (incoming, error) {
 	case shapes["refused"].Admits(names):
 		var refusal frame.Refusal
 		if err := framevalue.DecodeValue(env.Refusal, &refusal, "refusal"); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", errInvalidEnvelope, err)
 		}
 		number, ok := requestNumber(env.text(env.ID))
 		if !ok || refusal.Validate() != nil {
@@ -330,14 +335,14 @@ func (r incomingReply) deliverTo(p *Peer) error {
 		return cause
 	}
 	if r.number > p.next {
-		return errors.New("process: response precedes its request")
+		return fmt.Errorf("process: the other side answered request %d, which it never received", r.number)
 	}
 	request, ok := p.pending[r.number]
 	if !ok {
-		return errors.New("process: duplicate or unknown response")
+		return fmt.Errorf("process: the other side answered request %d twice", r.number)
 	}
 	if _, refused := r.answer.failure.(*frame.Refusal); refused && request.method != spec.Methods.Call {
-		return errInvalidEnvelope
+		return fmt.Errorf("process: the other side answered %s with a refusal, which only a call can have", request.method)
 	}
 	delete(p.pending, r.number)
 	request.reply <- r.answer
@@ -351,11 +356,11 @@ func (r incomingRequest) deliverTo(p *Peer) error {
 		return cause
 	}
 	if r.number <= p.lastIn {
-		return errors.New("process: invalid request")
+		return fmt.Errorf("process: the other side sent request %d after request %d", r.number, p.lastIn)
 	}
 	p.lastIn = r.number
 	if len(p.running) >= spec.MaxInFlight {
-		return p.sendLocked(failureMessage{ID: requestText(r.number), Error: wire.Problem{Code: spec.Errors.Capacity, Message: "too many active calls"}})
+		return p.sendLocked(failureMessage{ID: requestText(r.number), Error: wire.Problem{Code: spec.Errors.Capacity, Message: fmt.Sprintf("%d requests are already running", spec.MaxInFlight)}})
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	p.running[r.number] = cancel
@@ -367,8 +372,14 @@ func (p *Peer) respond(ctx context.Context, cancel context.CancelFunc, request i
 	defer cancel()
 	id := requestText(request.number)
 	var reply any = failureMessage{ID: id, Error: unknownProblem()}
+	interrupted := frame.ErrCallbackExited
 	defer func() {
-		_ = recover()
+		if value := recover(); value != nil {
+			interrupted = frame.CallbackPanicError(request.method, value)
+		}
+		if interrupted != nil {
+			p.log.ErrorContext(ctx, "request failed", "method", request.method, "error", interrupted, "stack", string(debug.Stack()))
+		}
 		p.mu.Lock()
 		delete(p.running, request.number)
 		sendErr := p.sendLocked(reply)
@@ -378,30 +389,35 @@ func (p *Peer) respond(ctx context.Context, cancel context.CancelFunc, request i
 		}
 	}()
 	result, err := p.handle(ctx, request.method, request.params)
+	interrupted = nil
+	if err == nil {
+		reply = resultMessage{ID: id, Result: result}
+		return
+	}
 	if refusal, refused := frame.RefusalOf(err); refused && request.method == spec.Methods.Call {
 		reply = refusalMessage{ID: id, Refusal: *refusal}
 		return
 	}
-	if err != nil {
-		reply = failureMessage{ID: id, Error: ResponseProblem(err)}
-		return
+	problem := ResponseProblem(err)
+	if problem.Code == spec.Errors.Unknown {
+		p.log.ErrorContext(ctx, "request failed", "method", request.method, "error", err)
 	}
-	reply = resultMessage{ID: id, Result: result}
+	reply = failureMessage{ID: id, Error: problem}
 }
 
 func unknownProblem() wire.Problem {
-	return wire.Problem{Code: spec.Errors.Unknown, Message: "operation did not return a confirmed result"}
+	return wire.Problem{Code: spec.Errors.Unknown, Message: "the request failed and may have taken effect; the log of the side that ran it has the reason"}
 }
 
 func ResponseProblem(err error) wire.Problem {
 	if errors.Is(err, context.Canceled) && !errors.Is(err, frame.ErrCallbackPanic) {
-		return wire.Problem{Code: spec.Errors.Cancelled, Message: "request cancelled"}
+		return wire.Problem{Code: spec.Errors.Cancelled, Message: "the request was cancelled"}
 	}
 	if errors.Is(err, frame.ErrOutcomeUnknown) {
 		return unknownProblem()
 	}
 	if errors.Is(err, frame.ErrContractMismatch) {
-		return *Mismatch()
+		return *mismatch("%s", frame.Diagnostic(err))
 	}
 	if established, ok := errors.AsType[*wire.Problem](err); ok && established != nil && established.Valid() {
 		return *established
@@ -410,10 +426,14 @@ func ResponseProblem(err error) wire.Problem {
 }
 
 func DecodeRequest(raw jsontext.Value, out any) error {
-	if err := framevalue.DecodeValue(raw, out, "wire"); err != nil {
-		return &wire.Problem{Code: spec.Errors.Invalid, Message: "invalid payload"}
+	if err := framevalue.DecodeValue(raw, out, "params"); err != nil {
+		return invalidRequest(err)
 	}
 	return nil
+}
+
+func invalidRequest(err error) *wire.Problem {
+	return &wire.Problem{Code: spec.Errors.Invalid, Message: frame.Diagnostic(err)}
 }
 
 func (p *Peer) Request(ctx context.Context, method string, params, result any) error {
@@ -432,7 +452,7 @@ func (p *Peer) Request(ctx context.Context, method string, params, result any) e
 	}
 	if len(p.pending) >= spec.MaxInFlight || p.next == MaxRequestSequence {
 		p.mu.Unlock()
-		return &wire.Problem{Code: spec.Errors.Capacity, Message: "request limit reached"}
+		return &wire.Problem{Code: spec.Errors.Capacity, Message: fmt.Sprintf("%d requests are still waiting for an answer", len(p.pending))}
 	}
 	number := p.next + 1
 	id := requestText(number)
@@ -460,7 +480,7 @@ func (p *Peer) Request(ctx context.Context, method string, params, result any) e
 	if cancelErr != nil {
 		p.End(cancelErr)
 	}
-	return errors.Join(frame.ErrOutcomeUnknown, frame.ContextError(ctx))
+	return fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, frame.ContextError(ctx))
 }
 
 func (p *Peer) Acknowledge(ctx context.Context, method string, params any) error {
@@ -469,7 +489,7 @@ func (p *Peer) Acknowledge(ctx context.Context, method string, params any) error
 		return err
 	}
 	if !accepted {
-		return fmt.Errorf("%w: invalid acknowledgement for %s", frame.ErrOutcomeUnknown, method)
+		return fmt.Errorf("%w: the other side answered %s with false", frame.ErrOutcomeUnknown, method)
 	}
 	return nil
 }

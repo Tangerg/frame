@@ -2,6 +2,8 @@ import { type Awaitable } from "../index.js";
 import { ProcessError } from "./peer.js";
 import { wire } from "./profile.generated.js";
 
+const finished = "the call is finished and takes no more chunks";
+
 export class StreamCall {
   readonly #stop = new AbortController();
   readonly signal: AbortSignal;
@@ -22,9 +24,9 @@ export class StreamCall {
   deliver(wait: AbortSignal, consume: (signal: AbortSignal) => Awaitable<void>): Promise<void> {
     let delivery: Promise<void>;
     if (this.#closed) {
-      delivery = Promise.reject(new ProcessError(wire.errors.closed, "stream is closed"));
+      delivery = Promise.reject(new ProcessError(wire.errors.closed, finished));
     } else if (this.#pending) {
-      delivery = Promise.reject(this.#fail(new Error("concurrent chunk delivery")));
+      delivery = Promise.reject(this.#fail(new Error("a chunk was sent before the previous one was delivered")));
     } else {
       const active = AbortSignal.any([this.signal, wait]);
       delivery = Promise.resolve()
@@ -59,7 +61,7 @@ export class StreamCall {
     if (pending) {
       this.#fail(
         new Error(
-          "stream ended with pending delivery",
+          "the call ended before its last chunk was delivered",
           response.status === "failed" ? { cause: response.cause } : undefined,
         ),
       );
@@ -67,7 +69,7 @@ export class StreamCall {
     }
     if (this.#failure) throw this.#failure;
     if (response.status === "failed") throw response.cause;
-    this.#stop.abort(new ProcessError(wire.errors.closed, "stream is closed"));
+    this.#stop.abort(new ProcessError(wire.errors.closed, finished));
     return response.value;
   }
 }

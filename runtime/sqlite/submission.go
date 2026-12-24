@@ -63,7 +63,7 @@ func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, 
 			retained -= reclaimed
 		}
 		if retained >= limit {
-			return frame.ErrCapacity
+			return fmt.Errorf("%w: the owner %q keeps %d submissions; MaxSubmissionsPerOwner is %d", frame.ErrCapacity, o.id, retained, limit)
 		}
 		if err := tx.QueryRowContext(ctx, `UPDATE frame_owners SET issued_through=issued_through+1 WHERE id=? RETURNING issued_through`, o.id).Scan(&id.Sequence); err != nil {
 			return err
@@ -88,7 +88,7 @@ func (o Owner) observePreparation(id SubmissionID, request []byte, lost error) (
 	if errors.Is(err, ErrUnknownSubmission) {
 		return framehost.NotCommitted, lost
 	}
-	err = errors.Join(ErrIndeterminate, lost, err)
+	err = fmt.Errorf("%w: %w; reading it again failed: %w", ErrIndeterminate, lost, err)
 	o.store.admission.RequireRecovery(err)
 	return framehost.CommitIndeterminate, err
 }
@@ -118,7 +118,7 @@ func (o Owner) CommitUnder(ctx context.Context, id SubmissionID, request []byte,
 		return Settlement{}, err
 	}
 	if mutation == nil {
-		return Settlement{}, errors.New("sqlite: mutation is required")
+		return Settlement{}, errors.New("sqlite: Commit needs a mutation")
 	}
 	if err := o.validateRequest(request); err != nil {
 		return Settlement{}, err
@@ -167,8 +167,8 @@ func (m *submissionMutation) execute(ctx context.Context, mutate func(context.Co
 		if err != nil {
 			return err
 		}
-		if len(evidence) > m.owner.store.maxRequestBytes {
-			return errors.New("sqlite: settlement evidence exceeds its byte limit")
+		if err := m.owner.store.admitSize("the evidence of a submission", evidence); err != nil {
+			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE frame_submissions SET state=?,evidence=? WHERE owner_id=? AND sequence=?`, submissionCommitted, evidence, m.owner.id, m.id.Sequence)
 		if err == nil {
@@ -198,7 +198,7 @@ func (m *submissionMutation) resolveFailure(failure error) error {
 	if err != nil {
 		m.settlement = Settlement{ID: m.id, State: framehost.CommitIndeterminate}
 		m.owner.store.admission.RequireRecovery(err)
-		return errors.Join(ErrIndeterminate, failure, err)
+		return fmt.Errorf("%w: %w; settling the submission failed: %w", ErrIndeterminate, failure, err)
 	}
 	m.settlement = original
 	if original.State == framehost.Committed {
@@ -256,7 +256,7 @@ func (o Owner) RetainEvidence(ctx context.Context, id SubmissionID, holder strin
 		return err
 	}
 	if !frame.ValidName(holder) {
-		return errors.New("sqlite: invalid evidence holder")
+		return fmt.Errorf("%w: %.64q is not a valid name for a holder", frame.ErrInvalid, holder)
 	}
 	return o.store.admission.Admit(ctx, func(ctx context.Context) error {
 		return o.store.transaction(ctx, func(tx *transactionAccess) error {
@@ -283,7 +283,7 @@ func (o Owner) ReleaseEvidence(ctx context.Context, id SubmissionID, holder stri
 
 func (o Owner) validate() error {
 	if o.store == nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the Owner is empty", frame.ErrInvalid)
 	}
 	return nil
 }
@@ -300,12 +300,9 @@ func (o Owner) validateSubmission(id SubmissionID) error {
 
 func (o Owner) validateRequest(request []byte) error {
 	if len(request) == 0 {
-		return fmt.Errorf("%w: sqlite submission request is empty", frame.ErrInvalid)
+		return fmt.Errorf("%w: the request of a submission is empty", frame.ErrInvalid)
 	}
-	if len(request) > o.store.maxRequestBytes {
-		return fmt.Errorf("%w: sqlite submission request exceeds its byte limit", frame.ErrCapacity)
-	}
-	return nil
+	return o.store.admitSize("the request of a submission", request)
 }
 
 func (o Owner) settlePrepared(ctx context.Context, id SubmissionID, request []byte) (Settlement, error) {
@@ -339,7 +336,7 @@ func (o Owner) Update(ctx context.Context, apply func(context.Context, Executor)
 			return o.withinSchema(tx, func(grant Executor) error { return apply(admitted, grant) })
 		}, nil)
 		if state == framehost.CommitIndeterminate {
-			err = errors.Join(ErrIndeterminate, err)
+			err = fmt.Errorf("%w: %w", ErrIndeterminate, err)
 		}
 		if errors.Is(err, ErrIndeterminate) {
 			o.store.admission.RequireRecovery(err)

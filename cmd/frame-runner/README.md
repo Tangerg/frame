@@ -34,6 +34,7 @@ an empty one.
   path.
 - Only the given environment reaches the process. On Windows it must contain
   `SystemRoot`. The runner stores neither the environment nor the arguments.
+- A process writes its standard error to the standard error of the runner.
 - An executable can have 512 MiB. The runner tracks at most 4096 processes that
   still run or whose exit the Host has not acknowledged.
 

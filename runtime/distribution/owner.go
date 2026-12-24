@@ -3,6 +3,7 @@ package distribution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -41,7 +42,7 @@ func (s *storeAuthority) openOwner() (err error) {
 	}
 	s.lock, err = localfile.LockDirectory(s.root)
 	if errors.Is(err, localfile.ErrLocked) {
-		return errors.Join(framehost.ErrInUse, err)
+		return fmt.Errorf("%w: %w", framehost.ErrInUse, err)
 	}
 	if err != nil {
 		return err
@@ -87,14 +88,14 @@ func (s *storeAuthority) reclaimPrivate() (err error) {
 func (s *storeAuthority) validateDirectory() error {
 	info, err := os.Lstat(s.directory)
 	if err != nil {
-		return errors.Join(ErrIntegrity, err)
-	}
-	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || !os.SameFile(s.identity, info) {
-		return ErrIntegrity
+		return fmt.Errorf("%w: %w", ErrIntegrity, err)
 	}
 	canonical, err := filepath.EvalSymlinks(s.directory)
-	if err != nil || canonical != s.directory {
-		return errors.Join(ErrIntegrity, err)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrIntegrity, err)
+	}
+	if !os.SameFile(s.identity, info) || canonical != s.directory {
+		return replaced(s.directory)
 	}
 	return nil
 }
@@ -116,12 +117,12 @@ const (
 
 func (s *storeAuthority) beginOperation(origin ioOrigin) (func(), error) {
 	if s == nil {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the Store was not opened", frame.ErrInvalid)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.phase == storeReleasing || s.phase == storeDraining && origin == newOperation {
-		return nil, frame.ErrClosed
+		return nil, fmt.Errorf("%w: the Store in %s", frame.ErrClosed, s.directory)
 	}
 	if err := s.validateDirectory(); err != nil {
 		return nil, err
@@ -165,14 +166,25 @@ func (s *storeAuthority) releaseIfDrainedLocked() {
 	}()
 }
 
+// Without the check, a zero digest names the directory of the Store.
+func releaseName(digest value.Digest) (string, error) {
+	if err := digest.Validate(); err != nil {
+		return "", fmt.Errorf("%w: a stored release has a digest: %w", frame.ErrInvalid, err)
+	}
+	return digest.String(), nil
+}
+
 func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
-	name := digest.String()
+	name, err := releaseName(digest)
+	if err != nil {
+		return nil, err
+	}
 	info, err := s.root.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode()&specialFileModes != 0 || !modesMatch(info.Mode(), sealedDirectoryMode) {
-		return nil, ErrIntegrity
+	if err := sealedTree.checkMode(name, info.Mode(), sealedDirectoryMode); err != nil {
+		return nil, err
 	}
 	return s.openDirectory(name, info)
 }
@@ -180,30 +192,43 @@ func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
 // OpenRoot opens only inner path elements as directories. Without the final
 // dot it would wait for the writer of a FIFO.
 func (s *storeAuthority) openDirectory(name string, expected fs.FileInfo) (*os.Root, error) {
-	if !expected.IsDir() || expected.Mode()&fs.ModeSymlink != 0 {
-		return nil, ErrIntegrity
+	if !expected.IsDir() {
+		return nil, fmt.Errorf("%w: %q is not a directory", ErrIntegrity, name)
 	}
 	root, err := s.root.OpenRoot(name + "/.")
 	if err != nil {
 		return nil, err
 	}
 	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(expected, opened) || expected.Mode() != opened.Mode() {
-		return nil, errors.Join(ErrIntegrity, err, root.Close())
+	if err == nil && !unchanged(expected, opened) {
+		err = replaced(name)
+	}
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
 	}
 	return root, nil
 }
 
-func (s *storeAuthority) removePrivate(name string, original fs.FileInfo) error {
+// observe reads the state of a directory again, unless something has replaced
+// it.
+func (s *storeAuthority) observe(name string, original fs.FileInfo) (fs.FileInfo, error) {
 	info, err := s.root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(original, info) {
+		return nil, replaced(name)
+	}
+	return info, nil
+}
+
+func (s *storeAuthority) removePrivate(name string, original fs.FileInfo) error {
+	info, err := s.observe(name, original)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
-	}
-	if !os.SameFile(original, info) {
-		return ErrIntegrity
 	}
 	root, err := s.openDirectory(name, info)
 	if err != nil {
@@ -222,9 +247,8 @@ func (s *storeAuthority) removePrivate(name string, original fs.FileInfo) error 
 	if err != nil {
 		return err
 	}
-	info, err = s.root.Lstat(name)
-	if err != nil || !os.SameFile(original, info) {
-		return errors.Join(ErrIntegrity, err)
+	if _, err := s.observe(name, original); err != nil {
+		return err
 	}
 	return s.root.RemoveAll(name)
 }

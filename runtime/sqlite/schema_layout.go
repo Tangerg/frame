@@ -7,8 +7,8 @@ const (
 	schemaSeparators = "(),;"
 )
 
-// SQLite stores a CREATE statement as it was written. Spaces and comments
-// between its parts do not change the schema.
+// SQLite stores the spaces and comments inside a CREATE statement too. They do
+// not change the schema.
 func schemaLayout(statement string) []string {
 	var parts []string
 	remaining := statement

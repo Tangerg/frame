@@ -121,7 +121,7 @@ func (b BindingSnapshot) providerOrder() ([]UnitBinding, error) {
 	units := make(map[frame.UnitRef]UnitBinding, len(b.Units))
 	for _, unit := range b.Units {
 		if _, found := units[unit.Source]; found {
-			return nil, fmt.Errorf("%w: duplicate bound unit", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: the binding lists unit %s twice", frame.ErrInvalid, unit.Source)
 		}
 		units[unit.Source] = unit
 	}
@@ -143,7 +143,7 @@ func (b BindingSnapshot) providerOrder() ([]UnitBinding, error) {
 		}
 	}
 	if len(walk.ordered) != len(b.Units) {
-		return nil, fmt.Errorf("%w: binding includes unreachable units", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the binding lists units that its roots do not need", frame.ErrInvalid)
 	}
 	return walk.ordered, nil
 }
@@ -158,7 +158,7 @@ func (b UnitBinding) validate() error {
 	slots := make(map[string]bool)
 	for _, binding := range b.Imports {
 		if slots[binding.Slot] {
-			return fmt.Errorf("%w: duplicate bound import", frame.ErrInvalid)
+			return fmt.Errorf("%w: the binding of unit %s lists import %s twice", frame.ErrInvalid, b.Source, binding.Slot)
 		}
 		slots[binding.Slot] = true
 		if err := binding.Validate(); err != nil {
@@ -174,7 +174,7 @@ func (b BindingSnapshot) validateRoots(units map[frame.UnitRef]UnitBinding) erro
 			return err
 		}
 		if _, exists := units[root.UnitRef]; !exists {
-			return fmt.Errorf("%w: root unit missing from binding", frame.ErrInvalid)
+			return fmt.Errorf("%w: the binding does not list its root unit %s", frame.ErrInvalid, root.UnitRef)
 		}
 	}
 	unitRoots := make(map[frame.UnitRef]bool, len(b.UnitRoots))
@@ -183,10 +183,10 @@ func (b BindingSnapshot) validateRoots(units map[frame.UnitRef]UnitBinding) erro
 			return err
 		}
 		if _, exists := units[root]; !exists {
-			return fmt.Errorf("%w: root unit missing from binding", frame.ErrInvalid)
+			return fmt.Errorf("%w: the binding does not list its root unit %s", frame.ErrInvalid, root)
 		}
 		if unitRoots[root] {
-			return fmt.Errorf("%w: duplicate root unit", frame.ErrInvalid)
+			return fmt.Errorf("%w: the binding names the root unit %s twice", frame.ErrInvalid, root)
 		}
 		unitRoots[root] = true
 	}
@@ -216,13 +216,13 @@ func (w *providerWalk) visit(ref frame.UnitRef) error {
 	}
 	unit, found := w.units[ref]
 	if !found {
-		return fmt.Errorf("%w: bound provider unit missing", frame.ErrInvalid)
+		return fmt.Errorf("%w: the binding does not list the provider %s", frame.ErrInvalid, ref)
 	}
 	if err := unit.validate(); err != nil {
 		return err
 	}
 	if original, found := w.installations[ref.InstallationID]; found && (original.Source.Release != ref.Release || original.Configuration != unit.Configuration) {
-		return fmt.Errorf("%w: inconsistent release or configuration for installation %s", frame.ErrInvalid, ref.InstallationID)
+		return fmt.Errorf("%w: the binding uses two releases or configurations of installation %s", frame.ErrInvalid, ref.InstallationID)
 	}
 	w.installations[ref.InstallationID] = unit
 	w.visits[ref] = onProviderPath

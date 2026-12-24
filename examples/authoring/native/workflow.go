@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -27,7 +28,7 @@ func (w Workbench) Contracts() document.Contracts { return w.contracts }
 
 func Open(ctx context.Context, config Configuration, outputDirectory string) (_ Workbench, err error) {
 	if outputDirectory == "" {
-		return Workbench{}, errors.New("authoring: output directory is required")
+		return Workbench{}, errors.New("authoring: the output directory is empty")
 	}
 	contracts, err := document.NewContracts()
 	if err != nil {
@@ -202,7 +203,7 @@ func (v *View) Binding() framehost.BindingSnapshot {
 
 func (v *View) WithReader(ctx context.Context, read func(context.Context, io.Reader) error) error {
 	if v == nil || read == nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: WithReader needs a View and a callback", frame.ErrInvalid)
 	}
 	work, err := v.use.Enter(ctx)
 	if err != nil {
@@ -226,7 +227,7 @@ func (r *viewReader) Read(p []byte) (int, error) {
 
 func (v *View) Close(ctx context.Context) error {
 	if v == nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the View is nil", frame.ErrInvalid)
 	}
 	_, err := v.use.Close(ctx)
 	return err

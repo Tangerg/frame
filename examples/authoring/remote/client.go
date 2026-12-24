@@ -3,6 +3,7 @@ package remoteauthor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
@@ -123,7 +124,7 @@ func inspectWithReconnect(ctx context.Context, inspect func() (bool, error)) err
 func (c *Client) Close(ctx context.Context) error {
 	outcome, err := c.host.Close(ctx)
 	if !outcome.Released {
-		return errors.Join(frame.ErrOutcomeUnknown, err)
+		return fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return err
 }

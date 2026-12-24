@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -28,7 +29,7 @@ const authorityLockSuffix = ".frame-lock"
 
 func Open(ctx context.Context, config Config) (_ Store, err error) {
 	if !config.Admission.Valid() || config.Path == "" || config.Path == memoryDatabase {
-		return Store{}, errors.New("sqlite: a file path and the host admission are required")
+		return Store{}, errors.New("sqlite: Config needs the Path of a file and an Admission")
 	}
 	path, err := databasePath(config.Path)
 	if err != nil {
@@ -36,7 +37,7 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 	}
 	lock, err := acquireAuthority(path)
 	if err != nil {
-		return Store{}, fmt.Errorf("sqlite: acquire database authority: %w", err)
+		return Store{}, fmt.Errorf("sqlite: %w", err)
 	}
 	authority := &storeAuthority{
 		databaseOwner:   &databaseOwner{lock: lock, onFailure: config.Admission.RequireRecovery},
@@ -63,7 +64,7 @@ func Open(ctx context.Context, config Config) (_ Store, err error) {
 	}
 	expectedShape, err := store.admitSchema(ctx, owners)
 	if err != nil {
-		return Store{}, fmt.Errorf("sqlite: owner schema: %w", err)
+		return Store{}, fmt.Errorf("sqlite: %w", err)
 	}
 	if err := store.openDatabase(ctx, path); err != nil {
 		return Store{}, err
@@ -91,20 +92,20 @@ func acquireAuthority(path string) (*os.File, error) {
 
 func (s *storeAuthority) resolveLimits() error {
 	var err error
-	if s.maxRequestBytes, err = frame.ResolveLimit("request bytes", s.maxRequestBytes, defaultMaxRequestBytes); err != nil {
+	if s.maxRequestBytes, err = frame.ResolveLimit("MaxRequestBytes", s.maxRequestBytes, defaultMaxRequestBytes); err != nil {
 		return err
 	}
-	s.maxSubmissions, err = frame.ResolveLimit("submissions per owner", s.maxSubmissions, defaultMaxSubmissions)
+	s.maxSubmissions, err = frame.ResolveLimit("MaxSubmissionsPerOwner", s.maxSubmissions, defaultMaxSubmissions)
 	return err
 }
 
 func (s *storeAuthority) registerOwners(owners []OwnerSchema) error {
 	for _, owner := range owners {
 		if !frame.ValidName(owner.ID) || owner.References == nil {
-			return errors.New("sqlite: owner requires an identity and a reference reader")
+			return fmt.Errorf("sqlite: owner %.64q needs a valid ID and References", owner.ID)
 		}
 		if _, duplicate := s.owners[owner.ID]; duplicate {
-			return errors.New("sqlite: duplicate owner")
+			return fmt.Errorf("sqlite: Config.Owners has the owner %q twice", owner.ID)
 		}
 		s.owners[owner.ID] = Owner{
 			store: s, id: owner.ID, references: owner.References,
@@ -128,7 +129,7 @@ func databasePath(requested string) (string, error) {
 	}
 	path = filepath.Join(parent, filepath.Base(path))
 	if info, statErr := os.Lstat(path); statErr == nil && (!info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) {
-		return "", errors.New("sqlite: database must be a regular file")
+		return "", fmt.Errorf("sqlite: %s is not a regular file", path)
 	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
 		return "", statErr
 	}
@@ -144,7 +145,7 @@ func (s *storeAuthority) openDatabase(ctx context.Context, path string) error {
 	s.db.SetMaxOpenConns(1)
 	s.db.SetMaxIdleConns(1)
 	if err := admitWAL(ctx, s.db); err != nil {
-		return fmt.Errorf("sqlite: admit wal: %w", err)
+		return fmt.Errorf("sqlite: switch the journal to WAL: %w", err)
 	}
 	for _, requirement := range []pragmaRequirement{
 		{query: "PRAGMA synchronous", want: synchronousFull},
@@ -156,7 +157,7 @@ func (s *storeAuthority) openDatabase(ctx context.Context, path string) error {
 			return err
 		}
 		if got != requirement.want {
-			return fmt.Errorf("sqlite: %s was not applied", requirement.query)
+			return fmt.Errorf("sqlite: %s returned %d instead of %d", requirement.query, got, requirement.want)
 		}
 	}
 	return nil
@@ -218,33 +219,37 @@ func (s *storeAuthority) createSchema(ctx context.Context, tx Executor, owners [
 func (s *storeAuthority) resumeEpoch(ctx context.Context, tx Executor) error {
 	var hasInstallations bool
 	if err := tx.QueryRowContext(ctx, `SELECT store_id,epoch,EXISTS(SELECT 1 FROM frame_installations) FROM frame_meta WHERE singleton=1`).Scan(&s.id, &s.epoch, &hasInstallations); err != nil {
-		return fmt.Errorf("sqlite: incompatible schema: %w", err)
+		return fmt.Errorf("sqlite: read the ID and the epoch of the store: %w", err)
 	}
 	if err := s.validateRegisteredOwners(ctx, tx); err != nil {
 		return err
 	}
-	recoveryRequired, err := requiresProtectionRecovery(ctx, tx)
+	var recovery []error
+	owed, err := exitsOwed(ctx, tx)
 	if err != nil {
 		return err
 	}
-	for _, owner := range s.owners {
-		ledger, err := owner.scanLedger(ctx, tx)
+	if owed {
+		recovery = append(recovery, errors.New("sqlite: an execution or a Use of an earlier Host still owes its exit"))
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.owners)) {
+		ledger, err := s.owners[id].scanLedger(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if ledger.settledThrough != ledger.issued {
-			recoveryRequired = true
+			recovery = append(recovery, fmt.Errorf("sqlite: the prepared submissions of the owner %q need Owner.RecoverPrepared", id))
 		}
+	}
+	if hasInstallations {
+		recovery = append(recovery, errors.New("sqlite: the stored installations need Host.Restore"))
 	}
 	s.epoch++
 	if _, err := tx.ExecContext(ctx, `UPDATE frame_meta SET epoch=? WHERE singleton=1`, s.epoch); err != nil {
 		return err
 	}
-	if recoveryRequired {
-		s.admission.RequireRecovery(ErrIndeterminate)
-	}
-	if hasInstallations {
-		s.admission.RequireRecovery(errors.New("sqlite: restore the committed installation catalog"))
+	if len(recovery) != 0 {
+		s.admission.RequireRecovery(errors.Join(recovery...))
 	}
 	return nil
 }
@@ -255,7 +260,7 @@ func (s *storeAuthority) validateRegisteredOwners(ctx context.Context, tx Reader
 		return err
 	}
 	defer rows.Close()
-	count := 0
+	missing := maps.Clone(s.owners)
 	for rows.Next() {
 		var id string
 		var stored []byte
@@ -264,22 +269,22 @@ func (s *storeAuthority) validateRegisteredOwners(ctx context.Context, tx Reader
 		}
 		owner, declared := s.owners[id]
 		if !declared {
-			return errors.New("sqlite: incompatible persisted owner set")
+			return fmt.Errorf("%w: it has the owner %q, which Config.Owners does not have", errIncompatibleSchema, id)
 		}
 		expected, err := owner.schema.encode()
 		if err != nil {
 			return err
 		}
 		if !bytes.Equal(stored, expected) {
-			return fmt.Errorf("sqlite: persisted schema grant differs for owner %q", id)
+			return fmt.Errorf("%w: the owner %q had other tables", errIncompatibleSchema, id)
 		}
-		count++
+		delete(missing, id)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if count != len(s.owners) {
-		return errors.New("sqlite: incomplete persisted owner set")
+	for id := range missing {
+		return fmt.Errorf("%w: it does not have the owner %q", errIncompatibleSchema, id)
 	}
 	return nil
 }

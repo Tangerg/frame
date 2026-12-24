@@ -1,4 +1,4 @@
-import { RealmError } from "./error.js";
+import { positiveInteger, RealmError, requestFailure } from "./error.js";
 import type { CloseOutcome, Lifetime } from "@frame/sdk";
 import { readResponseBytes } from "@frame/sdk/browser";
 import { potentiallyTrustworthy } from "./trust.js";
@@ -38,25 +38,22 @@ export class HTTPControl implements HostControl {
       !potentiallyTrustworthy(endpoint) ||
       endpoint.username ||
       endpoint.password ||
-      endpoint.hash ||
-      typeof credential !== "string" ||
-      !credential
+      endpoint.hash
     )
-      throw new TypeError("control endpoint and realm credential are required");
-    if (!Number.isSafeInteger(maximumMessageBytes) || maximumMessageBytes < 1)
-      throw new TypeError("control message capacity must be a positive safe integer");
-    if (fetchRequest !== undefined && typeof fetchRequest !== "function")
-      throw new TypeError("control fetch must be a function");
+      throw new TypeError(
+        "the endpoint needs an HTTPS or loopback address, and cannot have a user name, a password or a fragment",
+      );
+    if (!credential) throw new TypeError("the credential is empty");
     this.#endpoint = endpoint.href;
     this.#credential = credential;
-    this.#maximumMessageBytes = maximumMessageBytes;
-    this.#lifetime = lifetime.branch("authenticated control channel");
+    this.#maximumMessageBytes = positiveInteger(maximumMessageBytes, "maximumMessageBytes");
+    this.#lifetime = lifetime.branch("the connection to the Host");
     const nativeFetch = globalThis.fetch;
     this.#fetch =
       fetchRequest && fetchRequest !== nativeFetch ? fetchRequest.bind(options) : nativeFetch.bind(globalThis);
     this.#lifetime.cleanup(() => {
       this.#credential = "";
-    }, "control-credential");
+    }, "the credential");
   }
 
   async request<K extends keyof ControlInputs>(
@@ -66,22 +63,23 @@ export class HTTPControl implements HostControl {
   ): Promise<ControlOutputs[K]> {
     signal?.throwIfAborted();
     const body = stringifyJSON({ protocol: PROTOCOL, method, input });
-    if (new TextEncoder().encode(body).byteLength > this.#maximumMessageBytes)
-      throw new RealmError("capacity", "control request capacity exceeded before transmission");
+    const bytes = new TextEncoder().encode(body).byteLength;
+    if (bytes > this.#maximumMessageBytes)
+      throw new RealmError("capacity", `${method} has ${bytes} bytes; the limit is ${this.#maximumMessageBytes}`);
     let reply: Promise<ControlOutputs[K]>;
     try {
       reply = this.#lifetime.run((owner) =>
         this.#send(method, body, signal ? AbortSignal.any([owner, signal]) : owner),
       );
     } catch (cause) {
-      throw new RealmError("unavailable", "control transport accepts no request", { cause });
+      throw requestFailure(method, false, "it was not sent", cause);
     }
     return reply;
   }
 
   async #send<K extends keyof ControlInputs>(method: K, body: string, signal: AbortSignal): Promise<ControlOutputs[K]> {
-    const unanswered = (message: string, cause?: unknown) =>
-      new RealmError(mutations.has(method) ? "outcome_unknown" : "unavailable", message, { cause });
+    const unanswered = (problem: string, cause?: unknown) =>
+      requestFailure(method, mutations.has(method), problem, cause);
     let response: Response;
     try {
       response = await this.#fetch(this.#endpoint, {
@@ -93,7 +91,7 @@ export class HTTPControl implements HostControl {
         signal,
       });
     } catch (cause) {
-      throw unanswered("control transport did not return a response", cause);
+      throw unanswered("the Host did not answer", cause);
     }
     let value: unknown;
     try {
@@ -101,16 +99,16 @@ export class HTTPControl implements HostControl {
         new TextDecoder("utf-8", { fatal: true }).decode(await readResponseBytes(response, this.#maximumMessageBytes)),
       );
     } catch (cause) {
-      throw unanswered("control response is incomplete or malformed", cause);
+      throw unanswered(`the Host answered with status ${response.status}, but not with complete JSON`, cause);
     }
     if (!response.ok) {
       if (isControlProblem(value)) throw new RealmError(value.code, value.message);
-      throw unanswered("control operation was not confirmed");
+      throw unanswered(`the Host answered with status ${response.status}`);
     }
     try {
       return decodeControlOutput(method, value);
     } catch (cause) {
-      throw unanswered("control response does not match its declared message", cause);
+      throw unanswered("the answer of the Host is not valid", cause);
     }
   }
 

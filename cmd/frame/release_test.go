@@ -170,6 +170,7 @@ func TestContractFlagFailureHasOneJSONDiagnostic(t *testing.T) {
 	if err := json.Unmarshal(stderr.Bytes(), &diagnostic); err != nil || diagnostic.Version != 1 || diagnostic.Code != "invalid_request" {
 		t.Fatalf("diagnostic %q: %v", stderr.String(), err)
 	}
+	testcheck.Equal(t, strings.Index(stderr.String(), "\n"), stderr.Len()-1, "the only newline ends the diagnostic")
 }
 
 func TestInspectionReportsAReleaseThatNoHostHasJudged(t *testing.T) {
@@ -241,6 +242,7 @@ func TestCommandUsageErrorsHaveInputCategory(t *testing.T) {
 		{name: "missing archive", args: []string{"inspect"}},
 		{name: "archive flags", args: []string{"inspect", "archive.zip", "--unknown"}},
 		{name: "report format", args: []string{"inspect", "archive.zip", "--format", "unknown"}},
+		{name: "archive digest", args: []string{"verify", "archive.zip", "--digest", "unknown"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := run(test.args)

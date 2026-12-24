@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -61,7 +63,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 			returned = errors.Join(returned, store.Close())
 		}
 	}()
-	host, err := framehost.New(context.Background(), framehost.Config{Authority: store})
+	host, err := framehost.New(context.Background(), framehost.Config{Authority: store, Log: slog.New(slog.NewTextHandler(config.build.diagnostics, nil))})
 	if err != nil {
 		return nil, err
 	}
@@ -166,13 +168,14 @@ func (d *development) sourceConfiguration() browserauthor.SourceConfiguration {
 }
 
 func (d *development) openRealm(candidate candidate) (*realmProcess, error) {
-	credentials, document, err := d.bridge.OpenDocument(d.owner)
+	credentials, err := d.bridge.OpenRealm(d.owner, rand.Text(), rand.Text()+rand.Text())
 	if err != nil {
 		return nil, err
 	}
-	realm, err := startRealm(d.node, d.realmScript, candidate, credentials, document.Destroyed, d.build.diagnostics)
+	destroyed := func() error { return d.bridge.DocumentDestroyed(context.Background(), credentials.Realm) }
+	realm, err := startRealm(d.node, d.realmScript, candidate, credentials, destroyed, d.build.diagnostics)
 	if err != nil {
-		return nil, errors.Join(err, document.Destroyed(context.Background()))
+		return nil, errors.Join(err, destroyed())
 	}
 	d.mu.Lock()
 	d.realm = realm
@@ -184,24 +187,26 @@ func (d *development) openRealm(candidate candidate) (*realmProcess, error) {
 	})
 }
 
+var errNothingRuns = errors.New("no version of the plugin runs yet")
+
 func (d *development) query(ctx context.Context) (*value.JSON, error) {
 	d.mu.Lock()
 	if d.closing || (d.operation != nil && !d.operation.complete()) {
 		d.mu.Unlock()
-		return nil, errors.New("development update is in progress")
+		return nil, errors.New("an update or the shutdown is still running; query again after it")
 	}
 	if d.process != nil {
 		installation, found := d.host.Installation(installationID)
 		d.mu.Unlock()
 		if !found {
-			return nil, errors.New("no installed development process")
+			return nil, errNothingRuns
 		}
 		return d.process.query(ctx, d.host, installation.Unit(processUnit))
 	}
 	realm := d.realm
 	d.mu.Unlock()
 	if realm == nil {
-		return nil, errors.New("no callable development Realm")
+		return nil, errNothingRuns
 	}
 	return realm.request(ctx, queryRealm)
 }

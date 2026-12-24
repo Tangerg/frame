@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
@@ -17,8 +18,8 @@ func (s *storeAuthority) RecordAttempt(ctx context.Context, attempt framehost.At
 	if err := attempt.Validate(); err != nil {
 		return framehost.NotCommitted, err
 	}
-	if attempt.Epoch != s.epoch {
-		return framehost.NotCommitted, framehost.ErrFenced
+	if err := s.admitEpoch(attempt.Epoch); err != nil {
+		return framehost.NotCommitted, err
 	}
 	encoded, err := json.Marshal(attempt)
 	if err != nil {
@@ -59,7 +60,7 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 	if err := r.scan(row, &record.Acknowledged); err != nil {
 		return record, err
 	}
-	defer func() { err = corruptProtection(err) }()
+	defer func() { err = corruptProtection(r.id, err) }()
 	if err := json.Unmarshal(r.request, &record.Attempt, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}
@@ -67,7 +68,7 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 		return record, err
 	}
 	if record.Attempt.ID != r.id {
-		return record, errors.New("sqlite: execution attempt identity mismatch")
+		return record, fmt.Errorf("the request belongs to attempt %s", record.Attempt.ID)
 	}
 	if !r.proof.Valid {
 		return record, nil
@@ -76,7 +77,7 @@ func (r *protectedRecord) attempt(row rowScanner) (record framehost.AttemptRecor
 		return record, err
 	}
 	if !record.ExitProven() {
-		return record, errors.New("sqlite: invalid stored exit proof")
+		return record, errors.New("the proof does not belong to it")
 	}
 	return record, nil
 }
@@ -91,7 +92,7 @@ func (s *storeAuthority) SettleAttempt(ctx context.Context, attempt framehost.At
 		return err
 	}
 	if !proof.Proves(attempt.ID, attempt.Realm) {
-		return ErrConflict
+		return fmt.Errorf("%w: the proof does not show that attempt %s has exited", frame.ErrInvalid, attempt.ID)
 	}
 	original, err := json.Marshal(attempt)
 	if err != nil {
@@ -111,8 +112,8 @@ func (s *storeAuthority) SettleAttempt(ctx context.Context, attempt framehost.At
 // exit is known. The attempt stays pending until SettleAttempt, so the reply
 // that is still owed survives a crash of either process.
 func (s *storeAuthority) AcceptExit(ctx context.Context, proof framehost.ExitProof) error {
-	if !proof.Valid() {
-		return frame.ErrInvalid
+	if err := completeProof(proof); err != nil {
+		return err
 	}
 	encoded, err := json.Marshal(proof)
 	if err != nil {

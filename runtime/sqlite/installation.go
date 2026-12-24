@@ -3,7 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -23,8 +23,8 @@ func (s *storeAuthority) CommitInstallation(ctx context.Context, change framehos
 		if err := next.Release.Validate(); err != nil {
 			return framehost.NotCommitted, err
 		}
-		if len(next.Configuration) > s.maxRequestBytes {
-			return framehost.NotCommitted, frame.ErrCapacity
+		if err := s.admitSize("the configuration of an installation", next.Configuration); err != nil {
+			return framehost.NotCommitted, err
 		}
 	}
 	return s.transact(ctx, writeTransaction, func(tx *transactionAccess) error {
@@ -39,7 +39,7 @@ func changedInstallation(change framehost.InstallationChange) (frame.Installatio
 	}
 	if change.After != nil {
 		if change.Before != nil && id != change.After.ID {
-			return "", frame.ErrInvalid
+			return "", fmt.Errorf("%w: one change names the installations %s and %s", frame.ErrInvalid, id, change.After.ID)
 		}
 		id = change.After.ID
 	}
@@ -86,7 +86,7 @@ func writeInstallation(ctx context.Context, tx Executor, id frame.InstallationID
 	}
 	changed, err := result.RowsAffected()
 	if err == nil && changed != 1 {
-		return framehost.ErrStaleBinding
+		return fmt.Errorf("%w: the database has another state of the installation %s", framehost.ErrStaleBinding, id)
 	}
 	return err
 }
@@ -124,7 +124,7 @@ func (s *storeAuthority) Installations(ctx context.Context) (records []framehost
 				return err
 			}
 			if record.ID.Validate() != nil || record.Release.Validate() != nil {
-				return errors.New("sqlite: invalid installation record")
+				return fmt.Errorf("sqlite: the stored installation %.64q has no valid ID or release", record.ID)
 			}
 			records = append(records, record)
 		}

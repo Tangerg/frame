@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 
@@ -26,6 +27,9 @@ type Config struct {
 	Drivers             []Driver
 	UseOwners           []UseOwner
 	Limits              Limits
+	// Log receives why a request of a plugin process or a page failed, when the
+	// answer does not contain the cause. Nil discards these causes.
+	Log *slog.Logger
 }
 
 // Limits bound what a Host keeps for its callers. A zero limit selects its
@@ -55,12 +59,12 @@ func (l Limits) resolve() (Limits, error) {
 		value    *int
 		fallback int
 	}{
-		{"installations", &l.MaxInstallations, defaultMaxInstallations},
-		{"publications", &l.MaxPublications, defaultMaxPublications},
-		{"watches", &l.MaxWatches, defaultMaxWatches},
-		{"watch buffer", &l.WatchBuffer, defaultWatchBuffer},
-		{"uses", &l.MaxUses, defaultMaxUses},
-		{"event routes", &l.MaxEventRoutes, defaultMaxEventRoutes},
+		{"MaxInstallations", &l.MaxInstallations, defaultMaxInstallations},
+		{"MaxPublications", &l.MaxPublications, defaultMaxPublications},
+		{"MaxWatches", &l.MaxWatches, defaultMaxWatches},
+		{"WatchBuffer", &l.WatchBuffer, defaultWatchBuffer},
+		{"MaxUses", &l.MaxUses, defaultMaxUses},
+		{"MaxEventRoutes", &l.MaxEventRoutes, defaultMaxEventRoutes},
 	} {
 		if *limit.value, err = frame.ResolveLimit(limit.name, *limit.value, limit.fallback); err != nil {
 			return Limits{}, err
@@ -81,6 +85,7 @@ type hostState struct {
 	limits              Limits
 	durable             Durable
 	readAcceptedBinding AcceptedBindingReader
+	log                 *slog.Logger
 
 	mu                     sync.Mutex
 	drivers                map[frame.Profile]registeredDriver
@@ -115,10 +120,10 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		}()
 	}
 	if config.Lifetime.HasDomain() {
-		return Host{}, fmt.Errorf("%w: host lifetime belongs to another authority", frame.ErrInvalid)
+		return Host{}, fmt.Errorf("%w: the lifetime of a host must belong to the application", frame.ErrInvalid)
 	}
 	if config.Lifetime.IsClosing() {
-		return Host{}, frame.ErrClosed
+		return Host{}, fmt.Errorf("%w: Config.Lifetime", frame.ErrClosed)
 	}
 	h := &hostState{
 		domain:              new(frame.LifetimeDomain),
@@ -128,6 +133,7 @@ func New(ctx context.Context, config Config) (_ Host, err error) {
 		limits:              limits,
 		durable:             durable,
 		readAcceptedBinding: config.ReadAcceptedBinding,
+		log:                 cmp.Or(config.Log, slog.New(slog.DiscardHandler)),
 		drivers:             make(map[frame.Profile]registeredDriver),
 		contracts:           make(contractRegistry),
 		installations:       newInstallationSet(0),
@@ -156,30 +162,31 @@ func (c Config) authority() (Admission, Durable, error) {
 		return NewAdmission(), nil, nil
 	}
 	if lo.IsNil(c.Authority) {
-		return Admission{}, nil, fmt.Errorf("%w: nil authority", frame.ErrInvalid)
+		return Admission{}, nil, fmt.Errorf("%w: Config.Authority is a nil pointer", frame.ErrInvalid)
 	}
 	admission, durable := c.Authority.BindHost()
 	if !admission.Valid() {
-		return Admission{}, nil, fmt.Errorf("%w: authority requires an issued admission", frame.ErrInvalid)
+		return Admission{}, nil, fmt.Errorf("%w: the authority has no admission", frame.ErrInvalid)
 	}
 	if durable != nil && (lo.IsNil(durable) || durable.Epoch() == 0) {
-		return Admission{}, nil, fmt.Errorf("%w: durable authority requires its epoch", frame.ErrInvalid)
+		return Admission{}, nil, fmt.Errorf("%w: the durable authority has no epoch", frame.ErrInvalid)
 	}
 	return admission, durable, nil
 }
 
 func (h *hostState) Admission() Admission { return h.admission }
+func (h *hostState) Log() *slog.Logger    { return h.log }
 
 func (h *hostState) RegisterDriver(driver Driver) error {
 	if lo.IsNil(driver) {
-		return fmt.Errorf("%w: nil driver", frame.ErrInvalid)
+		return fmt.Errorf("%w: the driver is nil", frame.ErrInvalid)
 	}
 	profile := driver.Profile()
 	if err := profile.Validate(); err != nil {
 		return err
 	}
 	if profile == frame.NativeGo {
-		return fmt.Errorf("%w: native setup belongs to its declaration", frame.ErrInvalid)
+		return fmt.Errorf("%w: profile %s takes no driver", frame.ErrInvalid, profile)
 	}
 	registered := registeredDriver{Driver: driver}
 	if bound, ok := driver.(RealmDriver); ok {
@@ -188,10 +195,10 @@ func (h *hostState) RegisterDriver(driver Driver) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.lifetime.IsClosing() {
-		return frame.ErrClosed
+		return errHostClosed
 	}
 	if _, exists := h.drivers[profile]; exists {
-		return fmt.Errorf("%w: duplicate execution profile", frame.ErrInvalid)
+		return fmt.Errorf("%w: profile %s already has a driver", frame.ErrInvalid, profile)
 	}
 	h.drivers[profile] = registered
 	return nil
@@ -249,7 +256,7 @@ func (h *hostState) Observations() []InstanceObservation {
 
 func (h *hostState) Close(ctx context.Context) (frame.CloseOutcome, error) {
 	if h == nil {
-		return frame.CloseOutcome{}, frame.ErrInvalid
+		return frame.CloseOutcome{}, fmt.Errorf("%w: the Host is empty", frame.ErrInvalid)
 	}
 	var retries []*operation.Completion[struct{}]
 	causes := h.lifetime.ObserveCloseCauses()

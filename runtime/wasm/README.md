@@ -36,9 +36,10 @@ GOOS=wasip1 GOARCH=wasm go build -o command.wasm ./cmd/normalize
 
 Each call runs `_start` with the JSON input on standard input. A command that
 succeeds exits with zero and has written one JSON value to standard output. Any
-other exit code is a `sys.ExitError` of wazero. Standard error is discarded. The
-clock and the random numbers are deterministic, so a guest cannot make secrets.
-The module can have one function table of at most `WASILimits.TableElements`.
+other exit code is a `sys.ExitError` of wazero. Standard error goes to the file
+given to `NewWASI`. The clock and the random numbers are deterministic, so a guest
+cannot make secrets. The module can have one function table of at most
+`WASILimits.TableElements`.
 
 ## Limits
 

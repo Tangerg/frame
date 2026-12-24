@@ -1,6 +1,6 @@
 import { type Awaitable, type Lifetime } from "../index.js";
 import type { ExportRef } from "./profile.generated.js";
-import { validName } from "../identity.js";
+import { identity } from "../identity.js";
 import { Capability, type Client, type Handlers, type ServiceContract } from "./contract.js";
 
 export const optional = <C extends ServiceContract>(contract: C) =>
@@ -23,12 +23,6 @@ type Binding<S extends Import> = S extends ServiceContract
     : never;
 
 export type Imported<I extends Imports> = { readonly [K in keyof I]: Binding<I[K]> };
-
-export function isProviderCollection<C extends ServiceContract>(
-  binding: Client<C> | readonly Provider<C>[] | undefined,
-): binding is readonly Provider<C>[] {
-  return Array.isArray(binding);
-}
 
 export interface Activation {
   start(job: (signal: AbortSignal) => Awaitable<void>): void;
@@ -60,25 +54,23 @@ export function captureUnit<const I extends Imports, const E extends Exports>(
   const sourceImports = { ...unit.imports };
   const exports = Object.freeze({ ...unit.exports });
   const setup = unit.setup;
-  if (!validName(id) || typeof setup !== "function") throw new TypeError("invalid process unit");
+  identity(id, "the ID of a unit");
+  if (typeof setup !== "function") throw new TypeError(`setup of unit ${id} must be a function`);
   const imports: Record<string, ImportSlot> = Object.create(null);
   for (const [name, token] of Object.entries(sourceImports)) {
-    if (!validName(name)) throw new TypeError("invalid import declaration");
+    identity(name, `the name of an import of unit ${id}`);
     if (token instanceof Capability) {
       imports[name] = Object.freeze({ contract: token, cardinality: "one" });
       continue;
     }
-    if (!("contract" in token)) throw new TypeError("invalid import declaration");
-    const captured = Object.freeze({ contract: token.contract, cardinality: token.cardinality });
-    if (
-      !(captured.contract instanceof Capability) ||
-      (captured.cardinality !== "many" && captured.cardinality !== "optional")
-    )
-      throw new TypeError("invalid import declaration");
-    imports[name] = captured;
+    const { contract, cardinality } = token as Exclude<Import, ServiceContract>;
+    if (!(contract instanceof Capability) || (cardinality !== "many" && cardinality !== "optional"))
+      throw new TypeError(`import ${name} of unit ${id} must be a Capability, optional(…) or collection(…)`);
+    imports[name] = Object.freeze({ contract, cardinality });
   }
   for (const [name, contract] of Object.entries(exports)) {
-    if (!validName(name) || !(contract instanceof Capability)) throw new TypeError("invalid export declaration");
+    identity(name, `the name of an export of unit ${id}`);
+    if (!(contract instanceof Capability)) throw new TypeError(`export ${name} of unit ${id} must be a Capability`);
   }
   const capturedSetup: ProcessUnit<I, E>["setup"] = (context) => Reflect.apply(setup, unit, [context]);
   return Object.freeze({ id, imports: Object.freeze(imports), exports, setup: capturedSetup });

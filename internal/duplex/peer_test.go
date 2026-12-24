@@ -2,11 +2,13 @@ package duplex
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"reflect"
 	"runtime"
@@ -24,6 +26,8 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
+
+var silent = slog.New(slog.DiscardHandler)
 
 func awaitPeerExit(t *testing.T, ctx context.Context, p *Peer, message string) {
 	t.Helper()
@@ -81,13 +85,13 @@ func TestDuplexStreamingAllowsNestedCallsWithAcknowledgedChunks(t *testing.T) {
 func TestCancellationTargetsOriginalCall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	started, finished := make(chan struct{}), make(chan struct{})
-	left := NewPeer(spec.MaxFrameBytes, nil)
+	left := NewPeer(spec.MaxFrameBytes, nil, silent)
 	right := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (framevalue.JSON, error) {
 		close(started)
 		<-ctx.Done()
 		close(finished)
 		return framevalue.JSON{}, context.Cause(ctx)
-	})
+	}, silent)
 	startTestPeers(t, left, right)
 	go func() { <-started; cancel() }()
 	err := left.Acknowledge(ctx, "wait", struct{}{})
@@ -107,7 +111,7 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 	call, abandon := context.WithCancel(ctx)
 	defer abandon()
 	local, remote := net.Pipe()
-	p := NewPeer(spec.MaxFrameBytes, nil)
+	p := NewPeer(spec.MaxFrameBytes, nil, silent)
 	testcheck.NoError(t, p.Attach(local))
 	t.Cleanup(func() {
 		_ = remote.Close()
@@ -143,7 +147,7 @@ func TestClosedPeerDoesNotAdmitBufferedRequest(t *testing.T) {
 	p := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
 		ran = true
 		return framevalue.JSON{}, nil
-	})
+	}, silent)
 	testcheck.NoError(t, p.Attach(local))
 	testcheck.NoError(t, p.Shutdown(frame.ErrClosed))
 	request, err := parseEnvelope([]byte(`{"id":"1","method":"activate","params":{}}`))
@@ -164,7 +168,7 @@ func activation(number int) incomingRequest {
 }
 
 func TestIncomingRequestNumbersMustIncrease(t *testing.T) {
-	p := NewPeer(spec.MaxFrameBytes, acknowledge)
+	p := NewPeer(spec.MaxFrameBytes, acknowledge, silent)
 	defer p.workers.Wait()
 	testcheck.NoError(t, activation(2).deliverTo(p))
 	testcheck.Error(t, activation(2).deliverTo(p), "repeated request")
@@ -180,7 +184,7 @@ func TestShutdownJoinsTheHandlersThatItInterrupts(t *testing.T) {
 		p := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
 			<-resume
 			return Acknowledged, nil
-		})
+		}, silent)
 		testcheck.NoError(t, p.Attach(local))
 		testcheck.NoError(t, activation(1).deliverTo(p))
 		closed := make(chan error, 1)
@@ -196,7 +200,7 @@ func TestWriteQueueHoldsTheCallsOfBothDirections(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		local, unread := net.Pipe()
 		defer unread.Close()
-		p := NewPeer(spec.MaxFrameBytes, acknowledge)
+		p := NewPeer(spec.MaxFrameBytes, acknowledge, silent)
 		testcheck.NoError(t, p.Attach(local))
 		settled := make(chan error, spec.MaxInFlight)
 		for call := range spec.MaxInFlight {
@@ -249,7 +253,7 @@ func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
 			deadline, _ := ctx.Deadline()
 			testcheck.NoError(t, b.SetWriteDeadline(deadline))
 			started := make(chan struct{}, 1)
-			p := NewPeer(spec.MaxFrameBytes, nil)
+			p := NewPeer(spec.MaxFrameBytes, nil, silent)
 			testcheck.NoError(t, p.Attach(observedReads{Conn: a, started: started}))
 			defer p.Shutdown(context.Canceled)
 			testcheck.Await(t, ctx, started, "first read did not start")
@@ -335,7 +339,7 @@ func TestCancellationWhileWaitingForAdmissionDoesNotDispatch(t *testing.T) {
 	defer cancel()
 	observed := make(chan struct{})
 	ctx := admissionObservedContext{base, sync.OnceFunc(func() { close(observed) })}
-	p := NewPeer(spec.MaxFrameBytes, nil)
+	p := NewPeer(spec.MaxFrameBytes, nil, silent)
 	service, err := RemoteService(p, "writer", contract, nil)
 	testcheck.NoError(t, err)
 	p.mu.Lock()
@@ -371,7 +375,7 @@ func TestCancellationDuringPayloadEncodingDoesNotDispatch(t *testing.T) {
 	defer cancel(nil)
 	continued := make(chan struct{})
 	payload := pausedPayload{started: make(chan struct{}), continueMarshal: continued}
-	p := NewPeer(spec.MaxFrameBytes, nil)
+	p := NewPeer(spec.MaxFrameBytes, nil, silent)
 	finished := make(chan error, 1)
 	go func() {
 		var result bool
@@ -407,6 +411,37 @@ func TestHandlerPanicReturnsUnknownAndReleasesCallCapacity(t *testing.T) {
 	}
 }
 
+func TestInterruptedHandlerLeavesItsStackInTheLog(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		interrupt func()
+		reason    string
+	}{
+		{"panic", func() { panic("broken handler") }, "broken handler"},
+		{"exit", runtime.Goexit, frame.ErrCallbackExited.Error()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var log bytes.Buffer
+			client := NewPeer(spec.MaxFrameBytes, nil, silent)
+			server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
+				test.interrupt()
+				return Acknowledged, nil
+			}, slog.New(slog.NewTextHandler(&log, nil)))
+			startTestPeers(t, client, server)
+			err := client.Acknowledge(t.Context(), spec.Methods.Activate, struct{}{})
+			testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "interrupted handler")
+			for _, part := range []string{"method=" + spec.Methods.Activate, test.reason, "peer_test.go"} {
+				if !strings.Contains(log.String(), part) {
+					t.Errorf("the log of the interrupted handler does not contain %q: %s", part, log.String())
+				}
+			}
+			if strings.Contains(err.Error(), "broken handler") {
+				t.Fatalf("the panic of a local handler crossed the wire: %v", err)
+			}
+		})
+	}
+}
+
 func TestInterruptedStreamConsumerRejectsAnUnconfirmedFinalResult(t *testing.T) {
 	for _, test := range []struct {
 		name  string
@@ -437,7 +472,7 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON
 	delivery := &Deliveries{}
 	left := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (framevalue.JSON, error) {
 		return delivery.Receive(ctx, raw)
-	})
+	}, silent)
 	var right *Peer
 	right = NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (framevalue.JSON, error) {
 		var params callParams
@@ -446,7 +481,7 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON
 		}
 		_ = right.Acknowledge(ctx, spec.Methods.Chunk, chunkParams{*params.Stream, params.Input})
 		return params.Input, nil
-	})
+	}, silent)
 	startTestPeers(t, left, right)
 	service, err := RemoteService(left, "one", contract, delivery)
 	testcheck.NoError(t, err)
@@ -465,13 +500,13 @@ func testInterruptedStreamConsumer(t *testing.T, emit frame.Send[framevalue.JSON
 }
 
 func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {
-	client := NewPeer(spec.MaxFrameBytes, nil)
+	client := NewPeer(spec.MaxFrameBytes, nil, silent)
 	server := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, _ jsontext.Value) (framevalue.JSON, error) {
 		_, err := frame.RunStream(ctx, func(ctx context.Context, send frame.Send[string]) (string, error) {
 			return "", send(ctx, "chunk")
 		}, func(context.Context, string) error { panic(context.Canceled) })
 		return framevalue.JSON{}, err
-	})
+	}, silent)
 	startTestPeers(t, client, server)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -485,12 +520,12 @@ func TestConsumerPanicCauseCannotBecomeAWireCancellation(t *testing.T) {
 func TestInterruptedReplyAfterDisconnectionReleasesOriginalSlot(t *testing.T) {
 	entered, released := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(released) })
-	client := NewPeer(spec.MaxFrameBytes, nil)
+	client := NewPeer(spec.MaxFrameBytes, nil, silent)
 	server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
 		close(entered)
 		<-released
 		panic("handler interrupted after disconnection")
-	})
+	}, silent)
 	startTestPeers(t, client, server)
 	t.Cleanup(release)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -761,10 +796,10 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 		{name: "null member", body: jsontext.Value(`{"ready":null}`)},
 	} {
 		t.Run(reply.name, func(t *testing.T) {
-			client := NewPeer(spec.MaxFrameBytes, nil)
+			client := NewPeer(spec.MaxFrameBytes, nil, silent)
 			server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
 				return framevalue.ParseJSON(reply.body)
-			})
+			}, silent)
 			startTestPeers(t, client, server)
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
@@ -784,14 +819,53 @@ func TestReplyProjectionFailureRetainsItsOriginalCause(t *testing.T) {
 }
 
 func TestFalseLifecycleAcknowledgementHasUnknownOutcome(t *testing.T) {
-	client := NewPeer(spec.MaxFrameBytes, nil)
+	client := NewPeer(spec.MaxFrameBytes, nil, silent)
 	server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
 		return framevalue.EncodeJSON(false)
-	})
+	}, silent)
 	startTestPeers(t, client, server)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	testcheck.ErrorIs(t, client.Acknowledge(ctx, spec.Methods.Close, struct{}{}), frame.ErrOutcomeUnknown, "invalid close reply lost its dispatch evidence")
+}
+
+func TestHandshakeNamesWhatTheDeclarationAndTheProcessDoNotShare(t *testing.T) {
+	declare := func(reference string) frame.Capability {
+		method, err := frame.NewMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+		testcheck.NoError(t, err)
+		capability, err := frame.NewCapability(reference, method)
+		testcheck.NoError(t, err)
+		return capability
+	}
+	type contracts = map[string]frame.Capability
+	reader, writer := declare("test.reader"), declare("test.writer")
+	for _, served := range []struct {
+		name             string
+		unit             frame.UnitID
+		exports, imports contracts
+		problem          string
+	}{
+		{"another unit", "other", contracts{"documents": reader}, contracts{"settings": reader}, `serves unit "other" instead of unit "unit"`},
+		{"an export is missing", "unit", nil, contracts{"settings": reader}, `exports ["documents"]`},
+		{"an export has another contract", "unit", contracts{"documents": writer}, contracts{"settings": reader}, `exports ["documents"]`},
+		{"an export is not declared", "unit", contracts{"documents": reader, "images": reader}, contracts{"settings": reader}, `exports ["images"]`},
+		{"an import is missing", "unit", contracts{"documents": reader}, nil, `imports ["settings"]`},
+	} {
+		t.Run(served.name, func(t *testing.T) {
+			client := NewPeer(spec.MaxFrameBytes, nil, silent)
+			server := NewPeer(spec.MaxFrameBytes, func(context.Context, string, jsontext.Value) (framevalue.JSON, error) {
+				return Describe(int64(spec.MaxFrameBytes), served.unit, served.exports, served.imports)
+			}, silent)
+			startTestPeers(t, client, server)
+			handshake := NewHandshake("unit", spec.MaxFrameBytes)
+			handshake.Export("documents", reader)
+			handshake.Import("settings", reader, 0)
+			err := handshake.Negotiate(t.Context(), client)
+			if !errors.Is(err, frame.ErrContractMismatch) || !strings.Contains(err.Error(), served.problem) {
+				t.Fatalf("Negotiate returned %v; want a contract mismatch with %s", err, served.problem)
+			}
+		})
+	}
 }
 
 func TestHandshakeIdentifiesNestedMemberTypes(t *testing.T) {
@@ -820,7 +894,7 @@ func TestAcknowledgementCannotReportABusinessRefusal(t *testing.T) {
 	defer cancel()
 	local, remote := net.Pipe()
 	defer remote.Close()
-	client := NewPeer(spec.MaxFrameBytes, nil)
+	client := NewPeer(spec.MaxFrameBytes, nil, silent)
 	testcheck.NoError(t, client.Attach(local))
 	defer client.End(frame.ErrClosed)
 	deadline, _ := ctx.Deadline()

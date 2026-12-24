@@ -4,6 +4,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
@@ -27,8 +28,8 @@ func (s *storeAuthority) localUseRequest(approval framehost.UseApproval) ([]byte
 	if err := approval.Validate(); err != nil {
 		return nil, err
 	}
-	if approval.Epoch != s.epoch {
-		return nil, framehost.ErrFenced
+	if err := s.admitEpoch(approval.Epoch); err != nil {
+		return nil, err
 	}
 	return json.Marshal(approval)
 }
@@ -38,15 +39,15 @@ func insertUse(ctx context.Context, tx Executor, approval framehost.UseApproval,
 		var row protectedRecord
 		parent, err := row.use(tx.QueryRowContext(ctx, useByID, approval.ParentID))
 		if err != nil {
-			return err
+			return fmt.Errorf("sqlite: the parent Use %s: %w", approval.ParentID, err)
 		}
 		if parent.Released() {
-			return frame.ErrClosed
+			return fmt.Errorf("%w: the parent Use %s is released", frame.ErrClosed, approval.ParentID)
 		}
 		original := parent.Approval
 		if original.Epoch != approval.Epoch || original.ExecutionID != approval.ExecutionID || original.Realm != approval.Realm ||
 			original.Scope != approval.Scope || original.ScopeGeneration != approval.ScopeGeneration {
-			return ErrConflict
+			return fmt.Errorf("%w: the parent Use %s belongs to another epoch, execution, Realm or scope", frame.ErrInvalid, approval.ParentID)
 		}
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO frame_use_approvals(id,request,request_digest) VALUES(?,?,?)`, approval.ID, encoded, value.Hash(encoded))
@@ -91,7 +92,7 @@ func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
 	if err := r.scan(row); err != nil {
 		return record, err
 	}
-	defer func() { err = corruptProtection(err) }()
+	defer func() { err = corruptProtection(r.id, err) }()
 	if err := json.Unmarshal(r.request, &record.Approval, json.RejectUnknownMembers(true)); err != nil {
 		return record, err
 	}
@@ -99,7 +100,7 @@ func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
 		return record, err
 	}
 	if record.Approval.ID != r.id {
-		return record, errors.New("sqlite: execution use identity mismatch")
+		return record, fmt.Errorf("the request belongs to the Use %s", record.Approval.ID)
 	}
 	if !r.proof.Valid {
 		return record, nil
@@ -109,7 +110,7 @@ func (r *protectedRecord) use(row rowScanner) (record UseRecord, err error) {
 		return record, err
 	}
 	if !proof.proves(record.Approval) {
-		return record, errors.New("sqlite: released use lacks proof")
+		return record, errors.New("the proof does not belong to it")
 	}
 	record.Proof = &proof
 	return record, nil
@@ -119,7 +120,7 @@ const settleUse = `UPDATE frame_use_approvals SET proof=coalesce(proof,?) WHERE 
 
 func (s *storeAuthority) SettleUse(ctx context.Context, approval framehost.UseApproval, proof frame.ReleaseProof) error {
 	if proof.CloseID == 0 {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the proof of a release has no CloseID", frame.ErrInvalid)
 	}
 	original, err := s.localUseRequest(approval)
 	if err != nil {

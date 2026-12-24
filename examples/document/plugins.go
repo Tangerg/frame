@@ -2,6 +2,7 @@ package document
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"strings"
 
@@ -74,7 +75,7 @@ func (r nativeReleases) converter(revision ConverterRevision) (*frame.Plugin, er
 	case updatedConverterRevision:
 		return r.updatedConverter, nil
 	default:
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: there is no converter revision %q", frame.ErrInvalid, revision)
 	}
 }
 

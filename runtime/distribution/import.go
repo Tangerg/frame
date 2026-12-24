@@ -37,14 +37,7 @@ func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string, 
 		return Lease{}, err
 	}
 	defer func() { err = errors.Join(err, staged.discard()) }()
-	paths := pathInventory{}
-	err = paths.walk(ctx, input, staged.limits.MaxEntries, func(name string, entry fs.DirEntry) error {
-		if entry.IsDir() {
-			return nil
-		}
-		return staged.copyRegular(ctx, input, name, entry)
-	})
-	if err != nil {
+	if err := staged.copyDirectory(ctx, input); err != nil {
 		return Lease{}, err
 	}
 	return s.publishHeld(ctx, staged, Source{Location: directory}, inspect)

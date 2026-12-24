@@ -34,12 +34,12 @@ func ReadArtifact(ctx context.Context, directory string) (Artifact, error) {
 		return Artifact{}, err
 	}
 	if len(manifest.Artifacts) != 1 || manifest.Artifacts[0].Executable || len(manifest.Dependencies) != 0 {
-		return Artifact{}, fmt.Errorf("%w: author project requires one self-contained module", frame.ErrInvalid)
+		return Artifact{}, fmt.Errorf("%w: %s must have one artifact, which is the module, and no dependencies", frame.ErrInvalid, distribution.ManifestName)
 	}
 	entry := manifest.Artifacts[0].Path
 	for _, unit := range manifest.Units {
 		if unit.Profile != frame.BrowserJS || unit.Module == nil || unit.Module.Entry != entry || len(unit.Module.Imports) != 0 || len(unit.Resources) != 0 || len(unit.RequestedCapabilities) != 0 {
-			return Artifact{}, fmt.Errorf("%w: author unit %q requires a self-contained browser module", frame.ErrInvalid, unit.ID)
+			return Artifact{}, fmt.Errorf("%w: the unit %s must have the profile %s and the module %s, without module imports, resources and requested capabilities", frame.ErrInvalid, unit.ID, frame.BrowserJS, entry)
 		}
 	}
 	captured, err := distribution.Capture(ctx, directory, manifest, distribution.Limits{MaxManifestBytes: maxDeclarationBytes, MaxExpandedBytes: MaxModuleBytes + maxDeclarationBytes})
@@ -49,7 +49,7 @@ func ReadArtifact(ctx context.Context, directory string) (Artifact, error) {
 	release := captured.Release()
 	artifact := release.Manifest.Artifacts[0]
 	if artifact.Size > MaxModuleBytes {
-		return Artifact{}, frame.ErrCapacity
+		return Artifact{}, fmt.Errorf("%w: the module %s has %d bytes; the limit is %d", frame.ErrCapacity, artifact.Path, artifact.Size, MaxModuleBytes)
 	}
 	units := lo.Map(release.Manifest.Units, func(unit distribution.Unit, _ int) frame.Unit { return frame.Unit{Declaration: unit.Declaration()} })
 	plugin, err := frame.Define(frame.Definition{Revision: release.Digest, Units: units})

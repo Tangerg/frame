@@ -20,7 +20,7 @@ func (m PreparedMetadata) JSON() framevalue.JSON { return m.value }
 
 func (m PreparedMetadata) forContract(definition *registeredContract) (framevalue.JSON, error) {
 	if m.contract != definition.Ref || m.projectionType != definition.MetadataType {
-		return framevalue.JSON{}, frame.ErrContractMismatch
+		return framevalue.JSON{}, fmt.Errorf("%w: the metadata was prepared for %s, not %s", frame.ErrContractMismatch, m.contract, definition.Ref)
 	}
 	return m.value, nil
 }
@@ -60,7 +60,7 @@ func (c *registeredContract) prepareMetadata(input any) (framevalue.JSON, error)
 		var err error
 		document, err = framevalue.EncodeJSON(input)
 		if err != nil {
-			return framevalue.JSON{}, fmt.Errorf("%w: encode publication metadata: %w", frame.ErrInvalid, err)
+			return framevalue.JSON{}, fmt.Errorf("%w: encode point metadata: %w", frame.ErrInvalid, err)
 		}
 	}
 	if err := c.validateMetadata(document); err != nil {

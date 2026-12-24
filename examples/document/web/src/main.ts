@@ -71,6 +71,7 @@ class DocumentWorkbench {
       }
     });
     this.#action("reload", async () => window.location.reload());
+    this.#action("forget-pages", () => this.#preview.forgetOtherPages());
     for (const revision of ConverterRevisionValues) {
       const option = document.createElement("option");
       option.value = revision;
@@ -225,6 +226,7 @@ class DocumentWorkbench {
     if (signal.aborted && (error === signal.reason || (error instanceof Error && error.cause === signal.reason)))
       return;
     element("error").textContent = error instanceof Error ? error.message : String(error);
+    element("forget-pages").hidden = !(error instanceof ApplicationFailure && error.code === "preview_unreleased");
   }
 
   #action(id: string, work: () => Promise<void>): void {
@@ -232,6 +234,7 @@ class DocumentWorkbench {
     button.addEventListener("click", () => {
       button.disabled = true;
       element("error").textContent = "";
+      element("forget-pages").hidden = true;
       void work()
         .catch((error) => this.#report(error))
         .finally(() => {

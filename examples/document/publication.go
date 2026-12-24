@@ -43,7 +43,7 @@ type PublicationStore struct {
 
 func OpenPublicationStore(directory string) (*PublicationStore, error) {
 	if directory == "" {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the publication store needs a directory", frame.ErrInvalid)
 	}
 	path, err := filepath.Abs(directory)
 	if err != nil {
@@ -102,8 +102,8 @@ func (s *PublicationStore) Identity() value.Digest { return s.identity }
 func (s *PublicationStore) Close() error { return s.root.Close() }
 
 func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content io.Reader) (PublicationReceipt, error) {
-	if id.Validate() != nil {
-		return PublicationReceipt{}, frame.ErrInvalid
+	if err := id.Validate(); err != nil {
+		return PublicationReceipt{}, err
 	}
 	return s.write(ctx, content, func(staged string) error { return s.publish(staged, publicationFile(id)) })
 }
@@ -197,7 +197,7 @@ func (a App) readPublication(ctx context.Context, id string) (_ []byte, err erro
 	}
 	expected, published := task.publishedReceipt()
 	if !published {
-		return nil, os.ErrNotExist
+		return nil, fmt.Errorf("document: the task %s has published nothing: %w", id, os.ErrNotExist)
 	}
 	publisher, err := a.publicationAuthority(task)
 	if err != nil {
@@ -242,17 +242,17 @@ func (a App) dispatchPublication(ctx context.Context, task Task, publisher Publi
 
 func (a App) observePendingPublication(ctx context.Context, id string, cause error) (Task, error) {
 	task, err := a.Task(context.WithoutCancel(ctx), id)
-	return task, errors.Join(ErrTaskOutcomeUnknown, cause, err)
+	return task, errors.Join(fmt.Errorf("%w: %w", ErrTaskOutcomeUnknown, cause), err)
 }
 
 func (a App) recoverPublication(ctx context.Context, task Task) (Task, error) {
 	publisher, err := a.publicationAuthority(task)
 	if err != nil {
-		return task, errors.Join(ErrTaskOutcomeUnknown, err)
+		return task, fmt.Errorf("%w: %w", ErrTaskOutcomeUnknown, err)
 	}
 	receipt, err := publisher.Receipt(ctx, task.Definition.Publication.CommandID)
 	if err != nil {
-		return task, errors.Join(ErrTaskOutcomeUnknown, err)
+		return task, fmt.Errorf("%w: %w", ErrTaskOutcomeUnknown, err)
 	}
 	return a.confirmPublication(ctx, task.Definition.ID, receipt)
 }
@@ -271,7 +271,7 @@ func (a App) confirmPublication(ctx context.Context, id string, receipt Publicat
 			return err
 		}
 		if task.Result == nil || task.Result.Publication == nil || *task.Result.Publication != receipt {
-			return sqlite.ErrConflict
+			return fmt.Errorf("%w: the published file is not the result of the task %s", sqlite.ErrConflict, id)
 		}
 		completed = task
 		return nil

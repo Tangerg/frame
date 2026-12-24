@@ -25,20 +25,20 @@ import (
 )
 
 func launchFixture(t *testing.T, owner interface {
-	Identity(context.Context) (Identity, error)
+	Identity(context.Context) (string, error)
 }, id string, epoch uint64, directory string) LaunchRequest {
 	t.Helper()
 	executable, err := os.Executable()
 	testcheck.NoError(t, err)
 	data, err := os.ReadFile(executable)
 	testcheck.NoError(t, err)
-	authority, err := owner.Identity(t.Context())
+	runnerID, err := owner.Identity(t.Context())
 	testcheck.NoError(t, err)
 	environment := []string{"FRAME_RUNNER_HELPER=echo", "FRAME_RUNNER_COUNT=" + filepath.Join(directory, "created")}
 	if runtime.GOOS == "windows" {
 		environment = append(environment, "SystemRoot="+os.Getenv("SystemRoot"))
 	}
-	return LaunchRequest{AttemptRef: AttemptRef{AttemptID: id, Epoch: epoch, RunnerID: authority.ID}, Command: executable, ExecutableDigest: framevalue.Hash(data), Configuration: framevalue.Hash([]byte(directory)), Args: []string{"-test.run=^TestRunnerProcessHelper$"}, Env: environment, Directory: directory}
+	return LaunchRequest{AttemptRef: AttemptRef{AttemptID: id, Epoch: epoch, RunnerID: runnerID}, Command: executable, ExecutableDigest: framevalue.Hash(data), Configuration: framevalue.Hash([]byte(directory)), Args: []string{"-test.run=^TestRunnerProcessHelper$"}, Env: environment, Directory: directory}
 }
 
 func serveFixture(t *testing.T) (*Server, *Client, context.Context) {
@@ -139,6 +139,11 @@ func TestFailedExecutableIsTerminalAndNeverStartsOnRetry(t *testing.T) {
 	if err == nil || first.State != NotCreated || first.ProofID == "" {
 		t.Fatalf("bad executable: %+v %v", first, err)
 	}
+	for _, text := range []string{err.Error(), first.Reason} {
+		if !strings.Contains(text, request.Command) || !strings.Contains(text, request.ExecutableDigest.String()) {
+			t.Fatalf("the caller cannot tell which executable was refused, and why: %q", text)
+		}
+	}
 	second, err := client.Launch(ctx, request)
 	if err != nil || second.ProofID != first.ProofID {
 		t.Fatalf("retry changed failure: %+v %v", second, err)
@@ -169,7 +174,7 @@ func TestFailedProcessCreationReleasesVerifiedExecutable(t *testing.T) {
 				request.Directory = filepath.Join(request.Directory, "missing")
 			}
 			observation, err := client.Launch(ctx, request)
-			if err == nil || observation.State != NotCreated || observation.ProofID == "" || observation.Reason != "process creation failed" {
+			if err == nil || observation.State != NotCreated || observation.ProofID == "" || observation.Reason != err.Error() || !strings.Contains(observation.Reason, request.Command) {
 				t.Fatalf("failed creation: %+v, %v", observation, err)
 			}
 			if paths := executableSnapshots(t, server); len(paths) != 0 {
@@ -209,7 +214,7 @@ func TestChildWaitOwnsExecutableReleaseAndReportsCleanupFailure(t *testing.T) {
 				t.Fatalf("child exit: %+v, %v", observation, err)
 			}
 			if refuseRemoval {
-				if !strings.Contains(observation.Reason, "executable snapshot cleanup failed") {
+				if !strings.Contains(observation.Reason, "remove the copy of the executable") {
 					t.Fatalf("snapshot removal failure was hidden: %+v", observation)
 				}
 				persisted, err := client.Inspect(ctx, request.AttemptRef)
@@ -298,6 +303,8 @@ func TestSeparateRunnerSurvivesClientAndLosesNoAttemptOnRestart(t *testing.T) {
 	testcheck.ErrorIs(t, err, ErrFenced, "missing old attempt restarted")
 }
 
+const helperDiagnostic = "the helper explains itself"
+
 func TestRunnerProcessHelper(t *testing.T) {
 	if flag.Arg(0) == "report-environment" {
 		testcheck.NoError(t, os.WriteFile("observed", []byte(os.Getenv("FRAME_ENV_TEST_MARKER")), 0600))
@@ -317,6 +324,7 @@ func TestRunnerProcessHelper(t *testing.T) {
 			time.Sleep(time.Hour)
 		}
 	case "echo":
+		fmt.Fprintln(os.Stderr, helperDiagnostic)
 		file, err := os.OpenFile(os.Getenv("FRAME_RUNNER_COUNT"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			os.Exit(31)
@@ -456,7 +464,7 @@ func TestFailedStartRequiresDurableExitBeforePublishingProof(t *testing.T) {
 	testcheck.NoError(t, err)
 	restore := interruptJournal(t, s)
 	s.mu.Lock()
-	o, err := s.failedStart(r.AttemptID, "fixture refused start", errors.New("invalid executable"))
+	o, err := s.failedStart(r.AttemptID, errors.New("fixture refused start"))
 	original := s.journal.Attempts[r.AttemptID].Observation.clone()
 	s.mu.Unlock()
 	if !errors.Is(err, ErrUnknown) || o.State != Unknown || o.ProofID != "" {
@@ -556,7 +564,7 @@ func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 	testcheck.NoError(t, client.Fence(ctx, 1))
 	identity, err := client.Identity(ctx)
 	testcheck.NoError(t, err)
-	request := AttemptRef{AttemptID: "approved-not-dispatched", Epoch: 1, RunnerID: identity.ID}
+	request := AttemptRef{AttemptID: "approved-not-dispatched", Epoch: 1, RunnerID: identity}
 	_, err = client.ProveAbsent(ctx, request)
 	testcheck.ErrorIs(t, err, ErrUnknown, "absence in an open creation epoch became proof")
 	testcheck.NoError(t, client.Fence(ctx, 2))
@@ -579,7 +587,7 @@ func TestAbsentProofRequiresTheOriginalDurableFence(t *testing.T) {
 	_, err = client.Launch(ctx, current)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, client.Fence(ctx, 3))
-	_, err = client.ProveAbsent(ctx, AttemptRef{AttemptID: current.AttemptID, Epoch: current.Epoch, RunnerID: identity.ID})
+	_, err = client.ProveAbsent(ctx, AttemptRef{AttemptID: current.AttemptID, Epoch: current.Epoch, RunnerID: identity})
 	testcheck.ErrorIs(t, err, ErrUnknown, "a recorded creation became non-creation evidence")
 	_, err = client.CloseAttempt(ctx, current.AttemptRef)
 	testcheck.NoError(t, err)
@@ -601,7 +609,7 @@ func TestAnotherRunnerCannotLaunchOrControlOriginalAttempt(t *testing.T) {
 	replacement, err := other.Identity(ctx)
 	testcheck.NoError(t, err)
 	foreign := req.AttemptRef
-	foreign.RunnerID = replacement.ID
+	foreign.RunnerID = replacement
 	if _, err = original.Attach(ctx, foreign); !errors.Is(err, ErrFenced) {
 		t.Fatalf("foreign attach: %v", err)
 	}
@@ -716,7 +724,10 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	directory, err := os.MkdirTemp("", "frame-daemon-")
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	config := DaemonConfig{Executable: executable, Directory: directory, StartTimeout: 5 * time.Second}
+	diagnostics, stderr, err := os.Pipe()
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _, _ = diagnostics.Close(), stderr.Close() })
+	config := DaemonConfig{Executable: executable, Directory: directory, StartTimeout: 5 * time.Second, Stderr: stderr}
 	original, err := NewDaemon(config)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
@@ -727,7 +738,7 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	_, err = os.Stat(filepath.Join(directory, "control.sock"))
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "constructor created an authority")
 	var calls sync.WaitGroup
-	identities := make(chan Identity, 12)
+	identities := make(chan string, 12)
 	failures := make(chan error, 12)
 	for range 12 {
 		calls.Go(func() {
@@ -742,17 +753,14 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	for err := range failures {
 		testcheck.NoError(t, err)
 	}
-	var first Identity
+	first := <-identities
 	for identity := range identities {
-		if first == (Identity{}) {
-			first = identity
-		}
 		testcheck.Equal(t, identity, first, "concurrent callers created distinct authorities")
 	}
 	attached, err := NewDaemon(config)
 	testcheck.NoError(t, err)
 	if actual, err := attached.Client().Identity(ctx); err != nil || actual != first {
-		t.Fatalf("reconnect replaced original authority: %+v %v", actual, err)
+		t.Fatalf("reconnect replaced original authority: %s %v", actual, err)
 	}
 	testcheck.NoError(t, attached.Close(ctx))
 	_, err = original.Client().Identity(ctx)
@@ -764,6 +772,10 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	if actual, err := original.Client().Launch(ctx, request); err != nil || actual.State != Running {
 		t.Fatalf("launch: %+v %v", actual, err)
 	}
+	testcheck.NoError(t, diagnostics.SetReadDeadline(time.Now().Add(10*time.Second)))
+	line, err := bufio.NewReader(diagnostics).ReadString('\n')
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, line, helperDiagnostic+"\n", "standard error of a process that the daemon started")
 	if actual, err := original.Client().CloseAttempt(ctx, request.AttemptRef); err != nil || actual.State != Exited || actual.ProofID == "" {
 		t.Fatalf("original child exit: %+v %v", actual, err)
 	}

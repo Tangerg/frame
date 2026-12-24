@@ -16,8 +16,8 @@ import (
 const ManifestName = "manifest.json"
 
 var (
-	ErrIntegrity = errors.New("distribution: content integrity failure")
-	ErrUntrusted = errors.New("distribution: release was not trusted")
+	ErrIntegrity = errors.New("distribution: the content is damaged or changed")
+	ErrUntrusted = errors.New("distribution: the release is not trusted")
 )
 
 type Artifact struct {
@@ -107,7 +107,7 @@ type Dependency struct {
 func parseRelease(data []byte) (Release, error) {
 	var manifest Manifest
 	if err := framevalue.DecodeValue(data, &manifest, "manifest"); err != nil {
-		return Release{}, errors.Join(frame.ErrInvalid, err)
+		return Release{}, fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	canonical, err := manifest.Canonical()
 	if err != nil {
@@ -119,7 +119,7 @@ func parseRelease(data []byte) (Release, error) {
 func releaseFromCanonicalManifest(document framevalue.JSON) (Release, error) {
 	var manifest Manifest
 	if err := json.Unmarshal(document.Bytes(), &manifest); err != nil {
-		return Release{}, fmt.Errorf("distribution: decode canonical manifest: %w", err)
+		return Release{}, fmt.Errorf("distribution: decode the canonical manifest: %w", err)
 	}
 	return Release{Digest: document.Digest(), Manifest: manifest}, nil
 }
@@ -127,11 +127,14 @@ func releaseFromCanonicalManifest(document framevalue.JSON) (Release, error) {
 func validateDependencies(dependencies []Dependency) error {
 	seen := map[string]struct{}{}
 	for _, dependency := range dependencies {
-		if !frame.ValidName(dependency.Package) || dependency.Release.Validate() != nil {
-			return frame.ErrInvalid
+		if err := frame.ValidateName("dependency", dependency.Package); err != nil {
+			return err
+		}
+		if err := dependency.Release.Validate(); err != nil {
+			return fmt.Errorf("%w: dependency %s: %w", frame.ErrInvalid, dependency.Package, err)
 		}
 		if _, ok := seen[dependency.Package]; ok {
-			return frame.ErrInvalid
+			return fmt.Errorf("%w: the manifest has the dependency %s twice", frame.ErrInvalid, dependency.Package)
 		}
 		seen[dependency.Package] = struct{}{}
 	}
@@ -139,11 +142,11 @@ func validateDependencies(dependencies []Dependency) error {
 }
 
 func (m Manifest) Validate() error {
-	switch {
-	case !frame.ValidName(m.Package):
-		return fmt.Errorf("%w: package name %q", frame.ErrInvalid, m.Package)
-	case !frame.ValidName(m.Version):
-		return fmt.Errorf("%w: version %q", frame.ErrInvalid, m.Version)
+	if err := frame.ValidateName("package", m.Package); err != nil {
+		return err
+	}
+	if err := frame.ValidateName("version", m.Version); err != nil {
+		return err
 	}
 	if err := validateDependencies(m.Dependencies); err != nil {
 		return err
@@ -156,19 +159,19 @@ func (m Manifest) Validate() error {
 	units := make(map[frame.UnitID]bool, len(m.Units))
 	for _, unit := range m.Units {
 		if units[unit.ID] {
-			return fmt.Errorf("%w: duplicate unit %q", frame.ErrInvalid, unit.ID)
+			return fmt.Errorf("%w: the manifest has the unit %s twice", frame.ErrInvalid, unit.ID)
 		}
 		if err := unit.validate(contracts, artifacts); err != nil {
-			return fmt.Errorf("unit %q: %w", unit.ID, err)
+			return fmt.Errorf("unit %.64q: %w", unit.ID, err)
 		}
 		units[unit.ID] = true
 	}
 	for _, ref := range m.AdditionalContracts {
 		if err := ref.Validate(); err != nil {
-			return errors.Join(frame.ErrInvalid, err)
+			return err
 		}
 		if _, exists := contracts[ref.Key()]; exists {
-			return fmt.Errorf("%w: additional contract %s is already declared", frame.ErrInvalid, ref)
+			return fmt.Errorf("%w: additionalContracts repeats the contract %s", frame.ErrInvalid, ref)
 		}
 		contracts[ref.Key()] = ref
 	}
@@ -179,11 +182,14 @@ func indexArtifacts(declared []Artifact) (map[string]Artifact, error) {
 	artifacts := make(map[string]Artifact, len(declared))
 	paths := reservedMetadataPaths()
 	for _, artifact := range declared {
-		if artifact.Size < 0 || artifact.Digest.Validate() != nil {
-			return nil, fmt.Errorf("%w: artifact %q", frame.ErrInvalid, artifact.Path)
-		}
 		if err := paths.admit(artifact.Path, fileEntry); err != nil {
 			return nil, err
+		}
+		if err := artifact.Digest.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: artifact %s: %w", frame.ErrInvalid, artifact.Path, err)
+		}
+		if artifact.Size < 0 {
+			return nil, fmt.Errorf("%w: artifact %s has a negative size", frame.ErrInvalid, artifact.Path)
 		}
 		artifacts[artifact.Path] = artifact
 	}
@@ -195,7 +201,7 @@ type releaseContracts map[frame.ContractKey]frame.ContractRef
 func (c releaseContracts) reference(ref frame.ContractRef) error {
 	key := ref.Key()
 	if prior, ok := c[key]; ok && prior != ref {
-		return fmt.Errorf("%w: conflicting contract version %s", frame.ErrInvalid, ref)
+		return fmt.Errorf("%w: the manifest has two different contracts %s", frame.ErrInvalid, ref)
 	}
 	c[key] = ref
 	return nil
@@ -211,7 +217,7 @@ func (u Unit) Declaration() frame.UnitDeclaration {
 
 func (u Unit) validate(contracts releaseContracts, artifacts map[string]Artifact) error {
 	if err := u.Declaration().Validate(); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+		return err
 	}
 	if err := u.validateContracts(contracts); err != nil {
 		return err
@@ -226,12 +232,12 @@ func (u Unit) validate(contracts releaseContracts, artifacts map[string]Artifact
 	}
 	for _, resource := range u.Resources {
 		if _, exists := artifacts[resource]; !exists {
-			return fmt.Errorf("%w: resource path %q", frame.ErrInvalid, resource)
+			return notAnArtifact(resource)
 		}
 	}
 	for _, capability := range u.RequestedCapabilities {
-		if !frame.ValidName(capability) {
-			return fmt.Errorf("%w: capability name %q", frame.ErrInvalid, capability)
+		if err := frame.ValidateName("capability", capability); err != nil {
+			return err
 		}
 	}
 	_, err := u.profileShape()
@@ -249,7 +255,7 @@ func (u Unit) validateContracts(contracts releaseContracts) error {
 			return err
 		}
 		if export.Metadata != (framevalue.JSON{}) && export.Contract.Kind != frame.PointKind {
-			return fmt.Errorf("%w: export %q metadata requires a point", frame.ErrInvalid, export.Name)
+			return fmt.Errorf("%w: export %s has metadata, which only a point can have", frame.ErrInvalid, export.Name)
 		}
 	}
 	return nil
@@ -258,19 +264,27 @@ func (u Unit) validateContracts(contracts releaseContracts) error {
 func (u Unit) validateVariants(artifacts map[string]Artifact) error {
 	targets := map[[2]string]struct{}{}
 	for _, variant := range u.Variants {
+		if err := frame.ValidateName("os", variant.OS); err != nil {
+			return err
+		}
+		if err := frame.ValidateName("arch", variant.Arch); err != nil {
+			return err
+		}
 		artifact, exists := artifacts[variant.Path]
-		if !exists || !frame.ValidName(variant.OS) || !frame.ValidName(variant.Arch) {
-			return fmt.Errorf("%w: unit artifact %q", frame.ErrInvalid, variant.Path)
+		if !exists {
+			return notAnArtifact(variant.Path)
 		}
 		if variant.Runtime == nil && !artifact.Executable {
-			return fmt.Errorf("%w: process entry %q is not executable", frame.ErrInvalid, variant.Path)
+			return fmt.Errorf("%w: the program %s must be an executable artifact or name a runtime", frame.ErrInvalid, variant.Path)
 		}
-		if variant.Runtime != nil && !variant.Runtime.valid() {
-			return fmt.Errorf("%w: runtime reference of %q", frame.ErrInvalid, variant.Path)
+		if variant.Runtime != nil {
+			if err := variant.Runtime.validate(); err != nil {
+				return err
+			}
 		}
 		key := [2]string{variant.OS, variant.Arch}
 		if _, exists := targets[key]; exists {
-			return fmt.Errorf("%w: duplicate target variant %s/%s", frame.ErrInvalid, variant.OS, variant.Arch)
+			return fmt.Errorf("%w: there are two variants for %s/%s", frame.ErrInvalid, variant.OS, variant.Arch)
 		}
 		targets[key] = struct{}{}
 	}
@@ -279,23 +293,26 @@ func (u Unit) validateVariants(artifacts map[string]Artifact) error {
 
 func (m Module) validate(artifacts map[string]Artifact) error {
 	if _, exists := artifacts[m.Entry]; !exists {
-		return fmt.Errorf("%w: module entry %q", frame.ErrInvalid, m.Entry)
+		return notAnArtifact(m.Entry)
 	}
 	specifiers := map[string]struct{}{}
 	for _, imported := range m.Imports {
-		if !frame.ValidName(imported.Specifier) || (imported.Path == "") == (imported.Shared == nil) {
-			return fmt.Errorf("%w: module import %q", frame.ErrInvalid, imported.Specifier)
+		if err := frame.ValidateName("import specifier", imported.Specifier); err != nil {
+			return err
+		}
+		if (imported.Path == "") == (imported.Shared == nil) {
+			return fmt.Errorf("%w: the import %q needs either a path or a shared module", frame.ErrInvalid, imported.Specifier)
 		}
 		if _, exists := specifiers[imported.Specifier]; exists {
-			return fmt.Errorf("%w: duplicate module import %q", frame.ErrInvalid, imported.Specifier)
+			return fmt.Errorf("%w: the module has the import %q twice", frame.ErrInvalid, imported.Specifier)
 		}
 		specifiers[imported.Specifier] = struct{}{}
 		if imported.Shared != nil {
-			if !frame.ValidName(imported.Shared.Profile) {
-				return fmt.Errorf("%w: shared module %q", frame.ErrInvalid, imported.Specifier)
+			if err := frame.ValidateName("profile of a shared module", imported.Shared.Profile); err != nil {
+				return err
 			}
 		} else if _, exists := artifacts[imported.Path]; !exists {
-			return fmt.Errorf("%w: module path %q", frame.ErrInvalid, imported.Path)
+			return notAnArtifact(imported.Path)
 		}
 	}
 	return nil
@@ -303,10 +320,10 @@ func (m Module) validate(artifacts map[string]Artifact) error {
 
 func (u Unit) ValidateProcessEntry() error {
 	if len(u.Variants) == 0 || u.Module != nil {
-		return fmt.Errorf("%w: process unit entry", frame.ErrInvalid)
+		return fmt.Errorf("%w: a process unit has variants and no module", frame.ErrInvalid)
 	}
 	if err := u.Declaration().RequirePortable(); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+		return fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	return nil
 }
@@ -317,20 +334,20 @@ func (u Unit) profileShape() (bool, error) {
 		return true, u.ValidateProcessEntry()
 	case frame.BrowserJS:
 		if u.Module == nil || len(u.Variants) != 0 {
-			return true, fmt.Errorf("%w: browser unit entry", frame.ErrInvalid)
+			return true, fmt.Errorf("%w: a browser unit has a module and no variants", frame.ErrInvalid)
 		}
 	case frame.StaticResource:
 		for _, export := range u.Exports {
 			if export.Contract.Mode != frame.NativeMode {
-				return true, fmt.Errorf("%w: static resource export %q must be native", frame.ErrInvalid, export.Name)
+				return true, fmt.Errorf("%w: export %s of a static-resource unit must be native", frame.ErrInvalid, export.Name)
 			}
 		}
 		if len(u.Resources) == 0 || u.Module != nil || len(u.Variants) != 0 || len(u.Imports) != 0 {
-			return true, fmt.Errorf("%w: resource unit entry", frame.ErrInvalid)
+			return true, fmt.Errorf("%w: a static-resource unit has resources, and no imports, module or variants", frame.ErrInvalid)
 		}
 	case frame.NativeGo:
 		if u.Module != nil || len(u.Variants) != 0 {
-			return true, fmt.Errorf("%w: native unit is supplied by the host build", frame.ErrInvalid)
+			return true, fmt.Errorf("%w: a native-go unit has no module and no variants, because the application supplies its code", frame.ErrInvalid)
 		}
 	default:
 		return false, nil
@@ -359,6 +376,19 @@ func sortedArtifacts(artifacts []Artifact) []Artifact {
 	return slices.SortedFunc(slices.Values(artifacts), func(a, b Artifact) int { return strings.Compare(a.Path, b.Path) })
 }
 
-func (r RuntimeReference) valid() bool {
-	return frame.ValidName(r.Name) && frame.ValidName(r.Version) && r.Digest.Validate() == nil
+func (r RuntimeReference) validate() error {
+	if err := frame.ValidateName("runtime", r.Name); err != nil {
+		return err
+	}
+	if err := frame.ValidateName("runtime version", r.Version); err != nil {
+		return err
+	}
+	if err := r.Digest.Validate(); err != nil {
+		return fmt.Errorf("%w: runtime %s: %w", frame.ErrInvalid, r.Name, err)
+	}
+	return nil
+}
+
+func notAnArtifact(path string) error {
+	return fmt.Errorf("%w: the manifest does not list %q under artifacts", frame.ErrInvalid, path)
 }

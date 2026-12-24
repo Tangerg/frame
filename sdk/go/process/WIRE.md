@@ -50,8 +50,8 @@ a provider is an empty array.
 
 The unit accepts `hello`, `prepare` and `activate` once and in this order.
 Another order gets `invalid_request`. A unit can call its imports as soon as
-`prepare` runs. It accepts calls after `activate`. A failure in the author's code
-during either step closes the unit. `close` is valid at any time.
+`activate` runs, and it accepts calls after `activate`. A failure in the author's
+code during `prepare` or `activate` closes the unit. `close` is valid at any time.
 
 ## Calls
 
@@ -72,10 +72,11 @@ and calls made while the handler runs carry it further. It grants no permission.
 | `invalid_request`, `capacity`, `contract_mismatch`, `closed` | The handler never ran. |
 | `cancelled`, `outcome_unknown` or no answer | The request may have taken effect. |
 
-A handler cannot produce the codes of the third row. A failure, a panic, an
-invalid result or a chunk that was not consumed becomes `outcome_unknown`, even
-when the handler then returns a result. The text of a local error never reaches
-the other side.
+A handler cannot produce the codes of the third row. The message of such an answer
+tells what is wrong with the request. A failure, a panic, an invalid result or a
+chunk that was not consumed becomes `outcome_unknown`, even when the handler then
+returns a result. That answer never contains the cause. The side that ran the
+handler writes it to its own log.
 
 Go represents a refusal as `frame.Refusal` and TypeScript as `Refusal`. A handler
 may wrap one refusal, but a refusal joined with another error is an unknown

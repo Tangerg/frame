@@ -35,10 +35,10 @@ func NewAttempt(setup Setup, realm string) Attempt {
 
 func (a Attempt) Validate() error {
 	if !frame.ValidName(a.ID) || !frame.ValidName(a.Realm) || a.Epoch == 0 || a.Profile.Validate() != nil {
-		return errors.New("host: invalid execution attempt")
+		return errors.New("host: an attempt needs an ID, a realm, an epoch and a profile")
 	}
 	if a.Scope.Validate() != nil || a.ScopeGeneration == 0 || a.Generation == 0 {
-		return errors.New("host: attempt requires its exact scope and generations")
+		return errors.New("host: an attempt needs a scope, its generation and the generation of its instance")
 	}
 	return a.Binding().Validate()
 }

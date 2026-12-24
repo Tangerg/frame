@@ -5,13 +5,13 @@ package native
 import (
 	"context"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
@@ -26,7 +26,7 @@ func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
 				config.SourceDirectory = pipe
 			} else {
 				config.Template.Path = filepath.Base(pipe)
-				want = fs.ErrInvalid
+				want = frame.ErrInvalid
 			}
 			result := make(chan error, 1)
 			go func() {

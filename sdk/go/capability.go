@@ -1,7 +1,7 @@
 package frame
 
 import (
-	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -30,7 +30,7 @@ func NewCapability(reference string, methods ...Method) (Capability, error) {
 	}
 	for _, method := range methods {
 		if !method.Valid() {
-			return Capability{}, ErrInvalid
+			return Capability{}, fmt.Errorf("%w: a method of capability %s is a zero value", ErrInvalid, reference)
 		}
 	}
 	c := Capability{reference: reference, methods: slices.Clone(methods)}
@@ -55,21 +55,21 @@ func ParseCapability(data []byte) (Capability, error) {
 }
 
 func checkCapability(reference string, count int) error {
-	if !ValidName(reference) {
-		return errors.New("frame: bounded reference is required")
+	if err := ValidateName("capability reference", reference); err != nil {
+		return err
 	}
 	if count == 0 {
-		return errors.New("frame: required methods are missing")
+		return fmt.Errorf("%w: capability %s has no methods", ErrInvalid, reference)
 	}
 	if count > MaxCapabilityMethods {
-		return value.NewLimitError("capability methods", MaxCapabilityMethods)
+		return value.NewLimitError("the number of methods", MaxCapabilityMethods)
 	}
 	return nil
 }
 
 func (descriptor CapabilityDescriptor) checkHeader() error {
 	if descriptor.Protocol != CapabilityProtocol {
-		return errors.New("frame: current protocol is required")
+		return fmt.Errorf("%w: capability %.64q has the protocol %.64q, not %s", ErrInvalid, descriptor.Reference, descriptor.Protocol, CapabilityProtocol)
 	}
 	return checkCapability(descriptor.Reference, len(descriptor.Methods))
 }
@@ -109,7 +109,7 @@ func (c Capability) publish() (Capability, error) {
 	slices.SortFunc(c.methods, func(a, b Method) int { return strings.Compare(a.Name(), b.Name()) })
 	for i := 1; i < len(c.methods); i++ {
 		if c.methods[i-1].Name() == c.methods[i].Name() {
-			return Capability{}, errors.New("frame: duplicate required method")
+			return Capability{}, fmt.Errorf("%w: capability %s has two methods named %s", ErrInvalid, c.reference, c.methods[i].Name())
 		}
 	}
 	canonical, err := value.EncodeJSON(c.IdentityModel().descriptor())

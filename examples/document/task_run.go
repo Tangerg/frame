@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -53,7 +54,7 @@ func encodeTaskResult(result TaskResult) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > maximumTaskBytes {
-		return nil, frame.ErrCapacity
+		return nil, fmt.Errorf("%w: the result of the task has %d bytes; the limit is %d", frame.ErrCapacity, len(data), maximumTaskBytes)
 	}
 	return data, nil
 }
@@ -84,19 +85,19 @@ func (a App) taskRun(id string) *taskRun {
 	return a.runs[id]
 }
 
-func (a App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, framehost.ScopeGrant, error) {
+func (a App) claimTaskRun(ctx context.Context, id string) (*taskRun, bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if original := a.runs[id]; original != nil {
-		return original, false, a.scope, nil
+		return original, false, nil
 	}
 	work, err := a.lifetime.Enter(ctx)
 	if err != nil {
-		return nil, false, framehost.ScopeGrant{}, err
+		return nil, false, err
 	}
 	run := &taskRun{app: a, id: id, epoch: a.store.Epoch(), work: work, executionDone: make(chan struct{}), phase: runClaimed}
 	a.runs[id] = run
-	return run, true, a.scope, nil
+	return run, true, nil
 }
 
 func (r *taskRun) start(ctx context.Context, binding framehost.BindingSnapshot) error {
@@ -278,7 +279,7 @@ func (r *taskRun) settle(ctx context.Context) (taskRecord, error) {
 			WHERE id=? AND run_epoch=? AND state=?`,
 			r.id, record.epoch, record.state).Scan(&record.sequence, &record.definition)
 		if errors.Is(err, sql.ErrNoRows) {
-			return sqlite.ErrConflict
+			return fmt.Errorf("%w: another run has settled the task %s", sqlite.ErrConflict, r.id)
 		}
 		return err
 	})

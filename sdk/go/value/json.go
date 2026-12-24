@@ -41,7 +41,7 @@ func EncodeJSON[T any](value T) (JSON, error) {
 
 func (j JSON) Validate() error {
 	if j.document == "" {
-		return errors.New("value: admitted JSON value is required")
+		return errors.New("value: there is no JSON value")
 	}
 	return nil
 }

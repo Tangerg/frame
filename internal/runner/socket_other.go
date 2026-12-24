@@ -9,7 +9,7 @@ import (
 	"os"
 )
 
-var errControlUnavailable = errors.New("runner: unsupported control transport")
+var errControlUnavailable = errors.New("runner: this platform is not supported")
 
 func socketPathLimit() int { return 0 }
 

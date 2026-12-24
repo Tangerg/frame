@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-var errIncompatibleSchema = errors.New("sqlite: incompatible database schema; open a fresh data directory")
+var errIncompatibleSchema = errors.New("sqlite: the database was created with another schema; use a new file")
 
 const (
 	busyTimeout      = 5 * time.Second
@@ -38,7 +38,7 @@ func OpenSchema(ctx context.Context, path string, statements []string) (_ Databa
 
 	if path != memoryDatabase {
 		if err := admitWAL(ctx, db); err != nil {
-			return Database{}, errors.Join(fmt.Errorf("sqlite: admit wal: %w", err), frame.ContextError(ctx))
+			return Database{}, errors.Join(fmt.Errorf("sqlite: switch the journal to WAL: %w", err), frame.ContextError(ctx))
 		}
 	}
 	if err := database.installSchema(ctx, statements); err != nil {
@@ -72,7 +72,7 @@ func requestWAL(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if mode != walJournalMode {
-		return fmt.Errorf("journal mode is %q, require wal", mode)
+		return fmt.Errorf("the journal mode is still %q", mode)
 	}
 	return nil
 }
@@ -80,12 +80,12 @@ func requestWAL(ctx context.Context, db *sql.DB) error {
 func (d Database) installSchema(ctx context.Context, stmts []string) error {
 	expected, err := schemaShape(ctx, stmts)
 	if err != nil {
-		return fmt.Errorf("sqlite: declared schema: %w", err)
+		return fmt.Errorf("sqlite: %w", err)
 	}
 	inspect := func(ctx context.Context, tx Executor) (bool, error) {
 		shape, err := readSchemaShape(ctx, tx)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("sqlite: read the schema: %w", err)
 		}
 		if shape.IsZero() {
 			return false, nil
@@ -101,11 +101,8 @@ func (d Database) installSchema(ctx context.Context, stmts []string) error {
 		current, err = inspect(ctx, d.Executor(ctx))
 		return err
 	})
-	if err != nil {
-		return fmt.Errorf("sqlite: inspect current schema: %w", err)
-	}
-	if current {
-		return nil
+	if err != nil || current {
+		return err
 	}
 	return d.RunIndependentTx(ctx, func(ctx context.Context) error {
 		tx := d.Executor(ctx)
@@ -113,9 +110,9 @@ func (d Database) installSchema(ctx context.Context, stmts []string) error {
 		if err != nil || current {
 			return err
 		}
-		for _, stmt := range stmts {
+		for index, stmt := range stmts {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return fmt.Errorf("sqlite: install current schema: %w", err)
+				return fmt.Errorf("sqlite: %w", statementError(index, stmt, err))
 			}
 		}
 		return nil

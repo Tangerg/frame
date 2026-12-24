@@ -38,7 +38,7 @@ func TestBoundedArchiveDirectory(t *testing.T) {
 	end := data.Bytes()[data.Len()-endBytes:]
 	binary.LittleEndian.PutUint16(end[8:], 1)
 	binary.LittleEndian.PutUint16(end[10:], 1)
-	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, frame.ErrCapacity) {
+	if _, err := limits.openArchive(data.Bytes()); !errors.Is(err, errDamagedDirectory) {
 		t.Fatal(err)
 	}
 	binary.LittleEndian.PutUint16(end[8:], 0xffff)
@@ -72,6 +72,19 @@ func TestBuildRejectsReservedNamespaceBeforePublication(t *testing.T) {
 		if _, err := Build(t.Context(), dir, manifest, &out); !errors.Is(err, frame.ErrInvalid) || out.Len() != 0 {
 			t.Fatalf("%q: %v, %d bytes", name, err, out.Len())
 		}
+	}
+}
+
+func TestCaptureTellsALimitFromAMissingFile(t *testing.T) {
+	source, manifest, _, _ := packageFixture(t)
+	_, err := Capture(t.Context(), source, manifest, Limits{MaxExpandedBytes: 1})
+	if !errors.Is(err, frame.ErrCapacity) || errors.Is(err, ErrIntegrity) {
+		t.Fatalf("source beyond the limit: %v", err)
+	}
+	testcheck.NoError(t, os.Remove(filepath.Join(source, "theme.css")))
+	_, err = Capture(t.Context(), source, manifest, Limits{})
+	if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrIntegrity) {
+		t.Fatalf("source without a listed file: %v", err)
 	}
 }
 
@@ -141,19 +154,19 @@ func TestStagingWritesEachChunkBeforeReadingTheNext(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())
 	testcheck.NoError(t, err)
 	defer root.Close()
-	staged := &staging{root: root, limits: DefaultLimits()}
-	const name = "artifact.txt"
-	reader := io.MultiReader(strings.NewReader("original"), stagingRead(func([]byte) (int, error) {
+	staged := &staging{root: root}
+	const name, content = "artifact.txt", "original"
+	info := (&zip.FileHeader{Name: name, UncompressedSize64: uint64(len(content))}).FileInfo()
+	reader := io.MultiReader(strings.NewReader(content), stagingRead(func([]byte) (int, error) {
 		data, err := root.ReadFile(name)
-		if err != nil || string(data) != "original" {
+		if err != nil || string(data) != content {
 			t.Fatalf("staging did not write its admitted chunk: %q, %v", data, err)
 		}
 		return 0, io.EOF
 	}))
-	testcheck.NoError(t, staged.writeFile(t.Context(), name, privateFileMode, reader))
-	staged.limits.MaxExpandedBytes = staged.bytes + 1
-	err = staged.writeFile(t.Context(), "larger.txt", privateFileMode, strings.NewReader("larger"))
-	testcheck.ErrorIs(t, err, frame.ErrCapacity, "staging beyond the expanded bytes")
+	testcheck.NoError(t, staged.writeFile(t.Context(), name, info, reader))
+	err = staged.writeFile(t.Context(), "larger.txt", info, strings.NewReader(content+" and more"))
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "staging beyond the size that was admitted")
 }
 
 func TestBoundedReadReportsCapacityAndPreservesCancellation(t *testing.T) {

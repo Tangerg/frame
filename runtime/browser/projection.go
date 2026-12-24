@@ -86,7 +86,7 @@ func (b *Bridge) checkResponse(output any) error {
 		return err
 	}
 	if size > b.config.MaxMessageBytes {
-		return frame.ErrCapacity
+		return tell(frame.ErrCapacity, "the answer has %d bytes; MaxMessageBytes is %d", size, b.config.MaxMessageBytes)
 	}
 	return nil
 }
@@ -102,7 +102,7 @@ func (b *Bridge) reserveProjectionLocked(session *realmSession, member any) (int
 	}
 	size += int64(len(","))
 	if size > b.config.MaxMessageBytes-header-session.projectionBytes {
-		return 0, frame.ErrCapacity
+		return 0, tell(frame.ErrCapacity, "the pending work of the Realm does not fit into one message; MaxMessageBytes is %d", b.config.MaxMessageBytes)
 	}
 	session.projectionBytes += size
 	return size, nil

@@ -152,7 +152,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => !element("convert").disabled && snapshotLost,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.match(element("error").textContent, /control transport/);
+  assert.match(element("error").textContent, /^snapshot failed: the Host did not answer/);
   element("run").click();
   await until(
     () => !element("run").disabled && element("error").textContent === "theme failure",
@@ -166,7 +166,7 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
     () => !element("run").disabled && withdrawn.length > 0,
     () => element("error").textContent + host.diagnostics,
   );
-  assert.match(element("error").textContent, /control transport/);
+  assert.match(element("error").textContent, /^acquire may have taken effect: the Host did not answer/);
   assert.deepEqual(withdrawn, [lostCommand], "the Host must end the acquisition that nobody holds");
   assert.equal(releasedPreviewUses, 1);
   element("run").click();

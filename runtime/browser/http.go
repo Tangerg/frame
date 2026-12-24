@@ -1,12 +1,15 @@
 package browser
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
@@ -19,49 +22,53 @@ func (b *Bridge) Handler() http.Handler {
 		writer.Header().Set("Content-Type", "application/json")
 		if request.Method != http.MethodPost {
 			writer.Header().Set("Allow", http.MethodPost)
-			writeProblem(writer, http.StatusMethodNotAllowed, invalidProblem.code, "POST is required")
+			writeProblem(writer, http.StatusMethodNotAllowed, invalidProblem.code, "use the method POST")
 			return
 		}
 		token, bearer := strings.CutPrefix(request.Header.Get(authorizationHeader), bearerScheme)
 		if !bearer {
-			writeProblem(writer, http.StatusUnauthorized, deniedProblem.code, "Realm authentication is required")
+			writeProblem(writer, http.StatusUnauthorized, deniedProblem.code, "the request needs the token of a Realm")
 			return
 		}
-		if _, err := b.anySession(token); err != nil {
-			writeProblem(writer, http.StatusUnauthorized, deniedProblem.code, "Realm authentication failed")
+		session, err := b.anySession(token)
+		if err != nil {
+			writeProblem(writer, http.StatusUnauthorized, deniedProblem.code, "the Host does not know this token; open the Realm again or resume it")
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, b.config.MaxMessageBytes))
 		if _, exceeded := errors.AsType[*http.MaxBytesError](err); exceeded {
-			writeProblem(writer, http.StatusRequestEntityTooLarge, capacityProblem.code, "control request exceeds its byte limit")
+			writeProblem(writer, http.StatusRequestEntityTooLarge, capacityProblem.code, fmt.Sprintf("the request has more than %d bytes", b.config.MaxMessageBytes))
 			return
 		}
 		if err != nil {
-			writeProblem(writer, http.StatusBadRequest, invalidProblem.code, "control request could not be read")
+			writeProblem(writer, http.StatusBadRequest, invalidProblem.code, "the request could not be read")
 			return
 		}
 		var envelope HTTPEnvelope
-		if err := framevalue.DecodeValue(body, &envelope, "control request"); err != nil {
-			writeProblem(writer, http.StatusBadRequest, invalidProblem.code, "invalid control request")
+		if err := framevalue.DecodeValue(body, &envelope, "the request"); err != nil {
+			writeProblem(writer, http.StatusBadRequest, invalidProblem.code, err.Error())
 			return
 		}
 		result, err := b.dispatch(request.Context(), token, envelope)
 		if err != nil {
-			problem := problemOf(err)
+			problem, explained := answer(err)
+			if !explained {
+				b.logFailure(request.Context(), session.realm, envelope.Method, problem, err)
+			}
 			writeProblem(writer, problem.status, problem.code, problem.message)
 			return
 		}
-		encoded, err := marshalControl(result)
-		if err != nil {
-			writeProblem(writer, http.StatusInternalServerError, uncertainProblem.code, "control response could not be encoded")
-			return
-		}
-		if int64(len(encoded)) > b.config.MaxMessageBytes {
-			writeProblem(writer, http.StatusServiceUnavailable, uncertainProblem.code, "control response exceeds its byte limit")
-			return
-		}
-		_, _ = writer.Write(encoded)
+		_, _ = writer.Write(wireBytes(result))
 	})
+}
+
+func (b *Bridge) logFailure(ctx context.Context, realm framehost.RealmID, method string, problem controlProblem, err error) {
+	// A page that leaves cancels its requests, which is no failure as long as
+	// their outcome is known.
+	if ctx.Err() != nil && problem.code != uncertainProblem.code {
+		return
+	}
+	b.config.Host.Log().Log(ctx, problem.level, "request failed", "realm", realm, "method", method, "error", err)
 }
 
 const (
@@ -71,9 +78,8 @@ const (
 
 func decodeInput[T any](input jsontext.Value) (T, error) {
 	var value T
-	err := framevalue.DecodeValue(input, &value, "control input")
-	if err != nil {
-		return value, errors.Join(frame.ErrInvalid, err)
+	if err := framevalue.DecodeValue(input, &value, "the input of the request"); err != nil {
+		return value, tell(frame.ErrInvalid, "%v", err)
 	}
 	return value, nil
 }

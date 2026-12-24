@@ -14,9 +14,9 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
   const client = connect(bootstrap, report);
   let converter: ExitScope | undefined;
   const query = async () => {
-    if (!converter) throw new Error("prepare the converter before querying");
+    if (!converter) throw new Error("call prepare before query");
     const response = await fetch(new URL(samplePath, bootstrap.assetBase), { redirect: "error" });
-    if (!response.ok) throw new Error(`sample document returned HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`loading ${samplePath} failed with status ${response.status}`);
     const reference = {
       path: samplePath,
       revision: await sha256(await readResponseBytes(response, maximumDocumentBytes)),

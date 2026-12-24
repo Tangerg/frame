@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
@@ -31,7 +32,7 @@ func (d Database) Executor(ctx context.Context) Executor {
 // one.
 func (d Database) RunInTx(ctx context.Context, fn func(context.Context) error) error {
 	if d.databaseOwner == nil {
-		return frame.ErrInvalid
+		return errNoDatabase
 	}
 	if err := frame.ContextError(ctx); err != nil {
 		return err
@@ -42,7 +43,7 @@ func (d Database) RunInTx(ctx context.Context, fn func(context.Context) error) e
 			return err
 		}
 		if owned.readOnly {
-			return errors.New("sqlite: write transaction cannot enter a read snapshot")
+			return errors.New("sqlite: RunInTx was called inside RunReadSnapshot, which cannot write")
 		}
 		return errors.Join(fn(ctx), frame.ContextError(ctx))
 	}
@@ -53,7 +54,7 @@ func (d Database) RunInTx(ctx context.Context, fn func(context.Context) error) e
 // joins the transaction that ctx carries. Statements that write fail in read.
 func (d Database) RunReadSnapshot(ctx context.Context, read func(context.Context) error) error {
 	if d.databaseOwner == nil {
-		return frame.ErrInvalid
+		return errNoDatabase
 	}
 	if err := frame.ContextError(ctx); err != nil {
 		return err
@@ -62,7 +63,7 @@ func (d Database) RunReadSnapshot(ctx context.Context, read func(context.Context
 	if owned, ok := ctx.Value(txKey{database: database}).(transaction); ok {
 		owned.readOnly = true
 		return owned.tx.read(ctx, func(scope *connectionScope) error {
-			access := newTransactionAccess(scope)
+			access := newTransactionAccess(scope, readStatements)
 			owned.tx = access
 			return access.run(func() error {
 				return errors.Join(read(context.WithValue(ctx, txKey{database: database}, owned)), frame.ContextError(ctx))
@@ -76,7 +77,7 @@ func (d Database) RunReadSnapshot(ctx context.Context, read func(context.Context
 // database.
 func (d Database) RunIndependentTx(ctx context.Context, fn func(context.Context) error) error {
 	if d.databaseOwner == nil {
-		return frame.ErrInvalid
+		return errNoDatabase
 	}
 	return d.databaseOwner.runIndependentTx(ctx, writeTransaction, fn)
 }
@@ -86,14 +87,14 @@ func (d *databaseOwner) runIndependentTx(ctx context.Context, mode transactionMo
 		return err
 	}
 	if _, active := ctx.Value(txKey{database: d}).(transaction); active {
-		return errors.Join(errors.New("sqlite: independent transaction cannot enter an active database transaction"), frame.ContextError(ctx))
+		return errors.New("sqlite: RunIndependentTx was called inside a transaction of the same database")
 	}
 	state, err := d.transact(ctx, mode, func(tx *transactionAccess) error {
 		return fn(context.WithValue(ctx, txKey{database: d}, transaction{tx: tx, readOnly: mode == readTransaction}))
 	}, d.requireRecovery)
 	if state == framehost.CommitIndeterminate {
 		go func() { _ = d.close() }()
-		return errors.Join(ErrIndeterminate, err)
+		return fmt.Errorf("%w: %w", ErrIndeterminate, err)
 	}
 	return err
 }

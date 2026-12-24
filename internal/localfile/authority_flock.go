@@ -13,7 +13,7 @@ func LockFile(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return lock(file)
+	return lock(file, path)
 }
 
 func LockDirectory(root *os.Root) (*os.File, error) {
@@ -21,7 +21,7 @@ func LockDirectory(root *os.Root) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return lock(directory)
+	return lock(directory, root.Name())
 }
 
 func AdmitFile(path string) error {
@@ -32,12 +32,12 @@ func AdmitFile(path string) error {
 	return file.Close()
 }
 
-func lock(file *os.File) (*os.File, error) {
+func lock(file *os.File, path string) (*os.File, error) {
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			err = errors.Join(ErrLocked, err)
+			err = ErrLocked
 		}
-		return nil, errors.Join(err, file.Close())
+		return nil, errors.Join(lockError(path, err), file.Close())
 	}
 	return file, nil
 }
@@ -52,7 +52,7 @@ func openAuthority(path string) (*os.File, error) {
 		return nil, errors.Join(err, file.Close())
 	}
 	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
-		return nil, errors.Join(errNotOriginal, file.Close())
+		return nil, errors.Join(lockError(path, errNotExclusive), file.Close())
 	}
 	return file, nil
 }

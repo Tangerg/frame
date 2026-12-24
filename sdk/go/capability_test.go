@@ -559,7 +559,7 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 	if len(raw) >= framevalue.PortableLimits().MaxDescriptorBytes {
 		t.Fatal("enum fixture must fit the descriptor byte budget")
 	}
-	if _, err := framevalue.AdmitSchema(raw); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "equality work") {
+	if _, err := framevalue.AdmitSchema(raw); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "the work to compare values") {
 		t.Fatalf("enum text comparison budget: %v", err)
 	}
 	for _, count := range []int{3, 4} {
@@ -589,12 +589,12 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 		if err := ordinary.Validate(raw); err != nil {
 			t.Fatalf("ordinary %s payload: %v", name, err)
 		}
-		if err := unique.Validate(raw); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "equality work") {
+		if err := unique.Validate(raw); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "the work to compare values") {
 			t.Fatalf("unique %s comparison budget: %v", name, err)
 		}
 	}
 	testcheck.NoError(t, ordinary.Validate(numbers))
-	if err := unique.Validate(numbers); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "equality work") {
+	if err := unique.Validate(numbers); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "the work to compare values") {
 		t.Fatalf("number literal comparison budget: %v", err)
 	}
 	testcheck.ErrorIs(t, unique.Validate([]byte(`[1,2,3]`)), nil, "normal uniqueness predicate")

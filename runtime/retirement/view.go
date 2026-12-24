@@ -138,7 +138,7 @@ func observeProtection(ctx context.Context, authority framehost.Durable, scope s
 	if reader, ok := authority.(protectionReader); ok {
 		return reader.ObserveProtection(ctx, scope)
 	}
-	return sqlite.ProtectionObservation{}, errors.New("retirement: durable authority does not provide protection observations")
+	return sqlite.ProtectionObservation{}, errors.New("retirement: the Authority of the Host has no method ObserveProtection")
 }
 
 func (s *View) observeRefusal(err error) {

@@ -2,6 +2,7 @@ package frame
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
@@ -17,7 +18,7 @@ func NewTypedStreamingMethod[Input, Chunk, Output any](config MethodConfig) (Typ
 // BindTypedStreamingMethod is BindTypedMethod for a streaming method.
 func BindTypedStreamingMethod[Input, Chunk, Output any](method Method) (TypedStreamingMethod[Input, Chunk, Output], error) {
 	if !method.Valid() || !method.Streaming() {
-		return TypedStreamingMethod[Input, Chunk, Output]{}, ErrContractMismatch
+		return TypedStreamingMethod[Input, Chunk, Output]{}, fmt.Errorf("%w: the method is a zero value, or it does not stream", ErrContractMismatch)
 	}
 	if err := admitCodecs(method.Name(), reflect.TypeFor[Input](), reflect.TypeFor[Chunk](), reflect.TypeFor[Output]()); err != nil {
 		return TypedStreamingMethod[Input, Chunk, Output]{}, err
@@ -29,7 +30,7 @@ func (m TypedStreamingMethod[Input, Chunk, Output]) Method() Method { return m.m
 
 func (m TypedStreamingMethod[Input, Chunk, Output]) ImplementQuery(handler func(context.Context, Input, Send[Chunk]) (Output, error)) (Implementation, error) {
 	if handler == nil {
-		return Implementation{}, ErrInvalid
+		return Implementation{}, errNoHandler
 	}
 	return m.implement(Query, func(ctx context.Context, _ string, input Input, send Send[Chunk]) (Output, error) {
 		return handler(ctx, input, send)
@@ -42,10 +43,10 @@ func (m TypedStreamingMethod[Input, Chunk, Output]) ImplementCommand(handler fun
 
 func (m TypedStreamingMethod[Input, Chunk, Output]) implement(kind MethodKind, handler func(context.Context, string, Input, Send[Chunk]) (Output, error)) (Implementation, error) {
 	if !m.method.Valid() || handler == nil {
-		return Implementation{}, ErrInvalid
+		return Implementation{}, errNoHandler
 	}
 	if m.method.Kind() != kind {
-		return Implementation{}, ErrContractMismatch
+		return Implementation{}, wrongKind(m.method, kind)
 	}
 	return m.ImplementInvocation(func(ctx context.Context, invocation Invocation, input Input, send Send[Chunk]) (Output, error) {
 		return handler(ctx, invocation.CommandID(), input, send)
@@ -56,7 +57,7 @@ func (m TypedStreamingMethod[Input, Chunk, Output]) implement(kind MethodKind, h
 // exact input bytes.
 func (m TypedStreamingMethod[Input, Chunk, Output]) ImplementInvocation(handler func(context.Context, Invocation, Input, Send[Chunk]) (Output, error)) (Implementation, error) {
 	if !m.method.Valid() || handler == nil {
-		return Implementation{}, ErrInvalid
+		return Implementation{}, errNoHandler
 	}
 	return Implementation{method: m.method, call: func(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 		input, err := decodeInput[Input](ctx, m.method, invocation)
@@ -86,7 +87,7 @@ func (m TypedStreamingMethod[Input, Chunk, Output]) Command(ctx context.Context,
 func (m TypedStreamingMethod[Input, Chunk, Output]) call(ctx context.Context, service Service, input Input, receive Send[Chunk], of invocationOf) (Output, error) {
 	var output Output
 	if receive == nil {
-		return output, ErrContractMismatch
+		return output, fmt.Errorf("%w: a stream needs a receiver", ErrInvalid)
 	}
 	return callTyped[Output](ctx, service, m.method, input, of, func(ctx context.Context, raw framevalue.JSON) error {
 		var chunk Chunk

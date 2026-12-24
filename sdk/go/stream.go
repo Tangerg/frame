@@ -4,12 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 )
 
 var (
-	errConcurrentDelivery = errors.New("frame: concurrent chunk delivery")
-	errPendingDelivery    = errors.New("frame: stream ended with pending delivery")
+	errConcurrentDelivery = errors.New("frame: a chunk was sent while another one was still being delivered")
+	errPendingDelivery    = errors.New("frame: the stream ended while a chunk was still being delivered")
 )
 
 type streamState uint8
@@ -35,7 +36,7 @@ type streamCall[Chunk any] struct {
 // rejected or still pending, even when produce returned a result.
 func RunStream[Chunk, Result any](ctx context.Context, produce func(context.Context, Send[Chunk]) (Result, error), receive Send[Chunk]) (result Result, err error) {
 	if produce == nil || receive == nil {
-		return result, ErrInvalid
+		return result, fmt.Errorf("%w: a stream needs a producer and a receiver", ErrInvalid)
 	}
 	ctx, abort := context.WithCancelCause(ctx)
 	call := &streamCall[Chunk]{ctx: ctx, abort: abort, receive: receive}
@@ -51,7 +52,7 @@ func RunStream[Chunk, Result any](ctx context.Context, produce func(context.Cont
 
 func (s *streamCall[Chunk]) failLocked(cause error) error {
 	if s.failure == nil {
-		s.failure = errors.Join(ErrOutcomeUnknown, cause)
+		s.failure = fmt.Errorf("%w: %w", ErrOutcomeUnknown, cause)
 		s.abort(s.failure)
 	}
 	return s.failure
@@ -62,7 +63,7 @@ func (s *streamCall[Chunk]) deliver(wait context.Context, chunk Chunk) (err erro
 	switch s.state {
 	case streamClosed:
 		s.mu.Unlock()
-		return ErrClosed
+		return fmt.Errorf("%w: the call that this sender belongs to has ended", ErrClosed)
 	case streamDelivering:
 		_ = s.failLocked(errConcurrentDelivery)
 	}

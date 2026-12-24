@@ -2,6 +2,7 @@ package distribution
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
@@ -18,8 +19,8 @@ type Resources struct {
 func (r *Resources) Files() []string { return slices.Clone(r.files) }
 
 func (r *Resources) Read(ctx context.Context, path string) ([]byte, error) {
-	if r == nil || !slices.Contains(r.files, path) {
-		return nil, frame.ErrInvalid
+	if !slices.Contains(r.files, path) {
+		return nil, fmt.Errorf("%w: the unit has no resource %q", frame.ErrInvalid, path)
 	}
 	return r.lease.Read(ctx, path)
 }
@@ -32,7 +33,7 @@ func (d ResourceDriver) Valid() bool { return d.store != nil }
 
 func NewResourceDriver(store Store) (ResourceDriver, error) {
 	if !store.Valid() {
-		return ResourceDriver{}, frame.ErrInvalid
+		return ResourceDriver{}, fmt.Errorf("%w: the Store was not opened", frame.ErrInvalid)
 	}
 	return ResourceDriver{store: store.storeAuthority}, nil
 }
@@ -53,7 +54,7 @@ func (d ResourceDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]f
 	manifest := lease.Snapshot().Manifest
 	declared, found := manifest.Unit(declaration.ID)
 	if !found || declared.Profile != frame.StaticResource || len(declaration.Imports) != 0 || !slices.Equal(declared.Declaration().Exports, declaration.Exports) {
-		return nil, frame.ErrContractMismatch
+		return nil, fmt.Errorf("%w: unit %s is not the unit in the manifest of its release", frame.ErrContractMismatch, declaration.ID)
 	}
 	resources := &Resources{lease: lease, files: slices.Clone(declared.Resources)}
 	values := make([]frame.ExportValue, 0, len(declaration.Exports))

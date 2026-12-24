@@ -39,9 +39,13 @@ go run ./examples/cmd/document -command serve \
 If the server has restarted, choose **Reconnect**. The old page can only finish now,
 so continue with step 3.
 
-If a page disappears before its release, for example because the browser crashed,
-nobody can confirm any more that its preview has ended. After its next start the
-workbench then refuses new tasks. Use a new state directory.
+If the page says that the server could not complete a request, look in the terminal of
+the command. It shows the reason.
+
+If you close a page before its release, the application cannot know whether its preview
+has ended. From the next start on it therefore refuses new tasks, also from the command
+line. Open the workbench, make sure that no other page is open, and choose **Other pages
+are closed**, which appears below the error.
 
 ## Tasks
 

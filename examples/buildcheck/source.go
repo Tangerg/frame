@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-var ErrStaleRevision = errors.New("buildcheck: patch does not match the current source revision")
+var ErrStaleRevision = errors.New("buildcheck: the source has changed since the patch was made")
 
 type SourceRevision struct {
 	Revision uint64 `json:"revision"`

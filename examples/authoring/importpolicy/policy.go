@@ -35,7 +35,7 @@ func Define(analyzers frame.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyz
 				return nil, err
 			}
 			if policy.ForbiddenImport == "" {
-				return nil, fmt.Errorf("%w: import policy requires a forbidden import", frame.ErrInvalid)
+				return nil, fmt.Errorf("%w: forbiddenImport is empty in the configuration", frame.ErrInvalid)
 			}
 			return []frame.ExportValue{offer.Value(buildcheck.AnalyzerMetadata{Name: analyzerName, Required: true}, policy.analyze)}, nil
 		},

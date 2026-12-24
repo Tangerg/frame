@@ -2,8 +2,8 @@ import type { Awaitable } from "../index.js";
 import type { JSONNumber, JSONValue } from "../json.js";
 import { createHash } from "node:crypto";
 import { canonicalJSON, parseJSON } from "../json.js";
-import { validName } from "../identity.js";
-import { type compileSchema, MethodSchemas, runeCount } from "./schema.js";
+import { NAME_RULE, validName } from "../identity.js";
+import { type compileSchema, MethodSchemas, runeCount, SchemaMismatch } from "./schema.js";
 import {
   profile,
   COMMAND_KIND,
@@ -48,14 +48,24 @@ export function exactFields(
   required: readonly string[],
   optional: readonly string[] = [],
 ): asserts value is Record<string, unknown> {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    required.some((key) => !Object.hasOwn(value, key)) ||
-    Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))
-  )
-    throw new Error("plugin: invalid protocol members");
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError("expected an object");
+  const missing = required.find((key) => !Object.hasOwn(value, key));
+  if (missing !== undefined) throw new TypeError(`the member ${missing} is missing`);
+  const unknown = Object.keys(value).find((key) => !required.includes(key) && !optional.includes(key));
+  if (unknown !== undefined) throw new TypeError(`the member ${unknown} is not known`);
+}
+
+export function messageOf(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function describing<T>(subject: string, read: () => T): T {
+  try {
+    return read();
+  } catch (cause) {
+    const message = `${subject}: ${messageOf(cause)}`;
+    throw cause instanceof SchemaMismatch ? new SchemaMismatch(message, { cause }) : new TypeError(message, { cause });
+  }
 }
 
 export type { Method };
@@ -69,17 +79,23 @@ class Method {
   readonly admitChunk?: ReturnType<typeof compileSchema>;
 
   constructor(descriptor: MethodDescriptor, schemas: MethodSchemas) {
-    if (!validName(descriptor.name) || (descriptor.target && !validName(descriptor.target)))
-      throw new Error("plugin: invalid method contract");
+    const { name } = descriptor;
+    if (!validName(name)) throw new TypeError("the name of a method " + NAME_RULE);
+    if (descriptor.target && !validName(descriptor.target))
+      throw new TypeError(`the target of method ${name} ${NAME_RULE}`);
     if (descriptor.target === "") {
       const { target: _, ...untargeted } = descriptor;
       this.descriptor = Object.freeze(untargeted);
     } else this.descriptor = descriptor;
-    const input = schemas.compile(descriptor.input);
-    if (input.acceptsNull()) throw new Error("plugin: method input must exclude null");
-    this.admitInput = input.admit;
-    this.admitOutput = schemas.compile(descriptor.output).admit;
-    if (Object.hasOwn(descriptor, "stream")) this.admitChunk = schemas.compile(descriptor.stream).admit;
+    const input = describing(`input schema of method ${name}`, () => schemas.compile(descriptor.input));
+    if (input.acceptsNull()) throw new TypeError(`the input schema of method ${name} must not allow null`);
+    const output = describing(`output schema of method ${name}`, () => schemas.compile(descriptor.output));
+    this.admitInput = (value) => describing(`input of method ${name}`, () => input.admit(value));
+    this.admitOutput = (value) => describing(`result of method ${name}`, () => output.admit(value));
+    if (Object.hasOwn(descriptor, "stream")) {
+      const chunk = describing(`stream schema of method ${name}`, () => schemas.compile(descriptor.stream));
+      this.admitChunk = (value) => describing(`chunk of method ${name}`, () => chunk.admit(value));
+    }
     this.identityModel = Object.freeze({ ...this.descriptor, description: "" });
     this.identity = digestJSON(this.identityModel);
     Object.freeze(this);
@@ -87,9 +103,12 @@ class Method {
 
   admitInvocation(input: unknown, commandID: unknown): JSONValue {
     if (this.descriptor.kind === COMMAND_KIND) {
-      if (!validCommandID(commandID)) throw new TypeError("plugin: bounded command identity required");
+      if (!validCommandID(commandID))
+        throw new TypeError(
+          `command ${this.descriptor.name} needs a commandID of 1 to ${PORTABLE_LIMITS.maxCommandIDCharacters} characters`,
+        );
     } else if (commandID !== undefined) {
-      throw new TypeError("plugin: query must not carry a command identity");
+      throw new TypeError(`query ${this.descriptor.name} cannot have a commandID`);
     }
     return this.admitInput(input);
   }
@@ -157,31 +176,30 @@ export interface ServiceContract {
 type Described<C extends ServiceContract> =
   C extends Capability<infer D> ? D["methods"][number] : C["descriptor"]["methods"][number];
 
-function snapshot(value: unknown): Record<string, unknown> {
+function snapshot(value: unknown, subject: string): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new TypeError("invalid calling-owner evidence");
+    throw new TypeError(`${subject} must be an object`);
   return { ...value };
 }
 
 export function admitCallerInvocation(value: unknown): Invocation {
-  const captured = snapshot(value);
-  captured.target = snapshot(captured.target);
+  const captured = snapshot(value, "an invocation");
+  captured.target = snapshot(captured.target, "the target of an invocation");
   if (captured.parent === undefined) delete captured.parent;
   return freezeInvocation(decodeMessage("invocation", captured));
 }
 
 export function freezeInvocation(invocation: Invocation): Invocation {
   const { id, origin, parent, target } = invocation;
+  if (!validName(id) || !validName(origin) || (parent && (!validName(parent) || parent === id)))
+    throw new TypeError("an invocation needs an ID and an origin without spaces, and its parent needs a different ID");
   if (
-    !validName(id) ||
-    !validName(origin) ||
-    (parent && (!validName(parent) || parent === id)) ||
     !validName(target.scope) ||
     !target.reference ||
     !target.reference.isWellFormed() ||
     /\p{Cc}/u.test(target.reference)
   )
-    throw new TypeError("invalid calling-owner evidence");
+    throw new TypeError("a target needs a scope without spaces, and a reference without control characters");
   Object.freeze(target);
   if (parent === "") {
     const { parent: _, ...root } = invocation;
@@ -236,21 +254,25 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
   constructor(source: CapabilityDescriptor extends D ? unknown : never);
   constructor(source: unknown) {
     if (typeof source === "string" && Buffer.byteLength(source) > PORTABLE_LIMITS.maxDescriptorBytes)
-      exceeded("descriptor bytes", PORTABLE_LIMITS.maxDescriptorBytes);
+      exceeded("the bytes of a descriptor", PORTABLE_LIMITS.maxDescriptorBytes);
     const descriptor = decodeMessage(
       "capability",
       captureDescriptor(typeof source === "string" ? parseJSON(source) : source),
     );
-    if (descriptor.protocol !== PROTOCOL || !validName(descriptor.reference) || descriptor.methods.length === 0)
-      throw new Error("plugin: invalid capability contract");
+    const { reference, protocol } = descriptor;
+    if (!validName(reference)) throw new TypeError("the reference of a capability " + NAME_RULE);
+    if (protocol !== PROTOCOL)
+      throw new TypeError(`capability ${reference} has the protocol ${protocol}, not ${PROTOCOL}`);
+    if (descriptor.methods.length === 0) throw new TypeError(`capability ${reference} has no methods`);
     if (descriptor.methods.length > PORTABLE_LIMITS.maxMethods)
-      exceeded("capability methods", PORTABLE_LIMITS.maxMethods);
+      exceeded("the number of methods", PORTABLE_LIMITS.maxMethods);
     const schemas = new MethodSchemas();
     const methods = descriptor.methods
       .map((value) => new Method(value, schemas))
       .sort((a, b) => compareTokens(a.descriptor.name, b.descriptor.name));
     this.#methods = new Map(methods.map((method) => [method.descriptor.name, method]));
-    if (this.#methods.size !== methods.length) throw new Error("plugin: duplicate capability method");
+    if (this.#methods.size !== methods.length)
+      throw new TypeError(`capability ${reference} has two methods with the same name`);
     this.descriptor = Object.freeze({
       ...descriptor,
       methods: Object.freeze(methods.map((method) => method.descriptor)),
@@ -263,22 +285,22 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
     Object.freeze(this);
   }
   implement(handlers: MethodHandlers<D["methods"][number]>): MethodHandlers<D["methods"][number]> {
-    if (handlers === null || typeof handlers !== "object" || Array.isArray(handlers))
-      throw new TypeError("plugin: method implementation must be an object");
     const captured = { ...handlers };
-    exactFields(
-      captured,
-      this.descriptor.methods.map((method) => method.name),
-    );
-    if (Object.values(captured).some((handler) => typeof handler !== "function"))
-      throw new TypeError("required member is not callable");
+    describing(`the handlers of capability ${this.descriptor.reference}`, () => {
+      exactFields(
+        captured,
+        this.descriptor.methods.map((method) => method.name),
+      );
+      for (const [name, handler] of Object.entries(captured))
+        if (typeof handler !== "function") throw new TypeError(`the member ${name} is not a function`);
+    });
     Object.freeze(captured);
     return captured;
   }
 
   method(name: string): Method {
     const method = this.#methods.get(name);
-    if (!method) throw new Error("plugin: capability method is not published");
+    if (!method) throw new TypeError(`capability ${this.descriptor.reference} has no method ${name}`);
     return method;
   }
 }

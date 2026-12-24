@@ -15,7 +15,10 @@ export function bindComponent<P>(
   contract: Contract<ComponentType<P>>,
 ): ComponentBinding<P> {
   if (contract.ref.mode !== "native")
-    throw new FrameError("contract_mismatch", "React components require a same-realm native contract");
+    throw new FrameError(
+      "contract_mismatch",
+      `${contract.ref.name} is a portable contract, but a component needs a native one`,
+    );
   return Object.freeze({
     owner: use.lifetime,
     with: <R>(work: (component: ComponentType<P>) => Awaitable<R>) => use.with(reference, contract, work),

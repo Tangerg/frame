@@ -38,7 +38,7 @@ func (f ImportFailure) Error() string {
 	if f.cause == nil {
 		return frame.ErrInvalid.Error()
 	}
-	return fmt.Sprintf("%v: unit %s import %s", f.cause, f.consumer, f.requirement.Slot)
+	return fmt.Sprintf("%v: import %s of unit %s", f.cause, f.requirement.Slot, f.consumer)
 }
 
 func (f ImportFailure) MarshalJSON() ([]byte, error) {

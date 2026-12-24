@@ -23,7 +23,7 @@ func (s *Callbacks) Dispatch(ctx context.Context, method string, raw jsontext.Va
 		return s.Chunks.Receive(ctx, raw)
 	}
 	if method != spec.Methods.Call || !s.Enabled.Load() {
-		return value.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "instance is not active"}
+		return value.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "a unit can only call its imports, and only while it is active"}
 	}
 	work, err := s.Lifetime.Enter(ctx)
 	if err != nil {

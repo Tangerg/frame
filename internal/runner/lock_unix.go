@@ -3,7 +3,6 @@
 package runner
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +13,8 @@ import (
 
 const nonOwnerWritePermissions os.FileMode = 0022
 
-// In a sticky directory only the owner of an entry can replace it.
+// In a sticky directory only the owner of the directory or of an entry can
+// replace the entry.
 func verifyAuthorityPath(path string) error {
 	for current := path; ; current = filepath.Dir(current) {
 		info, err := os.Lstat(current)
@@ -23,14 +23,14 @@ func verifyAuthorityPath(path string) error {
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || !info.IsDir() {
-			return errors.New("runner: invalid authority directory")
+			return fmt.Errorf("runner: %s is not a directory", current)
 		}
 		uid := int(stat.Uid)
 		if uid != os.Geteuid() && (current == path || uid != 0) {
-			return fmt.Errorf("runner: untrusted directory owner: %s", current)
+			return fmt.Errorf("runner: %s belongs to another user", current)
 		}
 		if info.Mode().Perm()&nonOwnerWritePermissions != 0 && (current == path || info.Mode()&os.ModeSticky == 0) {
-			return fmt.Errorf("runner: writable authority directory: %s", current)
+			return fmt.Errorf("runner: other users can write to %s", current)
 		}
 		if current == filepath.Dir(current) {
 			return nil

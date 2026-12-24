@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -53,7 +54,7 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 		return nil, err
 	}
 	if config.PrepareTimeout <= 0 || config.Protocol.bind == nil {
-		return nil, fmt.Errorf("%w: mcp http requires a protocol and preparation timeout", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: HTTPConfig needs a Protocol and a positive PrepareTimeout", frame.ErrInvalid)
 	}
 	d := &HTTPDriver{protocol: config.Protocol, targets: make(map[frame.UnitRef]httpTarget, len(config.Targets)), maximum: config.MaxFrameBytes, timeout: config.PrepareTimeout}
 	for _, target := range config.Targets {
@@ -61,11 +62,11 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 			return nil, err
 		}
 		if _, exists := d.targets[target.Unit]; exists {
-			return nil, fmt.Errorf("%w: duplicate mcp http target for %q", frame.ErrInvalid, target.Unit.UnitID)
+			return nil, fmt.Errorf("%w: HTTPConfig has two targets for unit %s", frame.ErrInvalid, target.Unit)
 		}
 		endpoint, err := url.Parse(target.Endpoint)
 		if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Fragment != "" || target.Client == nil {
-			return nil, fmt.Errorf("%w: mcp target requires an https endpoint and an application client", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: the target of unit %s needs a Client, and an https Endpoint without credentials and fragment", frame.ErrInvalid, target.Unit)
 		}
 		client := *target.Client
 		transport := client.Transport
@@ -73,7 +74,7 @@ func NewHTTP(config HTTPConfig) (*HTTPDriver, error) {
 			transport = http.DefaultTransport
 		}
 		if lo.IsNil(transport) {
-			return nil, fmt.Errorf("%w: mcp target requires an http transport", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: the Client of unit %s has a nil Transport", frame.ErrInvalid, target.Unit)
 		}
 		client.Transport = boundedHTTP{transport: transport, maximum: int64(d.maximum)}
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -88,27 +89,33 @@ var _ distribution.ArchiveDriver = (*HTTPDriver)(nil)
 
 func (d *HTTPDriver) ValidateArchiveUnit(release frame.ReleaseRef, unit distribution.Unit) error {
 	if unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 || len(unit.Imports) != 0 {
-		return fmt.Errorf("%w: mcp http requires a declaration-only export unit", frame.ErrInvalid)
+		return fmt.Errorf("%w: a unit whose MCP server is reached over HTTPS has only exports", frame.ErrInvalid)
 	}
 	if err := unit.Declaration().RequirePortable(); err != nil {
 		return err
 	}
-	if _, found := d.targets[frame.UnitRef{ReleaseRef: release, UnitID: unit.ID}]; !found {
-		return framehost.ErrUnavailable
+	_, err := d.target(frame.UnitRef{ReleaseRef: release, UnitID: unit.ID})
+	return err
+}
+
+func (d *HTTPDriver) target(unit frame.UnitRef) (httpTarget, error) {
+	target, found := d.targets[unit]
+	if !found {
+		return httpTarget{}, fmt.Errorf("%w: HTTPConfig has no target for unit %s of release %s", framehost.ErrUnavailable, unit, unit.Release)
 	}
-	return nil
+	return target, nil
 }
 
 func (d *HTTPDriver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
-	target, found := d.targets[setup.Binding().Source]
-	if !found {
-		return nil, fmt.Errorf("%w: missing approved mcp https target", framehost.ErrUnavailable)
+	target, err := d.target(setup.Binding().Source)
+	if err != nil {
+		return nil, err
 	}
 	bound, err := d.protocol.bind(setup, nil, d.maximum)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := setup.Own(frame.Resource{Name: "mcp https session", Close: func(ctx context.Context) (frame.ReleaseState, error) {
+	if _, err := setup.Own(frame.Resource{Name: "the connection to the MCP server", Close: func(ctx context.Context) (frame.ReleaseState, error) {
 		return frame.ResourceReleased, bound.Close(ctx)
 	}}); err != nil {
 		return nil, err
@@ -131,7 +138,7 @@ type boundedHTTP struct {
 
 func (t boundedHTTP) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.ContentLength > t.maximum {
-		return nil, fmt.Errorf("%w: mcp http request exceeds its frame limit", frame.ErrCapacity)
+		return nil, errors.Join(tooLargeToSend(int(t.maximum)), request.Body.Close())
 	}
 	response, err := t.transport.RoundTrip(request)
 	if err != nil {

@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
@@ -41,7 +40,7 @@ func (p ToolConfig) resultOf(export frame.ExportDeclaration, member string) (Too
 	}
 	result := p.Result(export, member)
 	if !result.valid() {
-		return 0, fmt.Errorf("%w: MCP tool result for %s.%s", frame.ErrInvalid, export.Name, member)
+		return 0, fmt.Errorf("%w: ToolConfig.Result returned an unknown ToolResult for method %s of export %s", frame.ErrInvalid, member, export.Name)
 	}
 	return result, nil
 }
@@ -53,7 +52,7 @@ func Tools(config ToolConfig) Protocol {
 
 func (p ToolConfig) bind(setup framehost.Setup, metadata transport.ExportMetadata, maximum int) (*sessionBinding, error) {
 	if p.MaxCatalogPages <= 0 {
-		return nil, fmt.Errorf("%w: MCP tools requires a positive catalog page limit", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: ToolConfig needs a positive MaxCatalogPages", frame.ErrInvalid)
 	}
 	catalog := toolCatalog{pages: p.MaxCatalogPages, required: make(toolRequirements)}
 	return bindSession(setup, metadata, maximum, catalog.admit, func(export frame.ExportDeclaration, method frame.Method) (operation, error) {
@@ -74,7 +73,9 @@ const commandIDMetadataKey = frame.ProtocolNamespace + "commandID"
 // result.
 type ToolError struct{ Result value.JSON }
 
-func (*ToolError) Error() string { return "mcp tool reported an error" }
+func (*ToolError) Error() string {
+	return "mcp: the tool reported an error; see the Result of the ToolError"
+}
 
 func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (value.JSON, error) {
 	name := invocation.Member()
@@ -86,14 +87,14 @@ func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, inv
 	}
 	result, err := session.CallTool(ctx, params)
 	if err != nil {
-		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err, frame.ContextError(ctx))
+		return value.JSON{}, callError(ctx, err)
 	}
 	if result.NeedsInput() {
-		return value.JSON{}, fmt.Errorf("%w: MCP tool requested an unsupported input round", frame.ErrOutcomeUnknown)
+		return value.JSON{}, fmt.Errorf("%w: the tool %s asked for more input", frame.ErrOutcomeUnknown, name)
 	}
 	reply, err := value.ParseJSON(result.Raw())
 	if err != nil {
-		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
+		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	if result.IsError {
 		return value.JSON{}, &ToolError{Result: reply}
@@ -102,11 +103,11 @@ func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, inv
 		return reply, nil
 	}
 	if result.StructuredContent == nil {
-		return value.JSON{}, fmt.Errorf("%w: MCP tool %q omitted structuredContent", frame.ErrOutcomeUnknown, name)
+		return value.JSON{}, fmt.Errorf("%w: the tool %s returned no structuredContent", frame.ErrOutcomeUnknown, name)
 	}
 	reply, err = value.EncodeJSON(result.StructuredContent)
 	if err != nil {
-		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
+		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return reply, nil
 }

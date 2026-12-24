@@ -23,18 +23,26 @@ type LaunchRequest struct {
 }
 
 func (request LaunchRequest) Validate() error {
-	if request.AttemptRef.Validate() != nil || !filepath.IsAbs(request.Command) || !validProgramText(request.Command) || request.ExecutableDigest.Validate() != nil || request.Configuration.Validate() != nil {
-		return fmt.Errorf("%w: runner requires exact launch identity", frame.ErrInvalid)
+	if err := request.AttemptRef.Validate(); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(request.Command) || !validProgramText(request.Command) {
+		return fmt.Errorf("%w: the command %q must be an absolute path in UTF-8 without NUL", frame.ErrInvalid, request.Command)
+	}
+	if request.ExecutableDigest.Validate() != nil || request.Configuration.Validate() != nil {
+		return fmt.Errorf("%w: a process needs the digests of its executable and its configuration", frame.ErrInvalid)
 	}
 	if request.Directory != "" && (!filepath.IsAbs(request.Directory) || !validProgramText(request.Directory)) {
-		return fmt.Errorf("%w: runner working directory must be absolute utf-8 text without nul", frame.ErrInvalid)
+		return fmt.Errorf("%w: the working directory %q must be an absolute path in UTF-8 without NUL", frame.ErrInvalid, request.Directory)
 	}
-	if request.CredentialRevision != "" && !frame.ValidName(request.CredentialRevision) {
-		return fmt.Errorf("%w: runner credential revision", frame.ErrInvalid)
+	if request.CredentialRevision != "" {
+		if err := frame.ValidateName("credential revision", request.CredentialRevision); err != nil {
+			return err
+		}
 	}
 	for _, argument := range request.Args {
 		if !validProgramText(argument) {
-			return fmt.Errorf("%w: runner arguments must be utf-8 text without nul", frame.ErrInvalid)
+			return fmt.Errorf("%w: the arguments of a process must be UTF-8 without NUL", frame.ErrInvalid)
 		}
 	}
 	return validateEnvironment(request.Env)
@@ -43,10 +51,13 @@ func (request LaunchRequest) Validate() error {
 func validateEnvironment(entries []string) error {
 	names := make(map[string]bool, len(entries))
 	for _, entry := range entries {
-		key, _, ok := strings.Cut(entry, "=")
-		key = environmentKey(key)
-		if !ok || key == "" || !validProgramText(entry) || names[key] {
-			return fmt.Errorf("%w: runner environment requires unique names and utf-8 text without nul", frame.ErrInvalid)
+		name, _, ok := strings.Cut(entry, "=")
+		if !ok || name == "" {
+			return fmt.Errorf("%w: an environment entry must have the form NAME=value", frame.ErrInvalid)
+		}
+		key := environmentKey(name)
+		if names[key] || !validProgramText(entry) {
+			return fmt.Errorf("%w: the environment variable %q must be unique, and UTF-8 without NUL", frame.ErrInvalid, name)
 		}
 		names[key] = true
 	}

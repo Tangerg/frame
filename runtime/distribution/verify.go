@@ -1,12 +1,16 @@
 package distribution
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 
-	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
@@ -35,17 +39,16 @@ func VerifyArchive(ctx context.Context, name string, expected *value.Digest, lim
 }
 
 func (a releaseArchive) verify(ctx context.Context) (Release, error) {
-	input, err := a.manifest.Open()
-	if err != nil {
-		return Release{}, err
-	}
-	size := int64(a.manifest.UncompressedSize64)
-	manifest, err := readBounded(ctx, input, size, size)
-	if err := errors.Join(err, input.Close()); err != nil {
-		return Release{}, err
-	}
-	release, err := parseRelease(manifest)
-	if err != nil {
+	var release Release
+	if err := openEntry(a.manifest, func(input io.Reader) error {
+		size := a.manifest.FileInfo().Size()
+		manifest, err := readBounded(ctx, input, size, size)
+		if err != nil {
+			return err
+		}
+		release, err = parseRelease(manifest)
+		return err
+	}); err != nil {
 		return Release{}, err
 	}
 	artifacts := expectArtifacts(release.Manifest)
@@ -53,24 +56,26 @@ func (a releaseArchive) verify(ctx context.Context) (Release, error) {
 		if entry == a.manifest {
 			continue
 		}
-		if err := artifacts.check(entry.Name, unsealedTree, func(limit int64) (artifactCapture, error) {
-			if entry.UncompressedSize64 != uint64(limit) {
-				return artifactCapture{}, ErrIntegrity
-			}
-			input, err := entry.Open()
-			if err != nil {
-				return artifactCapture{}, err
-			}
-			content, err := measureArtifact(ctx, input, entry.Mode(), limit)
-			return content, errors.Join(err, input.Close())
-		}); err != nil {
+		artifact, err := artifacts.take(entry.Name)
+		if err != nil {
+			return Release{}, err
+		}
+		if err := artifact.checkInfo(entry.FileInfo(), unsealedTree); err != nil {
+			return Release{}, err
+		}
+		if err := openEntry(entry, func(input io.Reader) error { return artifact.checkContent(ctx, input) }); err != nil {
 			return Release{}, err
 		}
 	}
-	if err := artifacts.complete(); err != nil {
-		return Release{}, err
+	return release, artifacts.complete()
+}
+
+func openEntry(entry *zip.File, use func(io.Reader) error) error {
+	input, err := entry.Open()
+	if err != nil {
+		return err
 	}
-	return release, nil
+	return errors.Join(use(input), input.Close())
 }
 
 func (s *storeAuthority) Inspect(ctx context.Context, digest value.Digest) (Release, error) {
@@ -83,99 +88,82 @@ func (s *storeAuthority) Inspect(ctx context.Context, digest value.Digest) (Rele
 }
 
 func (s *storeAuthority) inspect(ctx context.Context, digest value.Digest) (Release, error) {
-	if digest.Validate() != nil {
-		return Release{}, frame.ErrInvalid
-	}
 	root, err := s.openRelease(digest)
 	if err != nil {
 		return Release{}, err
 	}
 	defer root.Close()
+	return s.validateRelease(ctx, root, digest)
+}
+
+func (s *storeAuthority) validateRelease(ctx context.Context, root *os.Root, digest value.Digest) (Release, error) {
 	release, err := validateTree(ctx, root, s.limits, sealedTree)
 	if err != nil {
 		return Release{}, err
 	}
 	if release.Digest != digest {
-		return Release{}, ErrIntegrity
+		return Release{}, fmt.Errorf("%w: the directory of release %s has the manifest of release %s", ErrIntegrity, digest, release.Digest)
 	}
 	return release, nil
 }
 
 func validateTree(ctx context.Context, root *os.Root, limits Limits, admission treeAdmission) (Release, error) {
-	release, err := readReleaseMetadata(ctx, root, limits.MaxManifestBytes)
+	release, err := readReleaseMetadata(ctx, root, limits)
 	if err != nil {
 		return Release{}, err
 	}
-	verifier := treeVerifier{ctx: ctx, root: root, admission: admission, limits: limits, artifacts: expectArtifacts(release.Manifest)}
-	paths := pathInventory{}
-	if err := paths.walk(ctx, root, limits.MaxEntries, verifier.visit); err != nil {
+	artifacts, budget := expectArtifacts(release.Manifest), budget{limits: limits}
+	if err := (pathInventory{}).walk(ctx, root, limits.MaxEntries, func(name string, entry fs.DirEntry) error {
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return admission.checkMode(name, info.Mode(), sealedDirectoryMode)
+		}
+		if err := admitFile(name, info.Mode()); err != nil {
+			return err
+		}
+		if err := budget.admit(name, uint64(info.Size())); err != nil {
+			return err
+		}
+		if isReleaseMetadata(name) {
+			return admission.checkMode(name, info.Mode(), sealedFileMode)
+		}
+		artifact, err := artifacts.take(name)
+		if err != nil {
+			return err
+		}
+		return artifact.openStored(root, admission, func(input io.Reader) error { return artifact.checkContent(ctx, input) })
+	}); err != nil {
 		return Release{}, err
 	}
-	if err := verifier.artifacts.complete(); err != nil {
-		return Release{}, err
-	}
-	return release, nil
+	return release, artifacts.complete()
 }
 
-func readReleaseMetadata(ctx context.Context, root *os.Root, limit int64) (_ Release, err error) {
-	file, info, err := openArtifact(root, ManifestName, limit)
+func readReleaseMetadata(ctx context.Context, root *os.Root, limits Limits) (_ Release, err error) {
+	file, info, err := openStored(root, ManifestName)
 	if err != nil {
 		return Release{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	manifest, err := readBounded(ctx, file, info.Size(), limit)
+	budget := budget{limits: limits}
+	if err := budget.admit(ManifestName, uint64(info.Size())); err != nil {
+		return Release{}, err
+	}
+	manifest, err := readBounded(ctx, file, info.Size(), info.Size())
 	if err != nil {
 		return Release{}, err
 	}
 	return parseRelease(manifest)
 }
 
-type treeVerifier struct {
-	admission treeAdmission
-	ctx       context.Context
-	root      *os.Root
-	limits    Limits
-	artifacts artifactInventory
-	size      int64
-}
-
-func (v *treeVerifier) visit(name string, entry fs.DirEntry) error {
-	info, err := entry.Info()
-	if err != nil {
-		return err
+func openStored(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
+	file, info, err := openArtifact(root, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("%w: %w", ErrIntegrity, err)
 	}
-	if info.Mode()&specialFileModes != 0 {
-		return frame.ErrInvalid
-	}
-	if info.IsDir() {
-		if v.admission == sealedTree && !modesMatch(info.Mode(), sealedDirectoryMode) {
-			return ErrIntegrity
-		}
-		return nil
-	}
-	if err := v.account(info); err != nil {
-		return err
-	}
-	if isReleaseMetadata(name) {
-		if v.admission == sealedTree && !modesMatch(info.Mode(), sealedFileMode) {
-			return ErrIntegrity
-		}
-		return nil
-	}
-	return v.artifacts.check(name, v.admission, func(limit int64) (artifactCapture, error) {
-		return captureArtifact(v.ctx, v.root, name, limit, nil)
-	})
-}
-
-func (v *treeVerifier) account(info fs.FileInfo) error {
-	if !info.Mode().IsRegular() {
-		return frame.ErrInvalid
-	}
-	if info.Size() > v.limits.MaxExpandedBytes-v.size {
-		return frame.ErrCapacity
-	}
-	v.size += info.Size()
-	return nil
+	return file, info, err
 }
 
 type artifactInventory map[string]Artifact
@@ -184,38 +172,53 @@ func expectArtifacts(manifest Manifest) artifactInventory {
 	return lo.KeyBy(manifest.Artifacts, func(artifact Artifact) string { return artifact.Path })
 }
 
-func (expected artifactInventory) check(name string, admission treeAdmission, capture func(limit int64) (artifactCapture, error)) error {
-	artifact, ok := expected[name]
-	if !ok {
-		return ErrIntegrity
-	}
-	content, err := capture(artifact.Size)
-	if err != nil {
-		return err
-	}
-	if err := artifact.verify(content, admission); err != nil {
-		return err
+func (expected artifactInventory) take(name string) (Artifact, error) {
+	artifact, listed := expected[name]
+	if !listed {
+		return Artifact{}, fmt.Errorf("%w: the manifest does not list the file %q", ErrIntegrity, name)
 	}
 	delete(expected, name)
-	return nil
+	return artifact, nil
 }
 
 func (expected artifactInventory) complete() error {
 	if len(expected) != 0 {
-		return ErrIntegrity
+		return fmt.Errorf("%w: the manifest lists the file %q, which is missing", ErrIntegrity, slices.Min(slices.Collect(maps.Keys(expected))))
 	}
 	return nil
 }
 
-func (a Artifact) verify(content artifactCapture, admission treeAdmission) error {
-	if admission == sealedTree && !modesMatch(content.mode, a.fileMode(sealedTree)) {
-		return ErrIntegrity
+func (a Artifact) openStored(root *os.Root, admission treeAdmission, use func(io.Reader) error) error {
+	file, info, err := openStored(root, a.Path)
+	if err != nil {
+		return err
 	}
-	if content.size != a.Size || content.digest != a.Digest {
-		return ErrIntegrity
+	if err = a.checkInfo(info, admission); err == nil {
+		err = use(file)
 	}
-	if enforcesExecutableBit && (content.mode.Perm()&fileExecuteMask != 0) != a.Executable {
-		return ErrIntegrity
+	return errors.Join(err, file.Close())
+}
+
+func (a Artifact) checkInfo(info fs.FileInfo, admission treeAdmission) error {
+	if err := admission.checkMode(a.Path, info.Mode(), a.fileMode(sealedTree)); err != nil {
+		return err
+	}
+	if enforcesExecutableBit && (info.Mode().Perm()&fileExecuteMask != 0) != a.Executable {
+		return fmt.Errorf("%w: the file %q and the manifest disagree on whether it is executable", ErrIntegrity, a.Path)
+	}
+	if info.Size() != a.Size {
+		return fmt.Errorf("%w: the file %q has %d bytes, but the manifest says %d", ErrIntegrity, a.Path, info.Size(), a.Size)
+	}
+	return nil
+}
+
+func (a Artifact) checkContent(ctx context.Context, input io.Reader) error {
+	digest := value.NewDigester()
+	if _, err := copyBounded(ctx, digest, input, a.Size); err != nil {
+		return err
+	}
+	if digest.Digest() != a.Digest {
+		return fmt.Errorf("%w: the content of the file %q does not have the digest of the manifest", ErrIntegrity, a.Path)
 	}
 	return nil
 }

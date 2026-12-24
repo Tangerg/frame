@@ -6,6 +6,7 @@ import {
   jsonRecordEntries,
   isSafeJSONNumber,
   jsonNumber,
+  notJSON,
 } from "./json-input.js";
 
 export { isJSONObject } from "./json-input.js";
@@ -13,7 +14,7 @@ export { isJSONObject } from "./json-input.js";
 const parseOptions = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
 
 function syntaxError(code: ParseErrorCode, offset: number): never {
-  throw new SyntaxError(printParseErrorCode(code) + " at offset " + offset);
+  throw new SyntaxError(`invalid JSON at offset ${offset}: ${printParseErrorCode(code)}`);
 }
 
 const exactNumbers = new WeakSet<object>();
@@ -32,7 +33,7 @@ export class ExactNumber {
   declare readonly text: string;
 
   constructor(text: string) {
-    if (typeof text !== "string") throw new TypeError("exact number requires a string");
+    if (typeof text !== "string") throw new TypeError("an ExactNumber is made from the text of a JSON number");
     let literal = false;
     visit(
       text,
@@ -44,7 +45,7 @@ export class ExactNumber {
       },
       parseOptions,
     );
-    if (!literal) throw new TypeError("exact number requires one JSON number literal");
+    if (!literal) throw new TypeError(`${JSON.stringify(text)} is not a JSON number`);
     numberFromToken(text, this);
   }
 
@@ -57,7 +58,7 @@ export class ExactNumber {
   }
 
   toJSON(): never {
-    throw new TypeError("exact JSON numbers require stringifyJSON");
+    throw new TypeError("write an ExactNumber with stringifyJSON, because JSON.stringify cannot keep its digits");
   }
 }
 
@@ -73,7 +74,7 @@ export function isJSONNumber(value: unknown): value is JSONNumber {
 }
 
 export function jsonNumberLiteral(value: JSONNumber): string {
-  if (!isJSONNumber(value)) throw new TypeError("expected a JSON number");
+  if (!isJSONNumber(value)) throw notJSON(value, "number");
   return typeof value === "object" ? value.text : String(value);
 }
 
@@ -153,10 +154,10 @@ function normalizedDecimal(literal: string): string {
 
 /** Throws RangeError for a number that JavaScript cannot represent exactly. */
 export function projectNumber(value: unknown): number {
-  if (!isJSONNumber(value)) throw new TypeError("wire projection requires a JSON number");
+  if (!isJSONNumber(value)) throw notJSON(value, "number");
   const projected = typeof value === "number" ? value : Number(jsonNumberLiteral(value));
   if (!isSafeJSONNumber(projected) || (typeof value !== "number" && compareJSONNumbers(value, projected) !== 0))
-    throw new RangeError("wire number is not exactly representable; consume exact query JSON");
+    throw new RangeError(`a JavaScript number cannot represent ${jsonNumberLiteral(value)} exactly`);
   return projected;
 }
 
@@ -176,7 +177,7 @@ export function projectNumbers(input: unknown): ProjectedJSONValue {
       assertJSONUnicode(value, "string");
       return value;
     }
-    if (typeof value !== "object") throw new TypeError("expected a JSON value");
+    if (typeof value !== "object") throw notJSON(value);
     if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
     ancestors.add(value);
     let projected: ProjectedJSONValue;
@@ -184,7 +185,7 @@ export function projectNumbers(input: unknown): ProjectedJSONValue {
       const items: ProjectedJSONValue[] = [];
       const length = value.length;
       for (let index = 0; index < length; index++) {
-        if (!Object.hasOwn(value, index)) throw new TypeError("expected a JSON array item");
+        if (!Object.hasOwn(value, index)) throw new TypeError(`item ${index} of a JSON array is missing`);
         items.push(project(value[index]));
       }
       projected = items;
@@ -225,7 +226,7 @@ function wireScalar(value: unknown): JSONValue {
     const literal = jsonNumberLiteral(value);
     return readNumber(literal, Number(literal));
   }
-  throw new TypeError("unsupported JSON value");
+  throw notJSON(value);
 }
 
 function capture(input: unknown, mode: "wire"): JSONValue;
@@ -294,7 +295,7 @@ function setMember(record: Record<string, unknown>, key: string, value: unknown)
 }
 
 export function parseJSON(text: string): JSONValue {
-  if (typeof text !== "string") throw new TypeError("JSON input must be a string");
+  if (typeof text !== "string") throw new TypeError("parseJSON takes a string");
   const open: Array<JSONValue[] | Record<string, JSONValue>> = [];
   let member = "";
   let root: JSONValue = null;
@@ -314,7 +315,8 @@ export function parseJSON(text: string): JSONValue {
       },
       onObjectProperty(name, offset) {
         assertJSONUnicode(name, "member", offset);
-        if (Object.hasOwn(open.at(-1)!, name)) throw new SyntaxError("duplicate JSON member at offset " + offset);
+        if (Object.hasOwn(open.at(-1)!, name))
+          throw new SyntaxError(`duplicate JSON member ${JSON.stringify(name)} at offset ${offset}`);
         member = name;
       },
       onArrayBegin() {
@@ -369,7 +371,7 @@ class JSONWriter {
   }
 
   encode(value: unknown): string {
-    if (value === undefined) throw new TypeError("value is not JSON serializable");
+    if (value === undefined) throw notJSON(value);
     this.#write(value);
     return this.#text;
   }
@@ -397,7 +399,7 @@ class JSONWriter {
         this.#writeObject(value);
         return;
       default:
-        throw new TypeError("unsupported JSON value");
+        throw notJSON(value);
     }
   }
 

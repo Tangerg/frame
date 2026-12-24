@@ -1,7 +1,6 @@
 package frame
 
 import (
-	"errors"
 	"fmt"
 	"unicode/utf8"
 
@@ -23,17 +22,17 @@ func NewQueryInvocation(member string, input value.JSON) (Invocation, error) {
 
 func NewCommandInvocation(commandID, member string, input value.JSON) (Invocation, error) {
 	if !ValidCommandID(commandID) {
-		return Invocation{}, errors.New("frame: bounded command identity required")
+		return Invocation{}, fmt.Errorf("%w: command %.64q needs an ID of 1 to %d characters of UTF-8", ErrInvalid, member, MaxCommandIDCharacters)
 	}
 	return newInvocation(member, input, commandID)
 }
 
 func newInvocation(member string, input value.JSON, commandID string) (Invocation, error) {
-	if !ValidName(member) {
-		return Invocation{}, errors.New("frame: invocation member must be a bounded token")
+	if err := ValidateName("method name", member); err != nil {
+		return Invocation{}, err
 	}
 	if err := input.Validate(); err != nil {
-		return Invocation{}, fmt.Errorf("frame: invocation input: %w", err)
+		return Invocation{}, fmt.Errorf("%w: input of method %s: %w", ErrInvalid, member, err)
 	}
 	return Invocation{member: member, input: input, commandID: commandID}, nil
 }
@@ -57,19 +56,19 @@ func (i Invocation) Kind() MethodKind {
 // method.
 func (m Method) AdmitInvocation(i Invocation) (Invocation, error) {
 	if !m.Valid() {
-		return Invocation{}, ErrContractMismatch
+		return Invocation{}, fmt.Errorf("%w: the method is a zero value", ErrContractMismatch)
 	}
 	if i.methodIdentity != (value.JSON{}) {
 		if i.methodIdentity != m.Identity() {
-			return Invocation{}, ErrContractMismatch
+			return Invocation{}, fmt.Errorf("%w: the invocation belongs to a different definition of method %s", ErrContractMismatch, i.Member())
 		}
 		return i, nil
 	}
 	if m.Name() != i.Member() || m.Kind() != i.Kind() {
-		return Invocation{}, ErrContractMismatch
+		return Invocation{}, fmt.Errorf("%w: the %s %s cannot invoke the %s %s", ErrContractMismatch, i.Kind(), i.Member(), m.Kind(), m.Name())
 	}
 	if err := m.ValidateInput(i.Input()); err != nil {
-		return Invocation{}, errors.Join(ErrContractMismatch, err)
+		return Invocation{}, fmt.Errorf("%w: input of method %s: %w", ErrContractMismatch, m.Name(), err)
 	}
 	i.methodIdentity = m.Identity()
 	return i, nil

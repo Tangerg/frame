@@ -13,11 +13,11 @@ import (
 func (h *hostState) unitLocked(ref frame.UnitRef) (*frame.Unit, *installed, error) {
 	installation := h.installations.records[ref.InstallationID]
 	if installation == nil || !installation.record.Enabled || installation.record.Release != ref.Release {
-		return nil, nil, ErrUnavailable
+		return nil, nil, fmt.Errorf("%w: installation %s is not enabled with release %s", ErrUnavailable, ref.InstallationID, ref.Release)
 	}
 	unit := installation.byID[ref.UnitID]
 	if unit == nil {
-		return nil, nil, ErrUnavailable
+		return nil, nil, fmt.Errorf("%w: installation %s has no unit %s", ErrUnavailable, ref.InstallationID, ref.UnitID)
 	}
 	return unit, installation, nil
 }
@@ -32,7 +32,7 @@ func (h *hostState) UnitDriver(ref frame.UnitRef) (Driver, error) {
 	}
 	driver := h.drivers[unit.Declaration.Profile].Driver
 	if driver == nil {
-		return nil, ErrUnavailable
+		return nil, fmt.Errorf("%w: unit %s runs without a driver", ErrUnavailable, ref)
 	}
 	return driver, nil
 }
@@ -50,7 +50,7 @@ func (h *hostState) exportLocked(ref frame.ExportRef) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: exact export %s", frame.ErrContractMismatch, ref.Export)
+	return fmt.Errorf("%w: unit %s declares no export %s with contract %s", frame.ErrContractMismatch, ref.UnitRef, ref.Export, ref.Contract)
 }
 
 // DeclaredExports lists what enabled installations declare for contract. Their
@@ -87,7 +87,7 @@ type bindingRead struct {
 func (h *hostState) validateBindingReadsLocked(reads []bindingRead) error {
 	for _, read := range reads {
 		if !slices.Equal(read.candidates, h.installations.candidates(read.contract)) {
-			return fmt.Errorf("%w: providers changed for %s import %s", ErrStaleBinding, read.unit, read.slot)
+			return fmt.Errorf("%w: the possible providers for import %s of unit %s have changed", ErrStaleBinding, read.slot, read.unit)
 		}
 	}
 	return nil
@@ -114,7 +114,7 @@ func (h *hostState) Plan(ctx context.Context, request PlanRequest) (BindingPlan,
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.lifetime.IsClosing() {
-		return BindingPlan{}, frame.ErrClosed
+		return BindingPlan{}, errHostClosed
 	}
 	plan, err := h.resolveLocked(request)
 	if err != nil {
@@ -150,7 +150,7 @@ func (h *hostState) resolveLocked(request PlanRequest) (*declaredPlan, error) {
 	}
 	for _, choice := range request.Choices {
 		if _, unused := resolution.remainingChoices[slotKey{unit: choice.Unit, slot: choice.Slot}]; unused {
-			return nil, fmt.Errorf("%w: binding choice for %s import %s is outside the resolved graph", frame.ErrInvalid, choice.Unit, choice.Slot)
+			return nil, fmt.Errorf("%w: the plan does not need the choice for import %s of unit %s", frame.ErrInvalid, choice.Slot, choice.Unit)
 		}
 	}
 	binding := BindingSnapshot{Roots: slices.Clone(request.Roots), UnitRoots: slices.Clone(request.UnitRoots), Units: resolution.units}
@@ -170,14 +170,14 @@ func (h *hostState) indexChoicesLocked(choices []BindingChoice) (map[slotKey][]f
 		}
 		declared, found := unit.Declaration.ImportSlot(choice.Slot)
 		if !found {
-			return nil, frame.ErrContractMismatch
+			return nil, fmt.Errorf("%w: unit %s declares no import %s", frame.ErrContractMismatch, choice.Unit, choice.Slot)
 		}
 		if declared.Fixed != nil {
-			return nil, fmt.Errorf("%w: import %s already has fixed providers", frame.ErrContractMismatch, choice.Slot)
+			return nil, fmt.Errorf("%w: the declaration of unit %s fixes the providers for import %s", frame.ErrContractMismatch, choice.Unit, choice.Slot)
 		}
 		key := slotKey{unit: choice.Unit, slot: choice.Slot}
 		if _, duplicate := chosen[key]; duplicate {
-			return nil, fmt.Errorf("%w: duplicate binding choice", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: two choices for import %s of unit %s", frame.ErrInvalid, choice.Slot, choice.Unit)
 		}
 		chosen[key] = choice.Providers
 	}
@@ -234,7 +234,7 @@ func (r *bindingResolution) retained(ref frame.UnitRef, imports []ImportBinding)
 	bound := make([]ImportBinding, 0, len(imports))
 	for _, original := range imports {
 		if chosen, exists := r.takeChoice(ref, original.Slot); exists && !slices.Equal(chosen, original.Providers) {
-			return nil, fmt.Errorf("%w: existing setup binding for %s", ErrStaleBinding, original.Slot)
+			return nil, fmt.Errorf("%w: unit %s already runs with other providers for import %s", ErrStaleBinding, ref, original.Slot)
 		}
 		if err := r.resolveProviders(ref, original.ImportRequirement, original.Providers); err != nil {
 			return nil, err
@@ -269,7 +269,7 @@ func (r *bindingResolution) resolveProviders(ref frame.UnitRef, requirement fram
 			continue
 		}
 		if err := r.resolve(provider.UnitRef); err != nil {
-			return fmt.Errorf("unit %s requires %s: %w", ref, requirement.Slot, err)
+			return fmt.Errorf("unit %s needs import %s: %w", ref, requirement.Slot, err)
 		}
 	}
 	return nil
@@ -295,7 +295,7 @@ func (r *bindingResolution) providers(ref frame.UnitRef, requirement frame.Impor
 	if err := requirement.ValidateProviders(providers); err != nil {
 		switch {
 		case err == frame.ErrRequiredProvider:
-			err = ErrUnavailable
+			err = fmt.Errorf("%w: no provider", ErrUnavailable)
 		case err == frame.ErrServiceCardinality && automatic:
 			err = ErrAmbiguous
 		}
@@ -326,7 +326,7 @@ func (h *hostState) bindingOrderUnder(ctx context.Context, binding BindingSnapsh
 
 func (h *hostState) validateBindingLocked(binding BindingSnapshot) error {
 	if h.lifetime.IsClosing() {
-		return frame.ErrClosed
+		return errHostClosed
 	}
 	for _, unit := range binding.Units {
 		if err := h.validateUnitBindingLocked(unit); err != nil {
@@ -347,10 +347,10 @@ func (h *hostState) validateUnitBindingLocked(unit UnitBinding) error {
 		return err
 	}
 	if installation.configuration != unit.Configuration {
-		return ErrStaleBinding
+		return fmt.Errorf("%w: the configuration of the installation %s has changed", ErrStaleBinding, unit.Source.InstallationID)
 	}
 	if len(declaration.Declaration.Imports) != len(unit.Imports) {
-		return ErrStaleBinding
+		return fmt.Errorf("%w: the binding of the unit %s has %d imports, and the unit declares %d", ErrStaleBinding, unit.Source, len(unit.Imports), len(declaration.Declaration.Imports))
 	}
 	for _, bound := range unit.Imports {
 		if err := h.validateImportBindingLocked(declaration.Declaration, bound); err != nil {
@@ -362,11 +362,8 @@ func (h *hostState) validateUnitBindingLocked(unit UnitBinding) error {
 
 func (h *hostState) validateImportBindingLocked(declaration frame.UnitDeclaration, bound ImportBinding) error {
 	declared, found := declaration.ImportSlot(bound.Slot)
-	if !found || declared.ImportRequirement != bound.ImportRequirement {
-		return ErrStaleBinding
-	}
-	if declared.Fixed != nil && !slices.Equal(declared.Fixed, bound.Providers) {
-		return ErrStaleBinding
+	if !found || declared.ImportRequirement != bound.ImportRequirement || declared.Fixed != nil && !slices.Equal(declared.Fixed, bound.Providers) {
+		return fmt.Errorf("%w: the unit %s does not declare the import %s as the binding has it", ErrStaleBinding, declaration.ID, bound.Slot)
 	}
 	for _, provider := range bound.Providers {
 		if err := h.exportLocked(provider); err != nil {

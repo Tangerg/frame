@@ -1,4 +1,4 @@
-import { RealmError } from "./error.js";
+import { positiveInteger, RealmError } from "./error.js";
 import { Lifetime, type Awaitable, type ContractRef, type Unit } from "@frame/sdk";
 import { readResponseBytes } from "@frame/sdk/browser";
 import type { LocalPlan, PlannedUnit, Snapshot } from "../protocol.generated.js";
@@ -24,22 +24,22 @@ export interface RealmOptions extends Pick<RuntimeOptions, "proofCapacity" | "re
 
 function moduleSource(transport: RealmTransport, source: RealmOptions["modules"]): OpenModule {
   if (typeof source === "function") return source;
-  const { maximumBytes } = source;
-  if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1)
-    throw new TypeError("module size limit must be a positive safe integer");
+  const maximumBytes = positiveInteger(source.maximumBytes, "maximumBytes");
   const origin = new URL(transport.endpoint).origin;
-  return async (unit, signal) => {
-    const url = new URL(unit.module.path, origin);
-    if (url.origin !== origin) throw new RealmError("invalid_plan", "module path leaves the approved origin");
+  return async ({ module: { path } }, signal) => {
+    const url = new URL(path, origin);
+    if (url.origin !== origin)
+      throw new RealmError("invalid_plan", `the module ${path} leads to another origin than ${origin}`);
     const response = await fetch(url, { signal, redirect: "error", credentials: "omit" });
-    if (!response.ok) throw new RealmError("unavailable", "approved module is unavailable");
+    if (!response.ok)
+      throw new RealmError("unavailable", `loading the module ${path} failed with status ${response.status}`);
     return { bytes: await readResponseBytes(response, maximumBytes), close() {} };
   };
 }
 
 export function connectRealm(options: RealmOptions) {
   const modules = new RealmModules(moduleSource(options.transport, options.modules));
-  const transports = new Lifetime("browser realm control transports");
+  const transports = new Lifetime("the connections to the Host");
   const open = (transport: RealmTransport) => new HTTPControl({ ...transport, lifetime: transports });
   const runtime = new Runtime({
     control: open(options.transport),
@@ -81,7 +81,7 @@ export function connectRealm(options: RealmOptions) {
       const settled = await Promise.allSettled([(async () => options.seal?.())(), pump.close()]);
       const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
       if (failures.length === 1) throw failures[0];
-      if (failures.length) throw new AggregateError(failures, "original Realm release did not complete");
+      if (failures.length) throw new AggregateError(failures, failures.map(String).join("; "));
       await transports.close();
     }),
   };

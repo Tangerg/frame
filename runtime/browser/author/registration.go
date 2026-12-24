@@ -34,7 +34,7 @@ func RegisterContracts(path string, h host.Host) ([]frame.ContractRef, error) {
 		return nil, err
 	}
 	var registrations []contractRegistration
-	if err := value.DecodeValue(data, &registrations, "author contract registrations"); err != nil {
+	if err := value.DecodeValue(data, &registrations, path); err != nil {
 		return nil, err
 	}
 	declarations := make([]frame.Declaration, 0, len(registrations))

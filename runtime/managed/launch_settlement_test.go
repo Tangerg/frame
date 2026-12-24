@@ -278,7 +278,7 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 	identity, err := e.runner.Identity(t.Context())
 	testcheck.NoError(t, err)
 	program := e.source.program
-	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: identity.Epoch, RunnerID: identity.ID}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Directory: program.Directory, Env: program.Env, Configuration: value.Hash(nil)}
+	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: e.store.Epoch(), RunnerID: identity}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Directory: program.Directory, Env: program.Env, Configuration: value.Hash(nil)}
 	_, err = e.runner.Server.Launch(t.Context(), occupied)
 	testcheck.NoError(t, err)
 	_, err = e.runner.CloseAttempt(t.Context(), occupied.AttemptRef)
@@ -435,13 +435,13 @@ func (e *settlementEnvironment) awaitAttempt(t *testing.T, source frame.UnitRef,
 
 type exitCapacityRunner struct {
 	mu           sync.Mutex
-	identity     runner.Identity
+	identity     string
 	observation  runner.Observation
 	launches     int
 	acknowledged []runner.ExitReceipt
 }
 
-func (r *exitCapacityRunner) Identity(context.Context) (runner.Identity, error) {
+func (r *exitCapacityRunner) Identity(context.Context) (string, error) {
 	return r.identity, nil
 }
 
@@ -534,7 +534,7 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 
 func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
 	const requestBytes = 256
-	authority := &exitCapacityRunner{identity: runner.Identity{ID: "original-runner"}}
+	authority := &exitCapacityRunner{identity: "original-runner"}
 	host, store, unit := exitCapacityHost(t, requestBytes, authority)
 	_, err := activate(t.Context(), host, unitRoot(unit))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized attempt was not refused")
@@ -556,7 +556,7 @@ func TestRefusedAttemptRetiresWithoutDispatchOrRecovery(t *testing.T) {
 func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 	const requestBytes = 2048
 	authority := &exitCapacityRunner{
-		identity: runner.Identity{ID: strings.Repeat("<", frame.MaxNameBytes)},
+		identity: strings.Repeat("<", frame.MaxNameBytes),
 		observation: runner.Observation{
 			ProofID: strings.Repeat("<", frame.MaxNameBytes),
 			Reason:  strings.Repeat("diagnostic", requestBytes),
@@ -592,7 +592,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			directory := t.TempDir()
-			original := startTestRunner(t)
+			original := startTestRunner(t, nil)
 			path := filepath.Join(directory, "state.sqlite")
 			store, err := sqlite.Open(t.Context(), sqlite.Config{Path: path, Admission: framehost.NewAdmission()})
 			testcheck.NoError(t, err)
@@ -607,7 +607,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			testcheck.NoError(t, err)
 			current := original
 			if replaced {
-				current = startTestRunner(t)
+				current = startTestRunner(t, nil)
 			}
 			source := &source{}
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
@@ -629,7 +629,7 @@ func TestRecoveryRequiresOriginalSealedNonCreationEvidence(t *testing.T) {
 			dependencies, err := store.ExecutionDependencies(t.Context())
 			testcheck.NoError(t, err)
 			if !replaced {
-				if !records[0].ExitProven() || records[0].Proof == nil || records[0].Proof.Kind != "sealed-not-started" || records[0].Proof.Realm != identity.ID || len(dependencies) != 0 {
+				if !records[0].ExitProven() || records[0].Proof == nil || records[0].Proof.Kind != "sealed-not-started" || records[0].Proof.Realm != identity || len(dependencies) != 0 {
 					t.Fatalf("original non-creation evidence was not settled: %+v %+v", records, dependencies)
 				}
 			} else if records[0].ExitProven() || records[0].Proof != nil || len(dependencies) != 1 || dependencies[0] != attempt.Source.ReleaseRef {
@@ -652,10 +652,10 @@ func TestRecoverLeavesTheAttemptsOfItsOwnHost(t *testing.T) {
 	testcheck.Equal(t, observed.State, runner.Running, "attempt of the recovering Host")
 }
 
-func recordAttempt(t *testing.T, store sqlite.Store, identity runner.Identity) framehost.Attempt {
+func recordAttempt(t *testing.T, store sqlite.Store, runnerID string) framehost.Attempt {
 	t.Helper()
 	source := frame.UnitRef{InstallationID: "original", Release: value.Hash([]byte("release")), UnitID: "backend"}
-	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash([]byte(`{}`))}}, Realm: identity.ID, Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash([]byte(`{}`))}}, Realm: runnerID, Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	_, err := store.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
 	return attempt
@@ -676,7 +676,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 				testcheck.NoError(t, err)
 				return store
 			}
-			original := startTestRunner(t)
+			original := startTestRunner(t, nil)
 			store := open()
 			testcheck.NoError(t, original.Fence(ctx, store.Epoch()))
 			identity, err := original.Identity(ctx)

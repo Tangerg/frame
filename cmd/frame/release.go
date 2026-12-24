@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
-	json "encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -58,7 +57,7 @@ func runPackage(args []string, output io.Writer) error {
 	if err = os.Link(temp.Name(), *destination); err != nil {
 		return err
 	}
-	return json.MarshalWrite(output, packageReceipt{ArchiveDigest: digest.Digest(), ReleaseDigest: release.Digest, Manifest: release.Manifest})
+	return writeJSON(output, packageReceipt{ArchiveDigest: digest.Digest(), ReleaseDigest: release.Digest, Manifest: release.Manifest})
 }
 
 type packageReceipt struct {
@@ -141,10 +140,10 @@ func parseArchiveOptions(command string, args []string, output io.Writer, regist
 		return archiveOptions{}, err
 	}
 	if options.archive == "" {
-		return archiveOptions{}, fmt.Errorf("%w: provide an archive path followed by options", frame.ErrInvalid)
+		return archiveOptions{}, fmt.Errorf("%w: provide an archive, then the options", frame.ErrInvalid)
 	}
 	if flags.NArg() != 0 || (*format != string(jsonFormat) && *format != string(textFormat)) {
-		return archiveOptions{}, fmt.Errorf("%w: expected --format json or text and no extra arguments", frame.ErrInvalid)
+		return archiveOptions{}, fmt.Errorf("%w: --format is json or text, and no argument may follow the options", frame.ErrInvalid)
 	}
 	options.format = reportFormat(*format)
 	return options, nil
@@ -163,7 +162,7 @@ func inspectArchive(output io.Writer, options archiveOptions) error {
 	if options.expected != "" {
 		expected, err := value.ParseDigest(options.expected)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: --digest: %w", frame.ErrInvalid, err)
 		}
 		pin = &expected
 	}
@@ -197,7 +196,7 @@ func checkPublisherSignature(options archiveOptions, digest value.Digest, limits
 	}
 	block, remainder := pem.Decode(keyFile)
 	if block == nil || block.Type != "PUBLIC KEY" || strings.TrimSpace(string(remainder)) != "" {
-		return fmt.Errorf("%w: expected one public key PEM block", frame.ErrInvalid)
+		return fmt.Errorf("%w: the file of --publisher-key must contain one PEM block of type PUBLIC KEY", frame.ErrInvalid)
 	}
 	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
@@ -205,7 +204,7 @@ func checkPublisherSignature(options archiveOptions, digest value.Digest, limits
 	}
 	key, ok := parsed.(ed25519.PublicKey)
 	if !ok {
-		return fmt.Errorf("%w: publisher key must use ed25519", frame.ErrInvalid)
+		return fmt.Errorf("%w: the publisher key must be an Ed25519 key", frame.ErrInvalid)
 	}
 	signature, err := localfile.ReadRegular(options.signature, ed25519.SignatureSize)
 	if err != nil {
@@ -216,7 +215,7 @@ func checkPublisherSignature(options archiveOptions, digest value.Digest, limits
 
 func (r inspection) write(output io.Writer, format reportFormat) error {
 	if format == jsonFormat {
-		return json.MarshalWrite(output, r)
+		return writeJSON(output, r)
 	}
 	_, err := fmt.Fprintf(output, `package: %s
 version: %s
@@ -246,7 +245,7 @@ func checkPublisherPolicy(path string, digest value.Digest, limits distribution.
 		return errors.Join(frame.ErrInvalid, err)
 	}
 	if !slices.Contains(policy.Archives, digest) {
-		return fmt.Errorf("%w: archive digest is not approved", distribution.ErrUntrusted)
+		return fmt.Errorf("%w: the policy does not list the archive digest %s", distribution.ErrUntrusted, digest)
 	}
 	return nil
 }
@@ -255,7 +254,7 @@ func classifyDiagnostic(err error) diagnosticCode {
 	switch {
 	case errors.Is(err, distribution.ErrUntrusted):
 		return diagnosticUntrusted
-	case errors.Is(err, distribution.ErrIntegrity), errors.Is(err, value.ErrInvalidDigest):
+	case errors.Is(err, distribution.ErrIntegrity):
 		return diagnosticIntegrity
 	case errors.Is(err, frame.ErrCapacity):
 		return diagnosticCapacity

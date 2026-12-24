@@ -83,7 +83,7 @@ func (s *Server) attachStream(ref AttemptRef, connection net.Conn) (*attachment,
 		return nil, err
 	}
 	if live.attachment == nil {
-		return nil, fmt.Errorf("%w: attachment control is required", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the control connection must attach before the stream", frame.ErrInvalid)
 	}
 	return live.attachment, live.attachment.bindStream(connection)
 }
@@ -93,14 +93,14 @@ func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
 		return nil, err
 	}
 	if s.shutdown.Started() {
-		return nil, frame.ErrClosed
+		return nil, errRunnerClosed
 	}
 	item, err := s.originalAttempt(ref)
 	if err != nil {
 		return nil, err
 	}
 	if item.uncommitted || item.Observation.State == Unknown {
-		return nil, ErrUnknown
+		return nil, fmt.Errorf("%w: %s", ErrUnknown, item.Observation.Reason)
 	}
 	if item.Observation.State == Exited || item.Observation.State == NotCreated {
 		return nil, frame.ErrProcessUnavailable

@@ -8,7 +8,7 @@ import (
 )
 
 func detachDaemon(*exec.Cmd) error {
-	return errors.New("runner: daemon isolation is unsupported on this platform")
+	return errors.New("runner: a Host cannot start the runner on this platform; start it separately")
 }
 
 func interruptedExit(error) bool { return false }

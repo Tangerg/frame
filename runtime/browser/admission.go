@@ -6,6 +6,8 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 )
 
+var errNotRunning = tell(framehost.ErrStaleBinding, "the execution or the Use does not run")
+
 type exitState struct{ admitted, fenced bool }
 
 func (s *exitState) serves() bool { return s.admitted && !s.fenced }
@@ -22,7 +24,7 @@ func (b *Bridge) Admit(ctx context.Context, token string, scope ExitScope) error
 	}
 	entry, use, live := b.liveScope(session, scope)
 	if !live {
-		return framehost.ErrStaleBinding
+		return errNotRunning
 	}
 	state := &entry.exitState
 	if use == nil {
@@ -37,7 +39,7 @@ func (b *Bridge) Admit(ctx context.Context, token string, scope ExitScope) error
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if state.fenced {
-		return framehost.ErrStaleBinding
+		return errNotRunning
 	}
 	state.admitted = true
 	return nil

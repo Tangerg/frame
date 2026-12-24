@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -140,11 +141,12 @@ type environment struct {
 	source    *source
 	ref       frame.ExportRef
 	directory string
+	stderr    *os.File
 }
 
-func startTestRunner(t testing.TB) *runner.Client {
+func startTestRunner(t testing.TB, stderr *os.File) *runner.Client {
 	t.Helper()
-	supervisor, err := managed.OpenLocal(nil)
+	supervisor, err := managed.OpenLocal(stderr)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, supervisor.Close(context.Background())) })
 	return managed.ControlOfTestSupervisor(supervisor).(*runner.Client)
@@ -230,9 +232,9 @@ func TestLocalSupervisorLeavesReplacementDirectoryIntact(t *testing.T) {
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "retry must release the original temporary journal")
 }
 
-func openProcessBackend(t testing.TB, ctx context.Context) (*runner.Client, sqlite.Store) {
+func openProcessBackend(t testing.TB, ctx context.Context, stderr *os.File) (*runner.Client, sqlite.Store) {
 	t.Helper()
-	client := startTestRunner(t)
+	client := startTestRunner(t, stderr)
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
@@ -257,7 +259,10 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol transport.Protoc
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
 	directory := t.TempDir()
-	client, store := openProcessBackend(t, ctx)
+	stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, stderr.Close()) })
+	client, store := openProcessBackend(t, ctx, stderr)
 	testcheck.NoError(t, client.Fence(ctx, store.Epoch()))
 	capability, err := echoContract()
 	testcheck.NoError(t, err)
@@ -300,7 +305,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol transport.Protoc
 	testcheck.NoError(t, err)
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "echo", Plugin: plugin, Configuration: []byte(`{}`), Enabled: true})
 	testcheck.NoError(t, err)
-	return &environment{ctx: ctx, store: store, runner: client, driver: driver, host: host, source: source, ref: frame.ExportRef{InstallationID: "echo", Release: plugin.Revision(), UnitID: "backend", Export: "echo", Contract: ref}, directory: directory}
+	return &environment{ctx: ctx, store: store, runner: client, driver: driver, host: host, source: source, ref: frame.ExportRef{InstallationID: "echo", Release: plugin.Revision(), UnitID: "backend", Export: "echo", Contract: ref}, directory: directory, stderr: stderr}
 }
 
 func storedExit(t testing.TB, record framehost.AttemptRecord) runner.ExitReceipt {
@@ -346,9 +351,9 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
 		t.Fatalf("original attempt release: %+v %v", attempts, err)
 	}
-	observed, err := e.runner.Inspect(e.ctx, managed.RunnerAttemptForTest(attempts[0].Attempt))
-	if err != nil || observed.State != runner.Exited || storedExit(t, attempts[0]).ProofID != observed.ProofID {
-		t.Fatalf("actual runner exit: %+v %v", observed, err)
+	observed, err := managed.SupervisorForTest(e.runner).Observe(e.ctx, attempts[0].Attempt)
+	if err != nil || observed.State != managed.ProcessExited || observed.Reason == "" || !reflect.DeepEqual(observed.Exit, attempts[0].Proof) {
+		t.Fatalf("actual process exit: %+v %v", observed, err)
 	}
 	if held, err := e.store.ExecutionDependencies(e.ctx); err != nil || len(held) != 0 {
 		t.Fatalf("released execution retained dependencies: %+v %v", held, err)
@@ -365,6 +370,13 @@ func TestManagedCloseReportsCleanupAfterFailedPreparation(t *testing.T) {
 	attempts, err := e.store.Attempts(e.ctx)
 	if err != nil || len(attempts) != 1 || !attempts[0].ExitProven() {
 		t.Fatalf("original child exit: %+v %v", attempts, err)
+	}
+	diagnostics, err := os.ReadFile(e.stderr.Name())
+	testcheck.NoError(t, err)
+	for _, cause := range []string{"staged output preparation failed", "staged output cleanup failed"} {
+		if !strings.Contains(string(diagnostics), cause) {
+			t.Errorf("standard error of the process does not explain %q: %s", cause, diagnostics)
+		}
 	}
 }
 

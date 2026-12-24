@@ -89,12 +89,12 @@ const (
 func (a App) servePublication(writer http.ResponseWriter, request *http.Request) {
 	var input TaskRequest
 	if err := decodeQuery(request, &input); err != nil {
-		writeFailure(writer, nil, err)
+		a.writeFailure(writer, request, nil, err)
 		return
 	}
 	data, err := a.readPublication(request.Context(), input.ID)
 	if err != nil {
-		writeFailure(writer, nil, err)
+		a.writeFailure(writer, request, nil, err)
 		return
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -106,14 +106,14 @@ func (a App) servePublication(writer http.ResponseWriter, request *http.Request)
 
 func (a App) Handler(config HTTPConfig) (http.Handler, error) {
 	if len(config.ApplicationToken) < minApplicationTokenBytes {
-		return nil, fmt.Errorf("document: an application token of at least %d bytes is required", minApplicationTokenBytes)
+		return nil, fmt.Errorf("document: HTTPConfig.ApplicationToken needs at least %d bytes", minApplicationTokenBytes)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/frame/control", a.bridge.Handler())
 	mux.HandleFunc(http.MethodGet+" "+artifactPathPrefix, func(writer http.ResponseWriter, request *http.Request) {
 		data, kind, err := a.artifact(request.Context(), strings.TrimPrefix(request.URL.Path, artifactPathPrefix))
 		if err != nil {
-			http.NotFound(writer, request)
+			a.writeFailure(writer, request, nil, err)
 			return
 		}
 		writer.Header().Set("Content-Type", kind)
@@ -133,7 +133,7 @@ func (a App) Handler(config HTTPConfig) (http.Handler, error) {
 		scheme, received, ok := strings.Cut(request.Header.Get("Authorization"), " ")
 		if !ok || !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare([]byte(received), []byte(config.ApplicationToken)) != 1 {
 			writer.Header().Set("WWW-Authenticate", "Bearer")
-			writeFailure(writer, nil, errAuthentication)
+			a.writeFailure(writer, request, nil, errAuthentication)
 			return
 		}
 		api.ServeHTTP(writer, request)
@@ -148,60 +148,61 @@ func decodeRequest(writer http.ResponseWriter, request *http.Request, target any
 	data, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, maxRequestBytes))
 	if err != nil {
 		if _, exceeded := errors.AsType[*http.MaxBytesError](err); exceeded {
-			return errors.Join(frame.ErrCapacity, err)
+			return fmt.Errorf("%w: the request has more than %d bytes", frame.ErrCapacity, maxRequestBytes)
 		}
 		return err
 	}
-	if err := value.DecodeValue(data, target, "application request"); err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+	if err := value.DecodeValue(data, target, "the request"); err != nil {
+		return fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	return nil
 }
 
 func decodeQuery(request *http.Request, target any) error {
 	if len(request.URL.RawQuery) > maxRequestBytes {
-		return frame.ErrCapacity
+		return fmt.Errorf("%w: the query has more than %d bytes", frame.ErrCapacity, maxRequestBytes)
 	}
 	query, err := url.ParseQuery(request.URL.RawQuery)
 	if err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+		return fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	members := make(map[string]string, len(query))
 	for name, values := range query {
 		if len(values) != 1 {
-			return frame.ErrInvalid
+			return fmt.Errorf("%w: the query has %q more than once", frame.ErrInvalid, name)
 		}
 		members[name] = values[0]
 	}
 	data, err := json.Marshal(members)
 	if err == nil {
-		err = value.DecodeValue(data, target, "application query")
+		err = value.DecodeValue(data, target, "the query")
 	}
 	if err != nil {
-		return errors.Join(frame.ErrInvalid, err)
+		return fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	return nil
 }
 
-var errAuthentication = errors.New("document: authentication required")
+var errAuthentication = errors.New("document: the application token is missing or wrong")
 
 type FailureCode string
 
 const (
-	FailureUnauthenticated  FailureCode = "unauthenticated"
-	FailureNotFound         FailureCode = "not_found"
-	FailureCapacity         FailureCode = "capacity"
-	FailureInvalidRequest   FailureCode = "invalid_request"
-	FailureFenced           FailureCode = "fenced"
-	FailureRecoveryRequired FailureCode = "recovery_required"
-	FailureConflict         FailureCode = "conflict"
-	FailureInternal         FailureCode = "internal"
+	FailureUnauthenticated   FailureCode = "unauthenticated"
+	FailureNotFound          FailureCode = "not_found"
+	FailureCapacity          FailureCode = "capacity"
+	FailureInvalidRequest    FailureCode = "invalid_request"
+	FailureFenced            FailureCode = "fenced"
+	FailurePreviewUnreleased FailureCode = "preview_unreleased"
+	FailureRestartRequired   FailureCode = "restart_required"
+	FailureConflict          FailureCode = "conflict"
+	FailureInternal          FailureCode = "internal"
 )
 
 func (FailureCode) JSONSchemaEnum() []string {
 	return []string{
 		string(FailureUnauthenticated), string(FailureNotFound), string(FailureCapacity), string(FailureInvalidRequest),
-		string(FailureFenced), string(FailureRecoveryRequired), string(FailureConflict), string(FailureInternal),
+		string(FailureFenced), string(FailurePreviewUnreleased), string(FailureRestartRequired), string(FailureConflict), string(FailureInternal),
 	}
 }
 
@@ -216,7 +217,7 @@ var conflicts = []error{
 	sqlite.ErrConflict, framehost.ErrInUse, framehost.ErrStaleBinding, framehost.ErrUnavailable,
 }
 
-func describeError(err error) (int, APIFailure) {
+func (a App) describe(err error) (int, APIFailure) {
 	switch {
 	case errors.Is(err, errAuthentication):
 		return http.StatusUnauthorized, APIFailure{Code: FailureUnauthenticated, Message: "The application token is missing or wrong."}
@@ -229,16 +230,22 @@ func describeError(err error) (int, APIFailure) {
 	case errors.Is(err, framehost.ErrFenced):
 		return http.StatusForbidden, APIFailure{Code: FailureFenced, Message: "This page has lost its access. Release the preview and reload the page."}
 	case errors.Is(err, framehost.ErrRecoveryRequired), errors.Is(err, sqlite.ErrIndeterminate):
-		return http.StatusServiceUnavailable, APIFailure{Code: FailureRecoveryRequired, Message: "The server must first confirm that earlier work has ended. Release the preview in every open page, or restart the server."}
+		if _, waiting := a.taskScope(); waiting != nil {
+			return http.StatusServiceUnavailable, APIFailure{Code: FailurePreviewUnreleased, Message: "The server was restarted, and a page has not released its preview since. Release it there. If that page is gone, choose Other pages are closed."}
+		}
+		return http.StatusServiceUnavailable, APIFailure{Code: FailureRestartRequired, Message: "The server does not know whether its last change was stored. Restart the server."}
 	case slices.ContainsFunc(conflicts, func(conflict error) bool { return errors.Is(err, conflict) }):
 		return http.StatusConflict, APIFailure{Code: FailureConflict, Message: frame.Diagnostic(err)}
 	default:
-		return http.StatusInternalServerError, APIFailure{Code: FailureInternal, Message: "The operation failed on the server."}
+		return http.StatusInternalServerError, APIFailure{Code: FailureInternal, Message: "The server could not complete the request. Its log shows the reason."}
 	}
 }
 
-func writeFailure(writer http.ResponseWriter, output any, err error) {
-	status, failure := describeError(err)
+func (a App) writeFailure(writer http.ResponseWriter, request *http.Request, output any, err error) {
+	status, failure := a.describe(err)
+	if status >= http.StatusInternalServerError {
+		a.host.Log().ErrorContext(request.Context(), "request failed", "method", request.Method, "path", request.URL.Path, "error", err)
+	}
 	if task, ok := output.(TaskView); ok && task.ID != "" {
 		failure.Task = &task
 	}

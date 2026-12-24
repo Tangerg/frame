@@ -44,16 +44,15 @@ func (u *useBorrow) settle(proof frame.ReleaseProof) error {
 	if u.approval == nil {
 		return nil
 	}
-	err := frame.ErrCallbackExited
-	defer func() {
-		if err != nil {
-			u.host.admission.RequireRecovery(err)
-		}
-	}()
-	err = frame.InvokeCallback("use settlement", func() error {
-		return u.host.durable.SettleUse(context.Background(), u.approval.clone(), proof)
+	admission := u.host.admission
+	var err error
+	admission.conclude("the use settlement", func() {
+		err = frame.InvokeCallback("use settlement", func() error {
+			return u.host.durable.SettleUse(context.Background(), u.approval.clone(), proof)
+		})
 	})
 	if err != nil {
+		admission.RequireRecovery(err)
 		return err
 	}
 	u.approval = nil
@@ -93,7 +92,7 @@ func (u *useBorrow) release(diagnostic error) {
 
 func (u Use) Close(ctx context.Context) (frame.CloseOutcome, error) {
 	if u.borrow == nil {
-		return frame.CloseOutcome{}, frame.ErrInvalid
+		return frame.CloseOutcome{}, errNoUse
 	}
 	causes := u.borrow.causes.Load()
 	return u.borrow.join(ctx, u.borrow.retirement.Attempt(), causes)
@@ -116,7 +115,7 @@ func (u *useBorrow) join(ctx context.Context, attempt *operation.Completion[stru
 // approval. It does not start the close.
 func (u Use) WaitRetired(ctx context.Context) (frame.CloseOutcome, error) {
 	if u.borrow == nil {
-		return frame.CloseOutcome{}, frame.ErrInvalid
+		return frame.CloseOutcome{}, errNoUse
 	}
 	if _, err := operation.Await(ctx, u.borrow.retirement.Settled()); err != nil {
 		return frame.CloseOutcome{}, err

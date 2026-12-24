@@ -71,8 +71,8 @@ type admissionContextKey struct{}
 type admissionKind string
 
 const (
-	mutationAdmission    admissionKind = "shared"
-	maintenanceAdmission admissionKind = "maintenance"
+	mutationAdmission    admissionKind = "Admit"
+	maintenanceAdmission admissionKind = "Maintenance"
 )
 
 type admissionProof struct {
@@ -93,10 +93,10 @@ func NewAdmission() Admission {
 // still counts against MaxScopes.
 func NewAdmissionWithLimits(limits AdmissionLimits) (Admission, error) {
 	var err error
-	if limits.MaxScopes, err = frame.ResolveLimit("scopes", limits.MaxScopes, defaultMaxScopes); err != nil {
+	if limits.MaxScopes, err = frame.ResolveLimit("MaxScopes", limits.MaxScopes, defaultMaxScopes); err != nil {
 		return Admission{}, err
 	}
-	if limits.MaxUseOwners, err = frame.ResolveLimit("use owners", limits.MaxUseOwners, defaultMaxUseOwners); err != nil {
+	if limits.MaxUseOwners, err = frame.ResolveLimit("MaxUseOwners", limits.MaxUseOwners, defaultMaxUseOwners); err != nil {
 		return Admission{}, err
 	}
 	return Admission{&admissionState{
@@ -108,7 +108,7 @@ func NewAdmissionWithLimits(limits AdmissionLimits) (Admission, error) {
 
 func (a *admissionState) acquire(ctx context.Context) (release func(), err error) {
 	if a == nil {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the Admission is empty", frame.ErrInvalid)
 	}
 	if err := frame.ContextError(ctx); err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ func (a *admissionState) Maintenance(ctx context.Context, apply func(context.Con
 
 func (a *admissionState) run(ctx context.Context, kind admissionKind, apply func(context.Context) error) error {
 	if apply == nil {
-		return frame.ErrInvalid
+		return errNoCallback
 	}
 	release, err := a.acquire(ctx)
 	if err != nil {
@@ -174,7 +174,7 @@ func (a *admissionState) checkAdmission(ctx context.Context, kind admissionKind)
 	}
 	proof, ok := ctx.Value(admissionContextKey{}).(*admissionProof)
 	if !ok || proof.owner != a || proof.kind != kind || !proof.active.Load() {
-		return fmt.Errorf("%w: active %s admission is required", frame.ErrInvalid, kind)
+		return fmt.Errorf("%w: the call is not inside Admission.%s", frame.ErrInvalid, kind)
 	}
 	return nil
 }
@@ -194,6 +194,41 @@ func (a *admissionState) RequireRecovery(cause error) {
 	a.recovery = &recoveryReport{cause: cause, detail: sync.OnceValue(func() string { return frame.Diagnostic(cause) })}
 }
 
+func (a *admissionState) recoveryFailure(cause error) error {
+	a.RequireRecovery(cause)
+	return errors.Join(ErrRecoveryRequired, cause)
+}
+
+// conclude runs one call into a store or an application. Nobody knows the
+// effect of a call that panics or ends its goroutine, so it requires recovery.
+func (a *admissionState) conclude(operation string, call func()) {
+	returned := false
+	defer func() {
+		if !returned {
+			a.RequireRecovery(fmt.Errorf("host: %s was interrupted", operation))
+		}
+	}()
+	call()
+	returned = true
+}
+
+func (a *admissionState) commit(operation string, write func() (CommitState, error)) (CommitState, error) {
+	var state CommitState
+	var err error
+	a.conclude(operation, func() { state, err = write() })
+	switch state {
+	case Committed:
+		return Committed, err
+	case NotCommitted:
+		if err == nil {
+			err = fmt.Errorf("%w: the store refused %s", ErrUnavailable, operation)
+		}
+		return NotCommitted, err
+	default:
+		return CommitIndeterminate, a.recoveryFailure(err)
+	}
+}
+
 func (a *admissionState) RecoveryError() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -211,20 +246,14 @@ func (a *admissionState) recoveryErrorLocked() error {
 // restore succeeds. A failure that is reported meanwhile keeps it required.
 func (a *admissionState) Recover(ctx context.Context, restore func(context.Context) error) error {
 	if restore == nil {
-		return frame.ErrInvalid
+		return errNoCallback
 	}
 	return a.Maintenance(ctx, func(ctx context.Context) error {
 		a.mu.Lock()
 		observed := a.recovery
 		a.mu.Unlock()
-		returned := false
-		defer func() {
-			if !returned {
-				a.RequireRecovery(fmt.Errorf("%w: restoration interrupted", ErrRecoveryRequired))
-			}
-		}()
-		err := restore(ctx)
-		returned = true
+		var err error
+		a.conclude("the recovery", func() { err = restore(ctx) })
 		if err != nil {
 			a.RequireRecovery(err)
 			return err
@@ -248,17 +277,20 @@ func (a *admissionState) registerUseOwners(owners []UseOwner) error {
 		return nil
 	}
 	for _, owner := range owners {
-		if !frame.ValidName(owner.ID) || owner.Held == nil {
-			return frame.ErrInvalid
+		if err := frame.ValidateName("use owner ID", owner.ID); err != nil {
+			return err
+		}
+		if owner.Held == nil {
+			return errNoCallback
 		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.ownersSealed {
-		return fmt.Errorf("%w: business owners already sealed", frame.ErrClosed)
+		return fmt.Errorf("%w: use owners must be registered before the first change of an installation", frame.ErrClosed)
 	}
 	if len(owners) > a.limits.MaxUseOwners-len(a.owners) {
-		return fmt.Errorf("%w: use owners", frame.ErrCapacity)
+		return fmt.Errorf("%w: MaxUseOwners is %d", frame.ErrCapacity, a.limits.MaxUseOwners)
 	}
 	next := slices.Concat(a.owners, owners)
 	slices.SortFunc(next, func(x, y UseOwner) int { return cmp.Compare(x.ID, y.ID) })
@@ -303,21 +335,16 @@ func readRetained(ctx context.Context, owners []UseOwner, id frame.InstallationI
 func heldReleases(ctx context.Context, owner UseOwner, id frame.InstallationID) ([]frame.ReleaseRef, error) {
 	values, err := owner.Held(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("host: read retained dependencies from %s: %w", owner.ID, err)
+		return nil, fmt.Errorf("host: read the releases that %s holds: %w", owner.ID, err)
 	}
 	dependencies := make([]frame.ReleaseRef, 0, len(values))
 	for _, release := range values {
 		if err := release.Validate(); err != nil {
-			return nil, fmt.Errorf("%w: retained release from %s: %w", frame.ErrInvalid, owner.ID, err)
+			return nil, fmt.Errorf("%w: a release that %s holds: %w", frame.ErrInvalid, owner.ID, err)
 		}
 		dependencies = append(dependencies, frame.ReleaseRef{InstallationID: id, Release: release})
 	}
 	return frame.CompactReleases(dependencies), nil
-}
-
-func (a *admissionState) untrusted(failure error) error {
-	a.RequireRecovery(failure)
-	return errors.Join(ErrRecoveryRequired, failure)
 }
 
 func onlyRequestCancellation(ctx context.Context, err error) bool {
@@ -349,19 +376,14 @@ func (a *admissionState) CheckUnused(ctx context.Context, id frame.InstallationI
 	a.ownersSealed = true
 	owners := a.owners
 	a.mu.Unlock()
-	returned := false
-	defer func() {
-		if !returned {
-			a.RequireRecovery(fmt.Errorf("host: retained dependency check for %s interrupted", id))
-		}
-	}()
-	retained, err := readRetained(ctx, owners, id)
-	returned = true
+	var retained []RetainedDependency
+	var err error
+	a.conclude("the read of held releases", func() { retained, err = readRetained(ctx, owners, id) })
 	if err != nil {
 		if onlyRequestCancellation(ctx, err) {
 			return err
 		}
-		return a.untrusted(err)
+		return a.recoveryFailure(err)
 	}
 	if len(retained) != 0 {
 		return &RetainedDependencyConflict{retention: retained[0]}

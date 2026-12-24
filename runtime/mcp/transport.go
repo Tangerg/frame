@@ -47,10 +47,10 @@ func (a *streamAttachment) take() io.ReadWriteCloser {
 // limit that the driver passed to [transport.Protocol.Prepare].
 func NewTransport(channel io.ReadWriteCloser, maxFrameBytes int) (*Transport, error) {
 	if lo.IsNil(channel) {
-		return nil, fmt.Errorf("%w: transport requires an attached stream", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: a Transport needs a stream", frame.ErrInvalid)
 	}
 	if maxFrameBytes <= 0 {
-		return nil, fmt.Errorf("%w: transport requires a positive frame budget", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: a Transport needs a positive maxFrameBytes", frame.ErrInvalid)
 	}
 	return &Transport{attachment: &streamAttachment{channel: channel, maximum: maxFrameBytes}}, nil
 }
@@ -62,11 +62,11 @@ func (t *Transport) Connect(ctx context.Context) (sdk.Connection, error) {
 		return nil, err
 	}
 	if t == nil || t.attachment == nil {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: a Transport comes from NewTransport", frame.ErrInvalid)
 	}
 	channel := t.attachment.take()
 	if channel == nil {
-		return nil, fmt.Errorf("%w: MCP stream was already attached", frame.ErrClosed)
+		return nil, fmt.Errorf("%w: a Transport connects only once", frame.ErrClosed)
 	}
 	maximum := t.attachment.maximum
 	writer := &frameWriter{stream: channel, maximum: maximum}
@@ -120,7 +120,7 @@ func (r *frameReader) readFrame() ([]byte, error) {
 	}
 	payload := jsontext.Value(line)
 	if !payload.IsValid() || payload.Kind() != '{' {
-		return nil, fmt.Errorf("%w: MCP frame must contain one complete JSON-RPC object", frame.ErrContractMismatch)
+		return nil, fmt.Errorf("%w: the MCP server sent a line that is not one JSON object; it must not print to its standard output", frame.ErrContractMismatch)
 	}
 	return line, nil
 }
@@ -136,10 +136,25 @@ func (r *frameReader) Close() error {
 // ErrNotSent means that the transport refused a request before writing it, so
 // the peer never received it. After any other error the outcome of a call is
 // unknown.
-var ErrNotSent = errors.New("mcp: request was not sent")
+var ErrNotSent = errors.New("mcp: the request was not sent")
+
+// NotSentCode is the code of the [frame.Refusal] that a call returns if its
+// request exceeds the frame limit.
+const NotSentCode = "mcp_not_sent"
+
+func callError(ctx context.Context, err error) error {
+	if errors.Is(err, ErrNotSent) {
+		return &frame.Refusal{Code: NotSentCode, Message: "the request to the MCP server exceeds MaxFrameBytes"}
+	}
+	return fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, errors.Join(err, frame.ContextError(ctx)))
+}
 
 func frameSizeError(maximum int) error {
-	return fmt.Errorf("%w: MCP frame exceeds %d bytes", frame.ErrCapacity, maximum)
+	return fmt.Errorf("%w: the MCP message has more than %d bytes", frame.ErrCapacity, maximum)
+}
+
+func tooLargeToSend(maximum int) error {
+	return fmt.Errorf("%w: %w", ErrNotSent, frameSizeError(maximum))
 }
 
 type frameWriter struct {
@@ -150,7 +165,7 @@ type frameWriter struct {
 func (w *frameWriter) Write(frameBytes []byte) (int, error) {
 	if len(frameBytes) > w.maximum {
 		if isRequest(frameBytes) {
-			return 0, fmt.Errorf("%w: %w: %w", ErrNotSent, frameSizeError(w.maximum), jsonrpc.ErrRejected)
+			return 0, fmt.Errorf("%w: %w", tooLargeToSend(w.maximum), jsonrpc.ErrRejected)
 		}
 		return 0, frameSizeError(w.maximum)
 	}

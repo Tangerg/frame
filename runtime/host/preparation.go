@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/Tangerg/frame/internal/operation"
 	"github.com/Tangerg/frame/sdk/go"
@@ -94,7 +95,7 @@ func (i *unitInstance) setupFuncLocked() (prepareFunc, error) {
 	}
 	driver := i.host.drivers[i.unit.Profile].Driver
 	if driver == nil {
-		return nil, ErrUnavailable
+		return nil, fmt.Errorf("%w: no driver for profile %s", ErrUnavailable, i.unit.Profile)
 	}
 	return driver.Prepare, nil
 }
@@ -126,7 +127,7 @@ func (i *unitInstance) providerExportLocked(source frame.ExportRef) (*publicatio
 			return i.host.catalog.bound(provider, source)
 		}
 	}
-	return nil, frame.ErrContractMismatch
+	return nil, fmt.Errorf("%w: unit %s holds no instance of its provider %s", frame.ErrContractMismatch, i.binding.Source, source.UnitRef)
 }
 
 func (i *unitInstance) publishPrepared(ctx context.Context, exports []frame.ExportValue, activate func(context.Context) error) error {

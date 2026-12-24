@@ -2,6 +2,7 @@ package transport
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
@@ -14,7 +15,7 @@ import (
 // for the peer to exit.
 func Connect(ctx context.Context, setup framehost.Setup, maxFrameBytes int, open func(context.Context) (io.ReadWriteCloser, error)) ([]frame.ExportValue, error) {
 	if open == nil {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: Connect needs a function that opens the channel", frame.ErrInvalid)
 	}
 	connection, err := prepareConnection(setup, nil, maxFrameBytes)
 	if err != nil {

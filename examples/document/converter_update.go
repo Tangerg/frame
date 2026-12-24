@@ -112,8 +112,8 @@ func (p converterUpdateProgress) phase() ConverterUpdatePhase {
 }
 
 func (a App) BeginConverterUpdate(ctx context.Context, request ConverterUpdateRequest) (ConverterUpdateView, error) {
-	if !frame.ValidName(request.ID) {
-		return ConverterUpdateView{}, frame.ErrInvalid
+	if err := frame.ValidateName("converter update ID", request.ID); err != nil {
+		return ConverterUpdateView{}, err
 	}
 	a.mu.Lock()
 	current := a.update
@@ -130,7 +130,7 @@ func (a App) BeginConverterUpdate(ctx context.Context, request ConverterUpdateRe
 	}
 	expected, ok := a.host.Installation(converterInstallationID)
 	if !ok {
-		return ConverterUpdateView{}, framehost.ErrUnavailable
+		return ConverterUpdateView{}, fmt.Errorf("%w: the converter is not installed", framehost.ErrUnavailable)
 	}
 	probe, err := a.Reference(ctx, request.Path)
 	if err != nil {
@@ -162,15 +162,15 @@ func (a App) BeginConverterUpdate(ctx context.Context, request ConverterUpdateRe
 }
 
 func (a App) ContinueConverterUpdate(ctx context.Context, id string) (ConverterUpdateView, error) {
-	if !frame.ValidName(id) {
-		return ConverterUpdateView{}, frame.ErrInvalid
+	if err := frame.ValidateName("converter update ID", id); err != nil {
+		return ConverterUpdateView{}, err
 	}
 	err := a.host.Admission().Admit(ctx, func(context.Context) error {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		update := a.update
 		if update == nil || update.request.ID != id {
-			return sql.ErrNoRows
+			return noConverterUpdate(id)
 		}
 		if update.progress.phase() == ConverterBlocked {
 			return a.startConverterUpdateLocked(update)
@@ -250,13 +250,17 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 	if err != nil {
 		return ConverterReadiness{}, fmt.Errorf("plan the test conversion: %w", frame.CaptureError(err))
 	}
+	scope, err := a.taskScope()
+	if err != nil {
+		return ConverterReadiness{}, err
+	}
 	var result TaskResult
-	err = a.host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
+	err = a.host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 		expected := update.release()
 		if !slices.ContainsFunc(use.Sources(), func(export frame.ExportRef) bool {
 			return export.ReleaseRef == expected && export.Contract == a.contracts.Converters.Ref()
 		}) {
-			return framehost.ErrStaleBinding
+			return fmt.Errorf("%w: the test plan does not use the new converter", framehost.ErrStaleBinding)
 		}
 		var err error
 		result, err = a.convert(ctx, update.probe, use)
@@ -270,6 +274,10 @@ func (a App) checkConverter(ctx context.Context, update *converterUpdate) (Conve
 
 func (u *converterUpdate) release() frame.ReleaseRef {
 	return frame.ReleaseRef{InstallationID: u.desired.ID, Release: u.desired.Plugin.Revision()}
+}
+
+func noConverterUpdate(id string) error {
+	return fmt.Errorf("document: the converter update %s: %w", id, sql.ErrNoRows)
 }
 
 func (u *converterUpdate) idTaken() error {
@@ -295,15 +303,15 @@ func (a App) allowNewTasks() error {
 }
 
 func (a App) ConverterUpdate(ctx context.Context, id string) (ConverterUpdateView, error) {
-	if !frame.ValidName(id) {
-		return ConverterUpdateView{}, frame.ErrInvalid
+	if err := frame.ValidateName("converter update ID", id); err != nil {
+		return ConverterUpdateView{}, err
 	}
 	at := time.Now().UTC()
 	a.mu.Lock()
 	update := a.update
 	if update == nil || update.request.ID != id {
 		a.mu.Unlock()
-		return ConverterUpdateView{}, sql.ErrNoRows
+		return ConverterUpdateView{}, noConverterUpdate(id)
 	}
 	progress := update.progress
 	a.mu.Unlock()

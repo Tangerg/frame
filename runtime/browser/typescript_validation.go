@@ -2,43 +2,42 @@ package browser
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Tangerg/frame/internal/tsliteral"
 )
 
 func (e *typeScriptEmitter) writeProtocolDecoders() error {
-	if err := e.ReserveValues("control decoders", "wireValues", "decodeProtocolValue", "controlOutputs", "decodeControlOutput", "isControlProblem"); err != nil {
-		return err
-	}
-	if err := e.WriteWireMatchers(); err != nil {
-		return err
-	}
-	e.WriteValueDecoders("ProtocolValues", "decodeProtocolValue", "invalid protocol value")
-	e.WriteString("const controlOutputs = {\n")
+	var outputs strings.Builder
 	for _, method := range controlMethods {
-		check := "value === null"
+		check := `value === null || " is not null"`
 		if method.output.goType != nil {
 			var err error
-			check, err = e.ValidateWireType(method.output.goType, "value")
+			check, err = e.CheckOf(method.output.goType, "value")
 			if err != nil {
 				return err
 			}
 		}
-		fmt.Fprintf(e, "  %s: (value: unknown) => %s,\n", tsliteral.ComputedKey(method.name), check)
+		fmt.Fprintf(&outputs, "  %s: (value) => %s,\n", tsliteral.ComputedKey(method.name), check)
 	}
-	e.WriteString(`} as const;
+	if err := e.WriteWireChecks(); err != nil {
+		return err
+	}
+	e.WriteValueDecoders("ProtocolValues", "decodeProtocolValue")
+	fmt.Fprintf(e, `const controlOutputs: Readonly<Record<keyof ControlOutputs, WireCheck>> = {
+%s};
 
 export function decodeControlOutput<K extends keyof ControlOutputs>(method: K, value: unknown): ControlOutputs[K] {
-  if (!Object.hasOwn(controlOutputs, method) || !controlOutputs[method](value))
-    throw new TypeError("invalid control response");
+  const result = controlOutputs[method](value);
+  if (result !== true) throw new TypeError(method + " response" + result);
   return (value === null ? undefined : value) as ControlOutputs[K];
 }
 
 export function isControlProblem(value: unknown): value is HTTPProblem & { code: (typeof CONTROL_ERROR_CODES)[number] } {
-  return matchesWireHTTPProblem(value) &&
-    CONTROL_ERROR_CODES.includes(value.code as (typeof CONTROL_ERROR_CODES)[number]);
+  return HTTPProblemCheck(value) === true &&
+    CONTROL_ERROR_CODES.includes((value as HTTPProblem).code as (typeof CONTROL_ERROR_CODES)[number]);
 }
 
-`)
+`, outputs.String())
 	return nil
 }

@@ -39,7 +39,7 @@ type realmSession struct {
 	projectionBytes int64
 }
 
-var errRealmSealed = fmt.Errorf("%w: realm sealed", framehost.ErrFenced)
+var errRealmSealed = tell(framehost.ErrFenced, "the Realm is sealed")
 
 // Credentials returns the credentials of an open Realm without its resume
 // token.
@@ -47,7 +47,7 @@ func (b *Bridge) Credentials(realm framehost.RealmID) (Credentials, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.sessions[realm] == nil {
-		return Credentials{}, framehost.ErrUnavailable
+		return Credentials{}, fmt.Errorf("%w: the Bridge has no open Realm %s", framehost.ErrUnavailable, realm)
 	}
 	return b.credentials(realm, ""), nil
 }
@@ -61,8 +61,11 @@ func (b *Bridge) credentials(realm framehost.RealmID, resumeToken string) Creden
 // Host was restarted. resumeToken is a secret of 32 to 512 random bytes, of
 // which the Host stores only a digest.
 func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string) (Credentials, error) {
-	if !frame.ValidName(operationID) || len(resumeToken) < minResumeTokenBytes || len(resumeToken) > maxResumeTokenBytes {
-		return Credentials{}, frame.ErrInvalid
+	if err := frame.ValidateName("operation ID", operationID); err != nil {
+		return Credentials{}, err
+	}
+	if len(resumeToken) < minResumeTokenBytes || len(resumeToken) > maxResumeTokenBytes {
+		return Credentials{}, fmt.Errorf("%w: the resume token has %d bytes; it needs %d to %d", frame.ErrInvalid, len(resumeToken), minResumeTokenBytes, maxResumeTokenBytes)
 	}
 	verifier := framevalue.Hash([]byte(resumeToken))
 	b.mu.Lock()
@@ -70,13 +73,13 @@ func (b *Bridge) OpenRealm(ctx context.Context, operationID, resumeToken string)
 	if opening == nil {
 		if len(b.openings) >= b.config.MaxRealms {
 			b.mu.Unlock()
-			return Credentials{}, fmt.Errorf("%w: realm openings", frame.ErrCapacity)
+			return Credentials{}, b.tooManyRealms()
 		}
 		opening = &realmOpening{verifier: verifier}
 		b.openings[operationID] = opening
 	} else if !sameDigest(opening.verifier, verifier) {
 		b.mu.Unlock()
-		return Credentials{}, framehost.ErrFenced
+		return Credentials{}, otherResumeToken(operationID)
 	}
 	if attempt := opening.attempt; attempt != nil {
 		b.mu.Unlock()
@@ -101,7 +104,7 @@ func (b *Bridge) openRealm(ctx context.Context, operationID, resumeToken string,
 	if err == nil {
 		if !sameDigest(opening.verifier, previous.ResumeVerifier) {
 			b.settleRealmCandidate(opening, "")
-			return Credentials{}, framehost.ErrFenced
+			return Credentials{}, otherResumeToken(operationID)
 		}
 		b.settleRealmCandidate(opening, previous.ID)
 		return b.credentials(previous.ID, resumeToken), nil
@@ -133,7 +136,7 @@ func (b *Bridge) reserveRealmCandidate(opening *realmOpening) (framehost.RealmID
 	defer b.mu.Unlock()
 	if opening.candidate == "" {
 		if len(b.sessions)+b.unconfirmedRealmsLocked() >= b.config.MaxRealms {
-			return "", fmt.Errorf("%w: realms", frame.ErrCapacity)
+			return "", b.tooManyRealms()
 		}
 		opening.candidate = framehost.RealmID(rand.Text())
 	}
@@ -162,15 +165,23 @@ func (b *Bridge) settleRealmCandidate(opening *realmOpening, registered framehos
 func (b *Bridge) ResumeRealm(ctx context.Context, realm framehost.RealmID, resumeToken string) (Credentials, error) {
 	credential, err := b.store.RealmCredential(ctx, realm)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Credentials{}, errors.Join(framehost.ErrFenced, err)
+		return Credentials{}, fmt.Errorf("%w: the store has no Realm %.64q", framehost.ErrFenced, realm)
 	}
 	if err != nil {
-		return Credentials{}, fmt.Errorf("browser realm credential: %w", err)
+		return Credentials{}, err
 	}
 	if !sameDigest(framevalue.Hash([]byte(resumeToken)), credential.ResumeVerifier) {
-		return Credentials{}, framehost.ErrFenced
+		return Credentials{}, fmt.Errorf("%w: the resume token is not the one of the Realm %s", framehost.ErrFenced, realm)
 	}
 	return b.credentials(realm, resumeToken), nil
+}
+
+func (b *Bridge) tooManyRealms() error {
+	return fmt.Errorf("%w: MaxRealms is %d", frame.ErrCapacity, b.config.MaxRealms)
+}
+
+func otherResumeToken(operationID string) error {
+	return fmt.Errorf("%w: the operation %s was started with another resume token", framehost.ErrFenced, operationID)
 }
 
 func sameDigest(a, b framevalue.Digest) bool {
@@ -197,7 +208,7 @@ func (b *Bridge) checkLive(session *realmSession) error {
 func (b *Bridge) anySession(token string) (*realmSession, error) {
 	realm, ok := b.signer.authenticate(token)
 	if !ok {
-		return nil, framehost.ErrFenced
+		return nil, fmt.Errorf("%w: the Host does not know this token", framehost.ErrFenced)
 	}
 	return b.sessionForRealm(realm), nil
 }

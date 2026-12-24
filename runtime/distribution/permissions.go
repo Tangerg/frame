@@ -3,6 +3,7 @@ package distribution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 
@@ -28,6 +29,18 @@ const (
 	sealedTree
 )
 
+// Only a sealed tree has its final permissions.
+func (t treeAdmission) checkMode(name string, actual, sealed fs.FileMode) error {
+	if t == sealedTree && !modesMatch(actual, sealed) {
+		return permissionsChanged(name)
+	}
+	return nil
+}
+
+func permissionsChanged(name string) error {
+	return fmt.Errorf("%w: the permissions of %q have changed", ErrIntegrity, name)
+}
+
 func (a Artifact) fileMode(admission treeAdmission) fs.FileMode {
 	mode := privateFileMode
 	if admission == sealedTree {
@@ -47,8 +60,7 @@ func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, 
 		identity fs.FileInfo
 	}
 	var directories []directory
-	paths := pathInventory{}
-	err := paths.walk(ctx, root, limit, func(name string, entry fs.DirEntry) error {
+	err := pathInventory{}.walk(ctx, root, limit, func(name string, entry fs.DirEntry) error {
 		info, err := entry.Info()
 		if err != nil {
 			return err
@@ -57,11 +69,16 @@ func sealReleaseContents(ctx context.Context, root *os.Root, manifest Manifest, 
 			directories = append(directories, directory{name: name, identity: info})
 			return nil
 		}
+		if err := admitFile(name, info.Mode()); err != nil {
+			return err
+		}
 		mode := sealedFileMode
-		if artifact, found := artifacts[name]; found {
+		if !isReleaseMetadata(name) {
+			artifact, err := artifacts.take(name)
+			if err != nil {
+				return err
+			}
 			mode = artifact.fileMode(sealedTree)
-		} else if !isReleaseMetadata(name) {
-			return ErrIntegrity
 		}
 		return sealEntry(root, name, info, mode)
 	})

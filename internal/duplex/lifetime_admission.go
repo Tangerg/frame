@@ -14,9 +14,9 @@ func AdmissionError(err error) error {
 	}
 	switch {
 	case errors.Is(err, frame.ErrCapacity):
-		return errors.Join(&wire.Problem{Code: spec.Errors.Capacity, Message: "instance work capacity reached"}, err)
+		return errors.Join(&wire.Problem{Code: spec.Errors.Capacity, Message: "the unit has too much unfinished work"}, err)
 	case errors.Is(err, frame.ErrClosed):
-		return errors.Join(&wire.Problem{Code: spec.Errors.Closed, Message: "instance is retiring"}, err)
+		return errors.Join(&wire.Problem{Code: spec.Errors.Closed, Message: "the unit is closing"}, err)
 	default:
 		return err
 	}

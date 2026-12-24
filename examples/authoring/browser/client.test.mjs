@@ -123,7 +123,9 @@ test("an incomplete activation reply cannot name the owner of a query", async (t
 test("the author credential stays on its bootstrap origin", async (t) => {
   const { client, requests } = fixture(t);
   const request = httpRequest("activity", undefined);
-  await assert.rejects(client.request({ ...request, path: "https://other.example/activity" }), /bootstrap origin/);
+  await assert.rejects(client.request({ ...request, path: "https://other.example/activity" }), {
+    message: "the path https://other.example/activity leads to another origin than http://localhost:8080",
+  });
   assert.equal(
     requests.some(({ path }) => path === "/activity"),
     false,
@@ -211,7 +213,7 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
   });
 }
 
-test("close keeps proof transport alive until the original execution is acknowledged", async (t) => {
+async function emptyUnit() {
   const module = new TextEncoder().encode(
     'export const units = [{id:"empty", imports:{}, exports:{}, setup(){return {}}}];',
   );
@@ -226,13 +228,51 @@ test("close keeps proof transport alive until the original execution is acknowle
       exports: [],
     },
   };
+  return { module, plan };
+}
+
+test("a query closes only when its Use is released", async (t) => {
+  const { module, plan } = await emptyUnit();
+  const owner = { executionId: plan.executionId };
+  const prepared = Promise.withResolvers();
+  const { client } = fixture(
+    t,
+    (path) => {
+      if (path === plan.unit.module.path) return new Response(module);
+    },
+    (method, input) => {
+      if (method === "poll" && input.after === undefined)
+        return json({ realm, revision: "1", sealed: false, plans: [plan], fences: [] });
+      if (method === "ready") prepared.resolve();
+      if (method === "snapshot") return json({ reads: [], candidates: [] });
+      if (method === "acquire") return json({ id: "use", owner, objects: [] });
+    },
+  );
+  await prepared.promise;
+  const task = client.query(owner, {
+    points: [],
+    select: () => [],
+    call: async (use) => use.lifetime.cleanup(() => ({ status: "unconfirmed" }), "preview window"),
+  });
+  const cleanup = await task.run();
+  await assert.rejects(task.close(), {
+    code: "close_unconfirmed",
+    message: "the release of preview window is not confirmed",
+  });
+  cleanup.confirmReleased("the window is closed");
+  await setImmediate();
+  await task.close();
+});
+
+test("close keeps proof transport alive until the original execution is acknowledged", async (t) => {
+  const { module, plan } = await emptyUnit();
   const prepared = Promise.withResolvers();
   const proving = Promise.withResolvers();
   const acknowledgement = Promise.withResolvers();
   const { client, release } = fixture(
     t,
     (path) => {
-      if (path === "/plugin.mjs") return new Response(module);
+      if (path === plan.unit.module.path) return new Response(module);
     },
     (method, input, signal) => {
       if (method === "poll" && input.after === undefined)

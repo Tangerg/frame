@@ -294,6 +294,7 @@ func TestUnportablePathsAndSymlinksAreRefusedBeforeTrust(t *testing.T) {
 	for _, names := range [][]string{
 		{"../escape"}, {"/absolute"}, {`a\b`}, {"a:b"}, {"\u00e9.css"}, {"trailing."}, {"con.txt"}, {"COM1.css"},
 		{"THEME.CSS"}, {"theme.css/nested"}, {"assets/one.css", "Assets/two.css"}, {"assets/one.css", "Assets/"},
+		{"assets/one.css", "assets"}, {"assets/", "assets/"},
 	} {
 		t.Run(names[len(names)-1], func(t *testing.T) {
 			refuse(t, func(writer *zip.Writer) {
@@ -337,6 +338,10 @@ func TestArchiveDigestLimitsAndTrust(t *testing.T) {
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "expanded size verification")
 	_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "size")
+	store.limits = DefaultLimits()
+	store.limits.MaxManifestBytes = 1
+	_, err = VerifyArchive(t.Context(), file, nil, store.limits)
+	testcheck.ErrorIs(t, err, frame.ErrCapacity, "manifest size")
 	store.limits = DefaultLimits()
 	store.trust = func(context.Context, Source, Release) error { return errors.New("publisher is not approved") }
 	_, err = store.ImportArchive(context.Background(), file, new(framevalue.Hash(data)), nil)

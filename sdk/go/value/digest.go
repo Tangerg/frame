@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-var ErrInvalidDigest = errors.New("value: invalid sha256 digest")
+var ErrInvalidDigest = errors.New("value: not a SHA-256 digest in lowercase hexadecimal")
 
 // Digest is a SHA-256 value in lowercase hexadecimal. The zero value means no
 // digest and encodes as empty text.
@@ -25,7 +25,7 @@ func DigestPattern() string { return digestExpression.String() }
 
 func ParseDigest(value string) (Digest, error) {
 	if !digestExpression.MatchString(value) {
-		return Digest{}, ErrInvalidDigest
+		return Digest{}, fmt.Errorf("%w: %.80q", ErrInvalidDigest, value)
 	}
 	return Digest{text: value}, nil
 }
@@ -49,7 +49,7 @@ func (d Digest) Compare(other Digest) int { return strings.Compare(d.text, other
 
 func (d Digest) Validate() error {
 	if d.IsZero() {
-		return ErrInvalidDigest
+		return fmt.Errorf("%w: it is empty", ErrInvalidDigest)
 	}
 	return nil
 }
@@ -78,7 +78,7 @@ func (d *Digest) Scan(source any) error {
 	case []byte:
 		return d.UnmarshalText(value)
 	default:
-		return fmt.Errorf("%w: column %T", ErrInvalidDigest, source)
+		return fmt.Errorf("%w: the column has the type %T", ErrInvalidDigest, source)
 	}
 }
 

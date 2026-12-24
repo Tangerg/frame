@@ -13,207 +13,222 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-func (e *Emitter) WriteValueDecoders(typeName, decoder, problem string) {
+// A generated check returns true, or a text that follows the name of the value,
+// such as "/members/0 is not a string".
+const wireCheckType = "type WireCheck = (value: unknown) => true | string;\n\n"
+
+var wireHelpers = []struct {
+	name, source string
+	jsonImports  []string
+}{
+	{name: "isJSONNumber", jsonImports: []string{"isJSONNumber"}},
+	{name: "wireInteger", jsonImports: []string{"compareJSONNumbers", "isJSONInteger", "isJSONNumber"}, source: `
+function wireInteger(value: unknown, minimum: bigint, maximum: bigint): true | string {
+  return isJSONNumber(value) && isJSONInteger(value) &&
+    compareJSONNumbers(value, minimum) >= 0 && compareJSONNumbers(value, maximum) <= 0 ||
+    " is not an integer from " + minimum + " to " + maximum;
+}
+`},
+	{name: "wireObject", source: `
+function wireObject(fields: readonly [name: string, check: WireCheck, optional?: "optional"][]): WireCheck {
+  const names = new Set(fields.map(([name]) => name));
+  return (value) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return " is not an object";
+    const unknown = Object.keys(value).find((name) => !names.has(name));
+    if (unknown !== undefined) return "/" + unknown + " is not known";
+    const record = value as Record<string, unknown>;
+    for (const [name, check, optional] of fields) {
+      const member = Object.hasOwn(record, name) ? record[name] : undefined;
+      const result = member !== undefined ? check(member) : optional === "optional" || " is missing";
+      if (result !== true) return "/" + name + result;
+    }
+    return true;
+  };
+}
+`},
+	{name: "wireArray", source: `
+function wireArray(value: unknown, check: WireCheck, length?: number): true | string {
+  if (!Array.isArray(value)) return " is not an array";
+  if (length !== undefined && value.length !== length) return " does not have " + length + " items";
+  for (let index = 0; index < value.length; index++) {
+    const result = check(value[index]);
+    if (result !== true) return "/" + index + result;
+  }
+  return true;
+}
+`},
+	{name: "wireMap", jsonImports: []string{"isJSONObject"}, source: `
+function wireMap(value: unknown, check: WireCheck): true | string {
+  if (!isJSONObject(value)) return " is not an object";
+  for (const key of Object.keys(value)) {
+    const result = check(value[key]);
+    if (result !== true) return "/" + key + result;
+  }
+  return true;
+}
+`},
+}
+
+func (e *Emitter) callHelper(name string, arguments ...string) string {
+	e.usedHelpers[name] = true
+	return name + "(" + strings.Join(arguments, ", ") + ")"
+}
+
+func (e *Emitter) WriteValueDecoders(typeName, decoder string) {
 	names := make(map[string]string, len(e.Types))
 	for name := range e.Types {
 		names[name] = name
 	}
-	e.writeDecoders(typeName, decoder, problem, names)
+	e.writeDecoders(typeName, decoder, names)
 }
 
-func (e *Emitter) writeDecoders(typeName, decoder, problem string, names map[string]string) {
-	e.WriteString("const wireValues = {\n")
+func (e *Emitter) writeDecoders(typeName, decoder string, names map[string]string) {
+	fmt.Fprintf(e, "export interface %s {\n", typeName)
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		fmt.Fprintf(e, "  %s: matchesWire%s,\n", tsliteral.ComputedKey(name), names[name])
+		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(name), e.TypeRef(names[name]))
 	}
-	fmt.Fprintf(e, `} as const;
-
-export type %[1]s = {
-  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
-};
+	fmt.Fprintf(e, "}\n\nconst wireChecks: Readonly<Record<keyof %s, WireCheck>> = {\n", typeName)
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		fmt.Fprintf(e, "  %s: %s,\n", tsliteral.ComputedKey(name), CheckName(names[name]))
+	}
+	fmt.Fprintf(e, `};
 
 export function %[2]s<K extends keyof %[1]s>(name: K, value: unknown): %[1]s[K] {
-  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value))
-    throw new TypeError(%[3]s);
+  const result = wireChecks[name](value);
+  if (result !== true) throw new TypeError(name + result);
   return value as %[1]s[K];
 }
 
-`, typeName, decoder, tsliteral.String(problem))
+`, typeName, decoder)
 }
 
-func (e *Emitter) WriteWireMatchers() error {
-	var matchers strings.Builder
-	var imports []string
+// CheckName cannot be the name of an enum list, which has another suffix.
+func CheckName(typeName string) string { return typeName + "Check" }
+
+// WriteWireChecks writes the checks of all types, and the helpers that these and
+// the results of earlier CheckOf calls need.
+func (e *Emitter) WriteWireChecks() error {
+	var checks strings.Builder
+	var sdkImports []string
 	for _, name := range slices.Sorted(maps.Keys(e.Types)) {
-		if err := e.ReserveValues("wire matcher "+name, "matchesWire"+name); err != nil {
-			return err
-		}
 		declaration := e.Types[name]
 		if declaration.Source == reflect.TypeFor[framevalue.Digest]() {
-			if e.acceptZeroDigest {
-				imports = append(imports, "validDigest")
-				fmt.Fprintf(&matchers, "function matchesWire%s(value: unknown): value is %s {\n  return value === %s || validDigest(value);\n}\n\n",
-					name, e.TypeRef(name), tsliteral.String(framevalue.Digest{}.String()))
-			} else {
-				imports = append(imports, "validDigest as matchesWire"+name)
-			}
-			continue
+			sdkImports = append(sdkImports, "validDigest")
 		}
 		if declaration.FromSDK && declaration.Enum != nil {
-			imports = append(imports, name+EnumValuesSuffix)
+			sdkImports = append(sdkImports, name+EnumValuesSuffix)
 		}
 		if declaration.Model.Kind() == reflect.Struct {
-			matcher, err := e.wireObjectMatcher(declaration.Model)
+			check, err := e.objectCheck(declaration.Model)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(&matchers, "const matchesWire%s: (value: unknown) => value is %s = %s;\n\n", name, e.TypeRef(name), matcher)
+			fmt.Fprintf(&checks, "const %s = %s;\n\n", CheckName(name), check)
 			continue
 		}
-		check, err := e.validateWireModel(declaration.Source, declaration.Model, "value")
+		check, err := e.checkOfDeclaration(name, declaration)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(&matchers, "function matchesWire%s(value: unknown): value is %s {\n  return %s;\n}\n\n", name, e.TypeRef(name), check)
+		fmt.Fprintf(&checks, "function %s(value: unknown): true | string {\n  return %s;\n}\n\n", CheckName(name), check)
 	}
-	if len(imports) > 0 {
-		fmt.Fprintf(e, "import { %s } from %s;\n\n", strings.Join(imports, ", "), tsliteral.String(e.sdkModule))
+	if len(sdkImports) > 0 {
+		fmt.Fprintf(e, "import { %s } from %s;\n\n", strings.Join(sdkImports, ", "), tsliteral.String(e.sdkModule))
 	}
-	if e.needsIntegerChecks {
-		if err := e.ReserveValues("integer validation", "isJSONNumber", "isJSONInteger", "compareJSONNumbers", "wireInteger"); err != nil {
-			return err
+	jsonImports := make(map[string]bool)
+	var helpers strings.Builder
+	for _, helper := range wireHelpers {
+		if !e.usedHelpers[helper.name] {
+			continue
 		}
-		fmt.Fprintf(e, `import { isJSONNumber, isJSONInteger, compareJSONNumbers } from %s;
-
-function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
-  return isJSONNumber(value) && isJSONInteger(value) &&
-    compareJSONNumbers(value, minimum) >= 0 && compareJSONNumbers(value, maximum) <= 0;
-}
-
-`, tsliteral.String(e.jsonModule))
-	} else if e.needsNumberChecks {
-		if err := e.ReserveValues("number validation", "isJSONNumber"); err != nil {
-			return err
+		for _, name := range helper.jsonImports {
+			jsonImports[name] = true
 		}
-		fmt.Fprintf(e, "import { isJSONNumber } from %s;\n\n", tsliteral.String(e.jsonModule))
-	}
-	if e.needsObjectChecks {
-		if err := e.ReserveValues("wire validation", "wireObject"); err != nil {
-			return err
+		helpers.WriteString(strings.TrimPrefix(helper.source, "\n"))
+		if helper.source != "" {
+			helpers.WriteString("\n")
 		}
-		e.WriteString(`function wireObject<T>(fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][]): (value: unknown) => value is T {
-  const names = new Set(fields.map(([name]) => name));
-  return (value: unknown): value is T => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-    if (!Object.keys(value).every((name) => names.has(name))) return false;
-    const record = value as Record<string, unknown>;
-    return fields.every(([name, matches, optional]) =>
-      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional");
-  };
-}
-
-`)
 	}
-	if e.needsArrayChecks {
-		if err := e.ReserveValues("wire validation", "wireArray"); err != nil {
-			return err
-		}
-		e.WriteString(`function wireArray(value: unknown, matches: (item: unknown) => boolean): value is readonly unknown[] {
-  if (!Array.isArray(value)) return false;
-  for (let index = 0; index < value.length; index++) {
-    if (!Object.hasOwn(value, index) || !matches(value[index])) return false;
-  }
-  return true;
-}
-
-`)
+	if len(jsonImports) > 0 {
+		names := strings.Join(slices.Sorted(maps.Keys(jsonImports)), ", ")
+		fmt.Fprintf(e, "import { %s } from %s;\n\n", names, tsliteral.String(e.jsonModule))
 	}
-	if e.needsMapChecks {
-		if err := e.ReserveValues("map validation", "wireMap", "isJSONObject"); err != nil {
-			return err
-		}
-		fmt.Fprintf(e, "import { isJSONObject } from %s;\n\n", tsliteral.String(e.jsonModule))
-		e.WriteString(`function wireMap(value: unknown, matches: (item: unknown) => boolean): boolean {
-  if (!isJSONObject(value)) return false;
-  for (const key of Object.keys(value)) {
-    if (!matches(value[key])) return false;
-  }
-  return true;
-}
-
-`)
-	}
-	e.WriteString(matchers.String())
+	e.WriteString(wireCheckType)
+	e.WriteString(helpers.String())
+	e.WriteString(checks.String())
 	return nil
 }
 
-func (e *Emitter) ValidateWireType(t reflect.Type, value string) (string, error) {
+// CheckOf returns a TypeScript expression that checks the given expression.
+func (e *Emitter) CheckOf(t reflect.Type, value string) (string, error) {
 	if t.Kind() == reflect.Pointer {
-		return e.ValidateWireType(t.Elem(), value)
+		return e.CheckOf(t.Elem(), value)
 	}
-	if t == reflect.TypeFor[jsonv1.Number]() {
-		e.needsNumberChecks = true
-		return "isJSONNumber(" + value + ")", nil
+	if t.PkgPath() != "" && t.Name() != "" && t != reflect.TypeFor[jsonv1.Number]() {
+		return CheckName(TypeName(t)) + "(" + value + ")", nil
 	}
-	if t.PkgPath() != "" && t.Name() != "" {
-		return "matchesWire" + TypeName(t) + "(" + value + ")", nil
-	}
-	return e.validateWireModel(t, t, value)
+	return e.checkOfModel(t, value)
 }
 
-func (e *Emitter) validateWireModel(source, model reflect.Type, value string) (string, error) {
-	name := TypeName(source)
-	if declaration, exists := e.Types[name]; exists && declaration.Enum != nil {
-		return fmt.Sprintf("typeof %s === \"string\" && %s%s.includes(%s as %s)", value, name, EnumValuesSuffix, value, e.TypeRef(name)), nil
+func (e *Emitter) checkOfDeclaration(name string, declaration Declaration) (string, error) {
+	switch {
+	case declaration.Source == reflect.TypeFor[framevalue.Digest]():
+		zero := ""
+		if e.acceptZeroDigest {
+			zero = "value === " + tsliteral.String(framevalue.Digest{}.String()) + " || "
+		}
+		return zero + `validDigest(value) || " is not a digest"`, nil
+	case declaration.Enum != nil:
+		list := name + EnumValuesSuffix
+		return fmt.Sprintf(`%[1]s.includes(value as %[2]s) || " is not one of " + %[1]s.join(", ")`, list, e.TypeRef(name)), nil
+	default:
+		return e.checkOfModel(declaration.Model, "value")
 	}
+}
+
+func (e *Emitter) checkOfModel(model reflect.Type, value string) (string, error) {
 	if model == reflect.TypeFor[jsonv1.Number]() {
-		e.needsNumberChecks = true
-		return "isJSONNumber(" + value + ")", nil
+		return e.callHelper("isJSONNumber", value) + ` || " is not a number"`, nil
 	}
 	switch model.Kind() {
 	case reflect.Int8, reflect.Uint8, reflect.Int16, reflect.Uint16, reflect.Int32, reflect.Uint32,
 		reflect.Int, reflect.Uint, reflect.Int64, reflect.Uint64:
 		minimum, maximum := integerBounds(model)
 		if model.Kind() != reflect.Int && model.Kind() != reflect.Uint && model.Bits() <= javaScriptExactIntegerBits {
-			return fmt.Sprintf("typeof %s === \"number\" && Number.isInteger(%s) && %s >= %s && %s <= %s", value, value, value, minimum, value, maximum), nil
+			return fmt.Sprintf(`typeof %[1]s === "number" && Number.isInteger(%[1]s) && %[1]s >= %[2]s && %[1]s <= %[3]s || " is not an integer from %[2]s to %[3]s"`, value, minimum, maximum), nil
 		}
-		e.needsIntegerChecks = true
-		return fmt.Sprintf("wireInteger(%s, %sn, %sn)", value, minimum, maximum), nil
+		return e.callHelper("wireInteger", value, minimum+"n", maximum+"n"), nil
 	case reflect.String:
-		return "typeof " + value + " === \"string\"", nil
+		return "typeof " + value + ` === "string" || " is not a string"`, nil
 	case reflect.Bool:
-		return "typeof " + value + " === \"boolean\"", nil
+		return "typeof " + value + ` === "boolean" || " is not a boolean"`, nil
 	case reflect.Interface:
-		return value + " !== undefined", nil
-	case reflect.Map:
-		e.needsMapChecks = true
-		item, err := e.ValidateWireType(model.Elem(), "item")
-		return "wireMap(" + value + ", (item: unknown) => " + item + ")", err
-	case reflect.Slice, reflect.Array:
-		e.needsArrayChecks = true
-		item, err := e.ValidateWireType(model.Elem(), "item")
+		return value + ` !== undefined || " is undefined"`, nil
+	case reflect.Map, reflect.Slice, reflect.Array:
+		item, err := e.CheckOf(model.Elem(), "item")
 		if err != nil {
 			return "", err
 		}
-		check := "wireArray(" + value + ", (item: unknown) => " + item + ")"
-		if model.Kind() == reflect.Array {
-			check += fmt.Sprintf(" && %s.length === %d", value, model.Len())
+		arguments := []string{value, "(item) => " + item}
+		if model.Kind() == reflect.Map {
+			return e.callHelper("wireMap", arguments...), nil
 		}
-		return check, nil
+		if model.Kind() == reflect.Array {
+			arguments = append(arguments, fmt.Sprint(model.Len()))
+		}
+		return e.callHelper("wireArray", arguments...), nil
 	case reflect.Struct:
-		matcher, err := e.wireObjectMatcher(model)
-		return matcher + "(" + value + ")", err
+		check, err := e.objectCheck(model)
+		return check + "(" + value + ")", err
 	default:
-		return "", fmt.Errorf("typescript projection: unsupported response model %s", model)
+		return "", fmt.Errorf("typescript: a value of type %s cannot be checked", model)
 	}
 }
 
-func (e *Emitter) wireObjectMatcher(model reflect.Type) (string, error) {
-	e.needsObjectChecks = true
+func (e *Emitter) objectCheck(model reflect.Type) (string, error) {
 	var fields strings.Builder
-	fields.WriteString("wireObject([")
 	for _, field := range framevalue.Fields(model) {
-		check, err := e.ValidateWireType(field.Type, "member")
+		check, err := e.CheckOf(field.Type, "member")
 		if err != nil {
 			return "", err
 		}
@@ -223,8 +238,7 @@ func (e *Emitter) wireObjectMatcher(model reflect.Type) (string, error) {
 		}
 		fmt.Fprintf(&fields, "\n  [%s, (member) => %s%s],", tsliteral.String(field.Name), check, optional)
 	}
-	fields.WriteString("\n])")
-	return fields.String(), nil
+	return e.callHelper("wireObject", "["+fields.String()+"\n]"), nil
 }
 
 const javaScriptExactIntegerBits = 53

@@ -1,6 +1,10 @@
 package frame
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"reflect"
+)
 
 type RequiredSlot[T any] struct {
 	name     string
@@ -38,7 +42,7 @@ func (s OptionalSlot[T]) Get(setup Setup) (T, bool, error) {
 
 func readImport[T any](setup Setup, expected ImportRequirement) (value T, found bool, err error) {
 	if setup == nil {
-		return value, false, ErrInvalid
+		return value, false, fmt.Errorf("%w: the Setup is nil", ErrInvalid)
 	}
 	imported, found, err := setup.Import(expected)
 	if err != nil || !found {
@@ -46,7 +50,7 @@ func readImport[T any](setup Setup, expected ImportRequirement) (value T, found 
 	}
 	value, ok := imported.(T)
 	if !ok {
-		return value, false, ErrContractMismatch
+		return value, false, fmt.Errorf("%w: the provider of import %s is a %T, not a %s", ErrContractMismatch, expected.Slot, imported, reflect.TypeFor[T]())
 	}
 	return value, true, nil
 }
@@ -90,7 +94,7 @@ func (s PointExport[M, V]) Value(metadata M, implementation V) ExportValue {
 func AcquireResource[T any](setup Setup, name string, open func(context.Context) (T, error), closeResource func(T) error) (T, ResourceHandle, error) {
 	var value T
 	if setup == nil || open == nil || closeResource == nil {
-		return value, ResourceHandle{}, ErrInvalid
+		return value, ResourceHandle{}, fmt.Errorf("%w: resource %s needs a setup, and functions to open and close it", ErrInvalid, name)
 	}
 	work, err := setup.Lifetime().Enter(setup.Context())
 	if err != nil {

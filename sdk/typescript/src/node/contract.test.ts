@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, it } from "vitest";
 import { ExactNumber } from "../json.js";
 import { Capability, PROTOCOL, type Client } from "./contract.js";
-import { type Imported, type Provider, collection, optional, isProviderCollection } from "./unit.js";
+import { type Imported, type Provider, collection, optional } from "./unit.js";
 
 const shapes = new Capability({
   protocol: PROTOCOL,
@@ -172,7 +172,9 @@ it("uses the Go method identity for an omitted or empty target", () => {
 it("checks input nullability even when the same rule was already accepted for output", () => {
   const read = { name: "read", kind: "query", description: "", input: { type: "string" }, output: { type: "null" } };
   const methods = [read, { ...read, name: "next", input: read.output }];
-  expect(() => new Capability({ protocol: PROTOCOL, reference: "docs", methods })).toThrow(/exclude null/);
+  expect(() => new Capability({ protocol: PROTOCOL, reference: "docs", methods })).toThrow(
+    /input schema of method next must not allow null/,
+  );
 });
 
 it("keeps every possible binding in a dynamic slot", () => {
@@ -192,12 +194,3 @@ it("admits already decoded external descriptors under the dynamic contract", () 
   const invalid: unknown = { ...shapes.descriptor, methods: null };
   expect(() => new Capability(invalid)).toThrow();
 });
-
-function checkMixedImports(slot: Client<typeof shapes> | readonly Provider<typeof shapes>[] | undefined) {
-  if (isProviderCollection(slot)) {
-    expectTypeOf(slot).toEqualTypeOf<readonly Provider<typeof shapes>[]>();
-  } else {
-    expectTypeOf(slot).toEqualTypeOf<Client<typeof shapes> | undefined>();
-  }
-}
-void checkMixedImports;

@@ -18,11 +18,11 @@ import (
 )
 
 var (
-	ErrConflict          = errors.New("sqlite: submission identity conflict")
-	ErrEvidenceExpired   = errors.New("sqlite: settlement evidence expired")
-	ErrIndeterminate     = errors.New("sqlite: submission settlement is indeterminate")
-	ErrUnsettled         = errors.New("sqlite: submission evidence remains unsettled or held")
-	ErrUnknownSubmission = errors.New("sqlite: submission was not issued by this owner")
+	ErrConflict          = errors.New("sqlite: the ID is already used for a different request")
+	ErrEvidenceExpired   = errors.New("sqlite: the submission is settled and no longer stored")
+	ErrIndeterminate     = errors.New("sqlite: the result of a commit is unknown")
+	ErrUnsettled         = errors.New("sqlite: a submission is not settled or its evidence is retained")
+	ErrUnknownSubmission = errors.New("sqlite: the owner has no such submission")
 )
 
 const (
@@ -70,6 +70,20 @@ type Config struct {
 type Store struct{ *storeAuthority }
 
 func (s Store) Valid() bool { return s.storeAuthority != nil }
+
+func (s *storeAuthority) admitSize(subject string, data []byte) error {
+	if len(data) > s.maxRequestBytes {
+		return fmt.Errorf("%w: %s has %d bytes; MaxRequestBytes is %d", frame.ErrCapacity, subject, len(data), s.maxRequestBytes)
+	}
+	return nil
+}
+
+func (s *storeAuthority) admitEpoch(epoch uint64) error {
+	if epoch != s.epoch {
+		return fmt.Errorf("%w: the request belongs to epoch %d, but the database is at epoch %d", framehost.ErrFenced, epoch, s.epoch)
+	}
+	return nil
+}
 
 type storeAuthority struct {
 	*databaseOwner
@@ -193,9 +207,9 @@ func schemaShape(ctx context.Context, statements []string) (framevalue.Digest, e
 	}
 	defer database.Close()
 	database.SetMaxOpenConns(1)
-	for _, statement := range statements {
+	for index, statement := range statements {
 		if _, err := database.ExecContext(ctx, statement); err != nil {
-			return framevalue.Digest{}, err
+			return framevalue.Digest{}, statementError(index, statement, err)
 		}
 	}
 	return readSchemaShape(ctx, database)
@@ -259,11 +273,11 @@ func (s Store) Epoch() uint64 {
 
 func (s *storeAuthority) Owner(id string) (Owner, error) {
 	if s == nil {
-		return Owner{}, frame.ErrInvalid
+		return Owner{}, fmt.Errorf("%w: the Store is empty", frame.ErrInvalid)
 	}
 	owner, ok := s.owners[id]
 	if !ok {
-		return Owner{}, fmt.Errorf("sqlite: required owner %q is unavailable", id)
+		return Owner{}, fmt.Errorf("sqlite: Config.Owners has no owner %q", id)
 	}
 	return owner, nil
 }

@@ -1,6 +1,7 @@
 import type { Readable, Writable } from "node:stream";
 import { Refusal } from "../errors.js";
 import { isJSONObject, parseJSON, stringifyJSON } from "../json.js";
+import { messageOf } from "./contract.js";
 import {
   decodeMessage,
   FRAME_DELIMITER,
@@ -34,20 +35,20 @@ export class ProcessError extends Error {
         ? cause.code === wire.errors.cancelled
         : cause instanceof Error && cause.name === "AbortError";
     if (cancelled) return ProcessError.cancelledAfterDispatch(cause);
-    return new ProcessError(wire.errors.unknown, "dispatched process request has no confirmed outcome", { cause });
+    const message = `the request failed and may have taken effect: ${messageOf(cause)}`;
+    return new ProcessError(wire.errors.unknown, message, { cause });
   }
 
   static cancelledAfterDispatch(cause: unknown): ProcessError {
-    return new ProcessError(
-      wire.errors.cancelled,
-      "dispatched process request was cancelled without a confirmed outcome",
-      { cause, outcome: "unknown" },
-    );
+    return new ProcessError(wire.errors.cancelled, "the request was cancelled and may have taken effect", {
+      cause,
+      outcome: "unknown",
+    });
   }
 
   static fromReply(received: string, message: string): ProcessError {
     const code = codes.find((code) => code === received);
-    if (!code) throw new TypeError("invalid process error code");
+    if (!code) throw new TypeError(`the other side answered with the unknown error code ${received}`);
     return new ProcessError(code, message, { outcome: code === wire.errors.cancelled ? "unknown" : undefined });
   }
 }
@@ -55,17 +56,18 @@ export class ProcessError extends Error {
 type Reply = Messages["result"] | Messages["failure"] | Messages["refused"];
 type Dispatch = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 type Pending = { method: string; resolve(value: unknown): void; reject(reason: unknown): void; dispose(): void };
+export type FailureLog = (message: string, cause: unknown) => void;
 
 const maxRequestSequenceDigits = MAX_REQUEST_SEQUENCE.toString().length;
 const frameDelimiterBytes = Buffer.byteLength(FRAME_DELIMITER);
-const disconnected = new ProcessError(wire.errors.closed, "process channel closed");
+const disconnected = new ProcessError(wire.errors.closed, "the connection is closed");
+const unknownOutcome = "the request failed and may have taken effect; the log of the side that ran it has the reason";
 
 function sequence(id: string): bigint {
-  if (id.length > maxRequestSequenceDigits || !/^[1-9][0-9]*$/.test(id))
-    throw new ProcessError(wire.errors.invalid, "invalid request sequence");
-  const result = BigInt(id);
-  if (result > MAX_REQUEST_SEQUENCE) throw new RangeError("request sequence exhausted");
-  return result;
+  const number = id.length <= maxRequestSequenceDigits && /^[1-9][0-9]*$/.test(id) ? BigInt(id) : 0n;
+  if (number === 0n || number > MAX_REQUEST_SEQUENCE)
+    throw new TypeError(`the other side sent an invalid request ID, ${JSON.stringify(id)}`);
+  return number;
 }
 
 export class Peer {
@@ -78,25 +80,27 @@ export class Peer {
   readonly #writing = new Set<(cause: unknown) => void>();
   #limit: number = wire.maxFrameBytes;
 
+  /** The log receives why a request failed, because the answer to an unknown outcome does not say it. */
   constructor(
     readonly input: Readable,
     readonly output: Writable,
+    readonly log: FailureLog,
   ) {}
 
   get signal(): AbortSignal {
     return this.#ended.signal;
   }
   limit(bytes: number): void {
-    if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > this.#limit)
-      throw new ProcessError(wire.errors.invalid, "invalid frame bound");
     this.#limit = bytes;
   }
 
   stop(reason: unknown = disconnected): void {
     if (this.signal.aborted) return;
-    const failure = new ProcessError(wire.errors.unknown, "process channel closed before the original reply", {
-      cause: reason,
-    });
+    const failure = new ProcessError(
+      wire.errors.unknown,
+      "the request may have taken effect; the connection ended before its answer",
+      { cause: reason },
+    );
     for (const call of this.#pending.values()) {
       call.dispose();
       call.reject(failure);
@@ -104,7 +108,7 @@ export class Peer {
     this.#pending.clear();
     this.#ended.abort(reason);
     for (const controller of this.#incoming.values()) controller.abort(reason);
-    // Node does not call back a write that is blocked when the peer closes.
+    // process.stdout.destroy() does not call back a write that is still blocked.
     for (const reject of this.#writing) reject(reason);
     this.#writing.clear();
     this.input.destroy();
@@ -114,8 +118,10 @@ export class Peer {
   #encode(message: Messages["request"] | Messages["cancel"] | Reply): Buffer {
     this.signal.throwIfAborted();
     const data = Buffer.from(stringifyJSON(message) + FRAME_DELIMITER);
-    if (data.length > this.#limit) throw new ProcessError(wire.errors.capacity, "frame exceeds negotiated limit");
-    if (this.#writing.size >= WRITE_CAPACITY) throw new ProcessError(wire.errors.capacity, "output capacity exceeded");
+    if (data.length > this.#limit)
+      throw new ProcessError(wire.errors.capacity, `the message has ${data.length} bytes; the limit is ${this.#limit}`);
+    if (this.#writing.size >= WRITE_CAPACITY)
+      throw new ProcessError(wire.errors.capacity, "the other side does not read its messages");
     return data;
   }
 
@@ -138,11 +144,13 @@ export class Peer {
 
   request(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     if (signal.aborted)
-      throw new ProcessError(wire.errors.cancelled, "request cancelled before dispatch", { cause: signal.reason });
+      throw new ProcessError(wire.errors.cancelled, "the request was cancelled before it was sent", {
+        cause: signal.reason,
+      });
     if (this.signal.aborted)
-      throw new ProcessError(wire.errors.closed, "channel closed before dispatch", { cause: this.signal.reason });
+      throw new ProcessError(wire.errors.closed, disconnected.message, { cause: this.signal.reason });
     if (this.#pending.size >= wire.maxInFlight || this.#next === MAX_REQUEST_SEQUENCE)
-      throw new ProcessError(wire.errors.capacity, "call capacity exceeded");
+      throw new ProcessError(wire.errors.capacity, `${this.#pending.size} requests are still waiting for an answer`);
     const next = this.#next + 1n;
     const id = next.toString();
     const data = this.#encode({ id, method, params });
@@ -160,27 +168,32 @@ export class Peer {
   }
 
   #receive(data: Buffer, dispatch: Dispatch): void {
-    if (data.length + frameDelimiterBytes > this.#limit) throw new RangeError("frame too large");
+    if (data.length + frameDelimiterBytes > this.#limit) throw this.#tooLarge();
     const value = parseJSON(new TextDecoder("utf-8", { fatal: true }).decode(data));
-    if (!isJSONObject(value)) throw new TypeError("expected wire object");
+    if (!isJSONObject(value)) throw new TypeError("received something other than a protocol message");
     if (!Object.hasOwn(value, "method")) {
       const kind = Object.hasOwn(value, "error") ? "failure" : Object.hasOwn(value, "refusal") ? "refused" : "result";
       this.#receiveResponse(decodeMessage(kind, value));
     } else if (value.method === wire.methods.cancel) {
       const { params } = decodeMessage("cancel", value);
       sequence(params.id);
-      this.#incoming.get(params.id)?.abort(new ProcessError(wire.errors.cancelled, "request cancelled"));
+      this.#incoming.get(params.id)?.abort(new ProcessError(wire.errors.cancelled, "the request was cancelled"));
     } else this.#receiveRequest(decodeMessage("request", value), dispatch);
+  }
+
+  #tooLarge(): RangeError {
+    return new RangeError(`a message from the other side has more than ${this.#limit} bytes`);
   }
 
   #receiveResponse(reply: Reply): void {
     sequence(reply.id);
     const call = this.#pending.get(reply.id);
-    if (!call) throw new TypeError("unknown response");
+    if (!call) throw new TypeError(`the other side answered request ${reply.id}, which waits for no answer`);
     let failure: ProcessError | Refusal | undefined;
     if ("error" in reply) failure = ProcessError.fromReply(reply.error.code, reply.error.message);
     else if ("refusal" in reply) {
-      if (call.method !== wire.methods.call) throw new TypeError("unexpected business refusal");
+      if (call.method !== wire.methods.call)
+        throw new TypeError(`the other side answered ${call.method} with a refusal, which only a call can have`);
       failure = new Refusal(reply.refusal.code, reply.refusal.message);
     }
     this.#pending.delete(reply.id);
@@ -191,12 +204,15 @@ export class Peer {
 
   #receiveRequest(value: Messages["request"], dispatch: Dispatch): void {
     const num = sequence(value.id);
-    if (num <= this.#received) throw new TypeError("invalid request order");
-    if (!value.method || !isJSONObject(value.params)) throw new TypeError("expected a method and an object payload");
+    if (num <= this.#received)
+      throw new TypeError(`the other side sent request ${num} after request ${this.#received}`);
+    if (!value.method || !isJSONObject(value.params))
+      throw new TypeError(`request ${num} of the other side has no method or no object with params`);
     this.#received = num;
     if (this.#incoming.size >= wire.maxInFlight) {
-      void this.#send({ id: value.id, error: { code: wire.errors.capacity, message: "call capacity exceeded" } }).catch(
-        (error) => this.stop(error),
+      const message = `${wire.maxInFlight} requests are already running`;
+      void this.#send({ id: value.id, error: { code: wire.errors.capacity, message } }).catch((error) =>
+        this.stop(error),
       );
       return;
     }
@@ -211,7 +227,13 @@ export class Peer {
     this.#active.add(task);
   }
 
-  async #answer(id: string, method: string, params: unknown, signal: AbortSignal, dispatch: Dispatch): Promise<void> {
+  async #answer(
+    id: string,
+    method: string,
+    params: Record<string, unknown>,
+    signal: AbortSignal,
+    dispatch: Dispatch,
+  ): Promise<void> {
     let reply: Reply;
     try {
       const result = await dispatch(method, params, signal);
@@ -221,7 +243,12 @@ export class Peer {
         reply = { id, refusal: { code: error.code, message: error.message } };
       } else {
         const reason = error instanceof ProcessError ? error : ProcessError.afterDispatch(error);
-        reply = { id, error: { code: reason.code, message: reason.message } };
+        const unknown = reason.code === wire.errors.unknown;
+        if (unknown) {
+          const subject = method === wire.methods.call ? `method ${params.member} of ${params.handle}` : method;
+          this.log(`${subject} failed:`, reason.cause);
+        }
+        reply = { id, error: { code: reason.code, message: unknown ? unknownOutcome : reason.message } };
       }
     } finally {
       this.#incoming.delete(id);
@@ -242,7 +269,7 @@ export class Peer {
           const end = chunk.indexOf(FRAME_DELIMITER, start);
           const part = chunk.subarray(start, end < 0 ? chunk.length : end);
           size += part.length;
-          if (size + frameDelimiterBytes > this.#limit) throw new RangeError("frame too large");
+          if (size + frameDelimiterBytes > this.#limit) throw this.#tooLarge();
           parts.push(part);
           if (end < 0) break;
           this.#receive(parts.length === 1 ? part : Buffer.concat(parts, size), dispatch);
@@ -251,7 +278,7 @@ export class Peer {
           start = end + frameDelimiterBytes;
         }
       }
-      if (size && !this.signal.aborted) throw new TypeError("truncated process frame");
+      if (size && !this.signal.aborted) throw new TypeError("the connection ended in the middle of a message");
     } catch (error) {
       this.stop(error);
     } finally {

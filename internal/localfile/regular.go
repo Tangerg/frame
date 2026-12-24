@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/Tangerg/frame/internal/boundedio"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func ReadRegular(path string, limit int64) (_ []byte, err error) {
@@ -17,7 +18,7 @@ func ReadRegular(path string, limit int64) (_ []byte, err error) {
 	defer func() { err = errors.Join(err, file.Close()) }()
 	data, err := boundedio.ReadAll(file, info.Size(), limit)
 	if err == boundedio.ErrTooLarge {
-		return nil, fmt.Errorf("localfile: %s exceeds %d bytes: %w", path, limit, err)
+		return nil, fmt.Errorf("%w: %s has more than %d bytes", frame.ErrCapacity, path, limit)
 	}
 	return data, err
 }
@@ -56,12 +57,14 @@ func opened(f *os.File, err error) (*os.File, fs.FileInfo, error) {
 	return f, info, nil
 }
 
+var errNotRegular = fmt.Errorf("%w: it is not a regular file", fs.ErrInvalid)
+
 func regular(f *os.File, info fs.FileInfo, err error) (*os.File, fs.FileInfo, error) {
 	if err != nil {
 		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		err = &fs.PathError{Op: "open regular file", Path: f.Name(), Err: fs.ErrInvalid}
+		err = &fs.PathError{Op: "open", Path: f.Name(), Err: errNotRegular}
 		return nil, nil, errors.Join(err, f.Close())
 	}
 	return f, info, nil

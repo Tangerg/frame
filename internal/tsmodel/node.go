@@ -21,7 +21,7 @@ func WriteNode(out io.Writer) error {
 	names := map[string]string{"capability": TypeName(roots[0])}
 	for _, field := range duplex.MessageFields() {
 		if _, exists := names[field.Name]; exists {
-			return fmt.Errorf("typescript projection: duplicate node message %q", field.Name)
+			return fmt.Errorf("typescript: there are two process messages with the name %q", field.Name)
 		}
 		roots = append(roots, field.Type)
 		names[field.Name] = TypeName(field.Type)
@@ -52,15 +52,16 @@ func WriteNode(out io.Writer) error {
 	fmt.Fprintf(e, "export const MAX_REQUEST_SEQUENCE = %dn;\n", duplex.MaxRequestSequence)
 	fmt.Fprintf(e, "export const WRITE_CAPACITY = %d;\n", duplex.WriteCapacity())
 	fmt.Fprintf(e, "export const ACKNOWLEDGED = %s;\n\n", duplex.Acknowledged)
-	if err := e.WriteWireMatchers(); err != nil {
+	if err := e.WriteWireChecks(); err != nil {
 		return err
 	}
-	e.writeDecoders("Messages", "decodeMessage", "invalid process message", names)
+	e.writeDecoders("Messages", "decodeMessage", names)
 	return e.Finish(out)
 }
 
 func (e *Emitter) writeLiteral(name string, v any) error {
-	// An object with a member named then is a thenable.
+	// The linter refuses an object with a member named then, so the keywords of
+	// JSON Schema become the entries of a Map.
 	keywords := json.MarshalFunc(func(table map[string]value.SchemaKeyword) ([]byte, error) {
 		entries := make([][2]any, 0, len(table))
 		for _, key := range slices.Sorted(maps.Keys(table)) {

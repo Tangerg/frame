@@ -5,7 +5,7 @@ import { build } from "vite";
 
 const directory = fileURLToPath(new URL(".", import.meta.url));
 const [outputDirectory, ...extra] = process.argv.slice(2);
-if (extra.length !== 0) throw new Error("build accepts one output directory");
+if (extra.length !== 0) throw new Error("usage: node build.mjs [output-directory]");
 const output = outputDirectory ? resolve(outputDirectory) : join(directory, "dist");
 await mkdir(output, { recursive: true });
 const moduleEntry = "plugin.mjs";

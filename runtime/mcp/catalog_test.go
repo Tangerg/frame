@@ -112,6 +112,41 @@ func TestToolsPrepareRequiresImplicitToolTarget(t *testing.T) {
 	}
 }
 
+func TestConnectRequiresTheMatchingServerCapability(t *testing.T) {
+	declare := func(method frame.Method, err error) frame.Capability {
+		testcheck.NoError(t, err)
+		capability, err := frame.NewCapability("catalog.search", method)
+		testcheck.NoError(t, err)
+		return capability
+	}
+	for _, test := range []struct {
+		name       string
+		protocol   Protocol
+		capability frame.Capability
+	}{
+		{"tools", Tools(ToolConfig{MaxCatalogPages: 1}), declare(frame.NewMethod[struct{}, struct{}](frame.MethodConfig{Name: "lookup", Kind: frame.Query}))},
+		{"prompts", Prompts(), promptCapability(t)},
+		{"text-resources", TextResources(), declare(frame.NewMethod[struct{}, string](frame.MethodConfig{Name: "policy", Kind: frame.Query, Target: approvedResource}))},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			err := prepareCatalog(t, ctx, []catalogExport{{"search", test.capability}}, func(ctx context.Context, setup framehost.Setup) error {
+				connection, err := test.protocol.Prepare(setup, nil, 1<<20)
+				if err != nil {
+					t.Errorf("prepare: %v", err)
+					return err
+				}
+				_, err = connectPreparedCatalog(t, ctx, connection, sdk.NewServer(&sdk.Implementation{Name: "empty", Version: "1"}, nil))
+				return err
+			})
+			if !errors.Is(err, frame.ErrContractMismatch) || !strings.Contains(err.Error(), "offers no "+test.name) {
+				t.Fatalf("a server without %s: %v", test.name, err)
+			}
+		})
+	}
+}
+
 func TestToolsPrepareRejectsContradictorySharedSchemas(t *testing.T) {
 	for _, conflict := range []string{"input", "output"} {
 		t.Run(conflict, func(t *testing.T) {

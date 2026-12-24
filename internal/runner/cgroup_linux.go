@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -21,15 +22,12 @@ func validateCgroupRoot(path string) error {
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return errors.New("runner: cgroup root must be a directory")
-	}
 	var filesystem unix.Statfs_t
 	if err := unix.Statfs(path, &filesystem); err != nil {
 		return err
 	}
-	if filesystem.Type != unix.CGROUP2_SUPER_MAGIC {
-		return errors.New("runner: process containment requires a delegated cgroup v2 directory")
+	if !info.IsDir() || filesystem.Type != unix.CGROUP2_SUPER_MAGIC {
+		return fmt.Errorf("runner: %s is not a cgroup v2 directory", path)
 	}
 	return nil
 }
@@ -60,7 +58,7 @@ func (c *cgroup) kill(*exec.Cmd) error {
 	return errors.Join(err, file.Close())
 }
 
-func (*cgroup) conclusion() string { return "cgroup released after direct child exit" }
+func (*cgroup) conclusion() string { return "the process and its cgroup ended" }
 
 func (c *cgroup) awaitEmpty() error {
 	events, err := c.open("cgroup.events", unix.O_RDONLY)
@@ -87,7 +85,7 @@ func (c *cgroup) awaitEmpty() error {
 			}
 		}
 		if !populated {
-			return errors.New("runner: cgroup events lack populated state")
+			return errors.New("runner: cgroup.events has no populated line")
 		}
 		// The kernel raises POLLPRI when cgroup.events changes.
 		fd := unix.PollFd{Fd: int32(events.Fd()), Events: unix.POLLPRI}
@@ -115,7 +113,7 @@ func (c *cgroup) remove() error {
 		return errors.Join(err, c.directory.Close())
 	}
 	if !os.SameFile(original, current) {
-		return errors.Join(errors.New("runner: original cgroup directory was replaced"), c.directory.Close())
+		return errors.Join(fmt.Errorf("runner: the cgroup %s was replaced", c.path), c.directory.Close())
 	}
 	return errors.Join(os.Remove(c.path), c.directory.Close())
 }

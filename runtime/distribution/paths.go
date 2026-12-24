@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Tangerg/frame/sdk/go"
 )
@@ -18,29 +19,39 @@ var (
 	windowsNumberedDevicePrefixes = []string{"com", "lpt"}
 )
 
-const windowsReservedCharacters = ":*?\"<>|"
+const windowsReservedCharacters = `:*?"<>|\`
 
-func validPath(value string) bool {
-	if value == "" || len(value) > maxArtifactPathBytes || !fs.ValidPath(value) || value == "." || strings.Contains(value, "\\") {
-		return false
+// checkPath refuses a path that some platform cannot store as it is.
+func checkPath(name string) error {
+	if len(name) > maxArtifactPathBytes {
+		return fmt.Errorf("%w: the path %.64q has more than %d bytes", frame.ErrInvalid, name, maxArtifactPathBytes)
 	}
-	if strings.ContainsFunc(value, unportableRune) {
-		return false
+	if !fs.ValidPath(name) || name == "." {
+		return fmt.Errorf("%w: the path %q must be relative and must not have an empty, . or .. part", frame.ErrInvalid, name)
 	}
-	return !slices.ContainsFunc(strings.Split(value, "/"), unportableSegment)
+	if index := strings.IndexFunc(name, unportableRune); index >= 0 {
+		character, _ := utf8.DecodeRuneInString(name[index:])
+		return fmt.Errorf("%w: the character %q in the path %q does not work on every platform", frame.ErrInvalid, character, name)
+	}
+	for segment := range strings.SplitSeq(name, "/") {
+		if len(segment) > maxArtifactPathSegmentBytes {
+			return fmt.Errorf("%w: the name %.64q in a path has more than %d bytes", frame.ErrInvalid, segment, maxArtifactPathSegmentBytes)
+		}
+		if reservedOnWindows(segment) {
+			return fmt.Errorf("%w: Windows cannot store the name %q of the path %q", frame.ErrInvalid, segment, name)
+		}
+	}
+	return nil
 }
 
 func unportableRune(r rune) bool {
 	return r < '!' || r > '~' || strings.ContainsRune(windowsReservedCharacters, r)
 }
 
-func unportableSegment(segment string) bool {
-	if strings.HasSuffix(segment, ".") || strings.HasSuffix(segment, " ") || len(segment) > maxArtifactPathSegmentBytes {
-		return true
-	}
+func reservedOnWindows(segment string) bool {
 	base, _, _ := strings.Cut(segment, ".")
 	stem := strings.ToLower(base)
-	return slices.Contains(windowsDeviceNames, stem) || numberedDevice(stem)
+	return strings.HasSuffix(segment, ".") || slices.Contains(windowsDeviceNames, stem) || numberedDevice(stem)
 }
 
 func numberedDevice(stem string) bool {
@@ -71,34 +82,53 @@ func reservedMetadataPaths() pathInventory {
 	return pathInventory{ManifestName: {name: ManifestName, kind: fileEntry}}
 }
 
+func tooManyEntries(limit int) error {
+	return fmt.Errorf("%w: the release has more than %d files and directories", frame.ErrCapacity, limit)
+}
+
 func (paths pathInventory) admitBounded(name string, kind entryKind, limit int) error {
 	if err := paths.admit(name, kind); err != nil {
 		return err
 	}
 	if len(paths) > limit {
-		return frame.ErrCapacity
+		return tooManyEntries(limit)
 	}
 	return nil
 }
 
 func (paths pathInventory) admit(name string, kind entryKind) error {
-	if !validPath(name) {
-		return fmt.Errorf("%w: unsafe path", frame.ErrInvalid)
+	if err := checkPath(name); err != nil {
+		return err
 	}
 	key := strings.ToLower(name)
-	if prior, exists := paths[key]; exists && (prior.kind != ancestorEntry || kind != directoryEntry || prior.name != name) {
-		return fmt.Errorf("%w: duplicate or aliased path", frame.ErrInvalid)
+	if prior, exists := paths[key]; exists {
+		switch {
+		case prior.name != name:
+			return sameOnSomePlatforms(prior.name, name)
+		case prior.kind != ancestorEntry:
+			return fmt.Errorf("%w: the path %q appears twice", frame.ErrInvalid, name)
+		case kind != directoryEntry:
+			return fmt.Errorf("%w: %q is a file, but another path is below it", frame.ErrInvalid, name)
+		}
 	}
 	for ancestor := path.Dir(name); ancestor != "."; ancestor = path.Dir(ancestor) {
 		key := strings.ToLower(ancestor)
-		if prior, ok := paths[key]; ok {
-			if prior.kind == fileEntry || prior.name != ancestor {
-				return fmt.Errorf("%w: file or alias is a path ancestor", frame.ErrInvalid)
-			}
-		} else {
+		prior, exists := paths[key]
+		if !exists {
 			paths[key] = pathEntry{name: ancestor, kind: ancestorEntry}
+			continue
+		}
+		if prior.name != ancestor {
+			return sameOnSomePlatforms(prior.name, ancestor)
+		}
+		if prior.kind == fileEntry {
+			return fmt.Errorf("%w: %q is below %q, which is a file", frame.ErrInvalid, name, ancestor)
 		}
 	}
 	paths[key] = pathEntry{name: name, kind: kind}
 	return nil
+}
+
+func sameOnSomePlatforms(first, second string) error {
+	return fmt.Errorf("%w: the paths %q and %q differ only in upper and lower case", frame.ErrInvalid, first, second)
 }

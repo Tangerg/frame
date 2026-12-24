@@ -91,7 +91,7 @@ func newCatalog(maxPublications int) catalog {
 
 func (c *catalog) reserve(publications int) error {
 	if publications > c.maxPublications-len(c.live) {
-		return fmt.Errorf("%w: publications", frame.ErrCapacity)
+		return fmt.Errorf("%w: MaxPublications is %d", frame.ErrCapacity, c.maxPublications)
 	}
 	return nil
 }
@@ -139,20 +139,20 @@ func (c *catalog) publishSetup(values []*publication) error {
 func (c *catalog) bound(instance *unitInstance, source frame.ExportRef) (*publication, error) {
 	value := c.byInstance[instance][source.Export]
 	if value == nil || !value.reconstructible {
-		return nil, ErrUnavailable
+		return nil, fmt.Errorf("%w: export %s is not published", ErrUnavailable, source)
 	}
 	if value.source != source {
-		return nil, frame.ErrContractMismatch
+		return nil, fmt.Errorf("%w: export %s has contract %s, not %s", frame.ErrContractMismatch, source, value.source.Contract, source.Contract)
 	}
 	return value, nil
 }
 
 func (m *catalogMember) reconstructionErrorIn(realm RealmID) error {
 	if !m.reconstructible {
-		return fmt.Errorf("%w: dynamic publication has no stable reconstruction contract", frame.ErrInvalid)
+		return fmt.Errorf("%w: export %s was published after setup, so a stored binding cannot find it again", frame.ErrInvalid, m.source)
 	}
 	if m.graphRealm != "" && m.graphRealm != realm {
-		return fmt.Errorf("%w: captured provider graph belongs to another realm", frame.ErrInvalid)
+		return fmt.Errorf("%w: export %s has providers in realm %s, not %s", frame.ErrInvalid, m.source, m.graphRealm, realm)
 	}
 	return nil
 }
@@ -187,7 +187,7 @@ func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, e
 	driver := h.drivers[instance.unit.Profile]
 	h.mu.Unlock()
 	if definition == nil {
-		return nil, frame.ErrContractMismatch
+		return nil, fmt.Errorf("%w: export %s does not implement a registered contract %s", frame.ErrContractMismatch, export.Name, export.Contract)
 	}
 	if validator, ok := driver.Driver.(ExportValidator); ok {
 		if err := instance.validateCurrent(ctx); err != nil {
@@ -198,10 +198,10 @@ func (h *hostState) prepareExport(ctx context.Context, instance *unitInstance, e
 		}
 	} else if export.Contract.Kind != frame.EventKind {
 		if definition.ValueType == nil {
-			return nil, fmt.Errorf("%w: export has no local type binding", frame.ErrContractMismatch)
+			return nil, fmt.Errorf("%w: the contract %s of export %s is registered without its Go type", frame.ErrContractMismatch, export.Contract, export.Name)
 		}
 		if !reflect.TypeOf(export.Value).AssignableTo(definition.ValueType) {
-			return nil, frame.ErrContractMismatch
+			return nil, fmt.Errorf("%w: export %s is a %T, but %s needs a %s", frame.ErrContractMismatch, export.Name, export.Value, export.Contract, definition.ValueType)
 		}
 	}
 	if err := instance.validateCurrent(ctx); err != nil {
@@ -226,7 +226,7 @@ func (h *hostState) PreparePublication(ctx context.Context, instanceID string, v
 	}
 	h.mu.Lock()
 	instance := h.resident.byID[instanceID]
-	err := ErrUnavailable
+	err := errNoInstance
 	var work frame.Work
 	if instance != nil {
 		err = instance.validateServingLocked()
@@ -240,7 +240,7 @@ func (h *hostState) PreparePublication(ctx context.Context, instanceID string, v
 	}
 	defer work.Finish()
 	if !frame.DeclaresPoint(instance.unit.Exports, value.Contract) {
-		return PublicationRequest{}, frame.ErrContractMismatch
+		return PublicationRequest{}, fmt.Errorf("%w: unit %s does not declare the point %s", frame.ErrContractMismatch, instance.binding.Source, value.Contract)
 	}
 	if err := value.Validate(); err != nil {
 		return PublicationRequest{}, err
@@ -259,7 +259,7 @@ func (h *hostState) PreparePublication(ctx context.Context, instanceID string, v
 // withdrawn. An error means that nothing was published.
 func (h *hostState) Publish(ctx context.Context, request PublicationRequest) (Publication, error) {
 	if request.preparedExport == nil || request.instance.host != h {
-		return Publication{}, frame.ErrInvalid
+		return Publication{}, fmt.Errorf("%w: the PublicationRequest is empty or belongs to another Host", frame.ErrInvalid)
 	}
 	var result Publication
 	err := h.admission.Admit(ctx, func(context.Context) error {
@@ -267,7 +267,7 @@ func (h *hostState) Publish(ctx context.Context, request PublicationRequest) (Pu
 		defer h.mu.Unlock()
 		instance := request.instance
 		if h.resident.byID[instance.id] != instance {
-			return ErrUnavailable
+			return errNoInstance
 		}
 		if err := instance.validateServingLocked(); err != nil {
 			return err
@@ -276,7 +276,7 @@ func (h *hostState) Publish(ctx context.Context, request PublicationRequest) (Pu
 			return err
 		}
 		if h.catalog.byInstance[instance][request.source.Export] != nil {
-			return fmt.Errorf("%w: export is already published", frame.ErrInvalid)
+			return fmt.Errorf("%w: export %s is already published", frame.ErrInvalid, request.source)
 		}
 		value := newPublication(request.preparedExport, false)
 		h.catalog.publish(value)
@@ -291,7 +291,7 @@ func (h *hostState) Withdraw(ctx context.Context, id string) error {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if !h.catalog.withdraw(id) {
-			return ErrUnavailable
+			return fmt.Errorf("%w: the publication does not exist", ErrUnavailable)
 		}
 		return nil
 	})

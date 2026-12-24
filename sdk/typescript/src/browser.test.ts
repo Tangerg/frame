@@ -18,7 +18,7 @@ it("bounds streamed bytes across chunks and cancels an oversized body", async ()
     },
     cancel,
   });
-  await expect(readResponseBytes(new Response(overflow), 1)).rejects.toThrow("byte limit");
+  await expect(readResponseBytes(new Response(overflow), 1)).rejects.toThrow("the response has more than 1 bytes");
   expect(cancel).toHaveBeenCalledOnce();
   expect(overflow.locked).toBe(false);
 });
@@ -36,7 +36,7 @@ it("preserves response admission failure when cancelling its body also fails", a
   const result = await readResponseBytes(new Response(body), 1).catch((error: unknown) => error);
   expect(result).toBeInstanceOf(AggregateError);
   const errors = (result as AggregateError).errors;
-  expect(errors[0]).toHaveProperty("message", "response exceeds its configured byte limit");
+  expect(errors[0]).toHaveProperty("message", "the response has more than 1 bytes");
   expect(errors[1]).toBe(failure);
   expect(body.locked).toBe(false);
 });

@@ -2,71 +2,92 @@
 
 import { captureJSONInput, stringifyJSON } from "@frame/sdk/json";
 
-import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
+export interface HTTPInputs {
+  readonly activate: ActivationRequest;
+  readonly sealRealm: Record<string, never>;
+}
 
-function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
+export interface HTTPOutputs {
+  readonly activate: ExitScope;
+  readonly sealRealm: void;
+}
+
+import { compareJSONNumbers, isJSONInteger, isJSONNumber } from "@frame/sdk/json";
+
+type WireCheck = (value: unknown) => true | string;
+
+function wireInteger(value: unknown, minimum: bigint, maximum: bigint): true | string {
   return (
-    isJSONNumber(value) &&
-    isJSONInteger(value) &&
-    compareJSONNumbers(value, minimum) >= 0 &&
-    compareJSONNumbers(value, maximum) <= 0
+    (isJSONNumber(value) &&
+      isJSONInteger(value) &&
+      compareJSONNumbers(value, minimum) >= 0 &&
+      compareJSONNumbers(value, maximum) <= 0) ||
+    " is not an integer from " + minimum + " to " + maximum
   );
 }
 
-function wireObject<T>(
-  fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][],
-): (value: unknown) => value is T {
+function wireObject(fields: readonly [name: string, check: WireCheck, optional?: "optional"][]): WireCheck {
   const names = new Set(fields.map(([name]) => name));
-  return (value: unknown): value is T => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-    if (!Object.keys(value).every((name) => names.has(name))) return false;
+  return (value) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return " is not an object";
+    const unknown = Object.keys(value).find((name) => !names.has(name));
+    if (unknown !== undefined) return "/" + unknown + " is not known";
     const record = value as Record<string, unknown>;
-    return fields.every(([name, matches, optional]) =>
-      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional",
-    );
+    for (const [name, check, optional] of fields) {
+      const member = Object.hasOwn(record, name) ? record[name] : undefined;
+      const result = member !== undefined ? check(member) : optional === "optional" || " is missing";
+      if (result !== true) return "/" + name + result;
+    }
+    return true;
   };
 }
 
-const matchesWireActivationRequest: (value: unknown) => value is ActivationRequest = wireObject([
-  ["unit", (member) => matchesWireUnitID(member)],
+const ActivationRequestCheck = wireObject([["unit", (member) => UnitIDCheck(member)]]);
+
+const BootstrapCheck = wireObject([
+  ["origin", (member) => typeof member === "string" || " is not a string"],
+  ["credentials", (member) => CredentialsCheck(member)],
 ]);
 
-const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject([
-  ["origin", (member) => typeof member === "string"],
-  ["credentials", (member) => matchesWireCredentials(member)],
-]);
-
-const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
+const CredentialsCheck = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["realm", (member) => matchesWireRealmID(member)],
-  ["token", (member) => typeof member === "string"],
-  ["resumeToken", (member) => typeof member === "string"],
+  ["realm", (member) => RealmIDCheck(member)],
+  ["token", (member) => typeof member === "string" || " is not a string"],
+  ["resumeToken", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireDimensions: (value: unknown) => value is Dimensions = wireObject([
-  ["width", (member) => typeof member === "number" && Number.isInteger(member) && member >= 0 && member <= 4294967295],
-  ["height", (member) => typeof member === "number" && Number.isInteger(member) && member >= 0 && member <= 4294967295],
+const DimensionsCheck = wireObject([
+  [
+    "width",
+    (member) =>
+      (typeof member === "number" && Number.isInteger(member) && member >= 0 && member <= 4294967295) ||
+      " is not an integer from 0 to 4294967295",
+  ],
+  [
+    "height",
+    (member) =>
+      (typeof member === "number" && Number.isInteger(member) && member >= 0 && member <= 4294967295) ||
+      " is not an integer from 0 to 4294967295",
+  ],
 ]);
 
-const matchesWireExitScope: (value: unknown) => value is ExitScope = wireObject([
-  ["executionId", (member) => typeof member === "string"],
-  ["useId", (member) => typeof member === "string", "optional"],
+const ExitScopeCheck = wireObject([
+  ["executionId", (member) => typeof member === "string" || " is not a string"],
+  ["useId", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-const matchesWireImageFormat: (value: unknown) => value is ImageFormat = wireObject([
-  ["format", (member) => typeof member === "string"],
-]);
+const ImageFormatCheck = wireObject([["format", (member) => typeof member === "string" || " is not a string"]]);
 
-function matchesWireRealmID(value: unknown): value is RealmID {
-  return typeof value === "string";
+function RealmIDCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
 }
 
-const matchesWireSourceConfiguration: (value: unknown) => value is SourceConfiguration = wireObject([
-  ["assetBase", (member) => typeof member === "string"],
+const SourceConfigurationCheck = wireObject([
+  ["assetBase", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-function matchesWireUnitID(value: unknown): value is UnitID {
-  return typeof value === "string";
+function UnitIDCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
 }
 
 const httpOperations = {
@@ -74,41 +95,32 @@ const httpOperations = {
     method: "POST",
     path: "/activate",
     status: 200,
-    accepts: matchesWireActivationRequest,
-    returns: matchesWireExitScope,
+    accepts: (value: unknown) => ActivationRequestCheck(value),
+    returns: (value: unknown) => ExitScopeCheck(value),
   },
   ["sealRealm"]: {
     method: "POST",
     path: "/realm/seal",
     status: 204,
-    accepts: (value: unknown): value is Record<string, never> => wireObject([])(value),
+    accepts: (value: unknown) => wireObject([])(value),
     returns: undefined,
   },
 } as const;
 
-type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T ? T : void;
-export type HTTPInputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["accepts"]>;
-};
-export type HTTPOutputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["returns"]>;
-};
-
-function prepareHTTPInput(matches: ((value: unknown) => boolean) | undefined, input: unknown): unknown {
-  const captured = matches ? captureJSONInput(input) : input;
-  if (matches ? !matches(captured) : captured !== undefined) throw new TypeError("invalid application request");
-  return captured;
-}
-
-function decodeHTTPResult(matches: ((value: unknown) => boolean) | undefined, value: unknown): unknown {
-  if (matches ? !matches(value) : value !== null) throw new TypeError("invalid application response");
-  return matches ? value : undefined;
+function checkHTTPMessage(
+  message: string,
+  check: WireCheck | undefined,
+  value: unknown,
+  empty: null | undefined,
+): void {
+  const result = check ? check(value) : value === empty || " is not " + empty;
+  if (result !== true) throw new TypeError(message + result);
 }
 
 export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>) {
-  if (!Object.hasOwn(httpOperations, operation)) throw new TypeError("unknown application operation");
   const contract = httpOperations[operation];
-  const captured = prepareHTTPInput(contract.accepts, input);
+  const captured: unknown = contract.accepts === undefined ? input : captureJSONInput(input);
+  checkHTTPMessage(operation + " request", contract.accepts, captured, undefined);
   const method: string = contract.method;
   let path: string = contract.path;
   if (method === "GET" && captured !== undefined) {
@@ -120,28 +132,40 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
     path,
     status: contract.status as (typeof httpOperations)[K]["status"],
     body: method === "POST" && captured !== undefined ? stringifyJSON(captured) : undefined,
-    decode: (value: unknown): HTTPOutputs[K] => decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
+    decode: (value: unknown): HTTPOutputs[K] => {
+      checkHTTPMessage(operation + " response", contract.returns, value, null);
+      return (contract.returns === undefined ? undefined : value) as HTTPOutputs[K];
+    },
   };
 }
 
-const wireValues = {
-  ["ActivationRequest"]: matchesWireActivationRequest,
-  ["Bootstrap"]: matchesWireBootstrap,
-  ["Credentials"]: matchesWireCredentials,
-  ["Dimensions"]: matchesWireDimensions,
-  ["ExitScope"]: matchesWireExitScope,
-  ["ImageFormat"]: matchesWireImageFormat,
-  ["RealmID"]: matchesWireRealmID,
-  ["SourceConfiguration"]: matchesWireSourceConfiguration,
-  ["UnitID"]: matchesWireUnitID,
-} as const;
+export interface WireValues {
+  readonly ActivationRequest: ActivationRequest;
+  readonly Bootstrap: Bootstrap;
+  readonly Credentials: Credentials;
+  readonly Dimensions: Dimensions;
+  readonly ExitScope: ExitScope;
+  readonly ImageFormat: ImageFormat;
+  readonly RealmID: RealmID;
+  readonly SourceConfiguration: SourceConfiguration;
+  readonly UnitID: UnitID;
+}
 
-export type WireValues = {
-  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
+const wireChecks: Readonly<Record<keyof WireValues, WireCheck>> = {
+  ["ActivationRequest"]: ActivationRequestCheck,
+  ["Bootstrap"]: BootstrapCheck,
+  ["Credentials"]: CredentialsCheck,
+  ["Dimensions"]: DimensionsCheck,
+  ["ExitScope"]: ExitScopeCheck,
+  ["ImageFormat"]: ImageFormatCheck,
+  ["RealmID"]: RealmIDCheck,
+  ["SourceConfiguration"]: SourceConfigurationCheck,
+  ["UnitID"]: UnitIDCheck,
 };
 
 export function decodeWireValue<K extends keyof WireValues>(name: K, value: unknown): WireValues[K] {
-  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value)) throw new TypeError("invalid application value");
+  const result = wireChecks[name](value);
+  if (result !== true) throw new TypeError(name + result);
   return value as WireValues[K];
 }
 

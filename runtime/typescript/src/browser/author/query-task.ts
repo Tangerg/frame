@@ -1,7 +1,7 @@
 import type { ContractRef } from "@frame/sdk";
 import type { AcquireRequest, ExitScope, Snapshot } from "../../protocol.generated.js";
 import { retryable } from "../../retryable.js";
-import { RealmError } from "../error.js";
+import { RealmError, unreleased } from "../error.js";
 import type { RealmSession, Use } from "../index.js";
 
 export interface Query<T> {
@@ -30,8 +30,8 @@ export class QueryTask<T> {
    * Repeated calls return the first result. Only a failure to acquire the Use lets a
    * later call try again.
    */
-  run(): Promise<T> {
-    if (this.#closing) return Promise.reject(new RealmError("closed", "query task is closing"));
+  async run(): Promise<T> {
+    this.#assertOpen();
     this.#call ??= this.#start();
     return this.#call;
   }
@@ -55,7 +55,7 @@ export class QueryTask<T> {
   }
 
   #assertOpen(): void {
-    if (this.#closing) throw new RealmError("closed", "query task is closing");
+    if (this.#closing) throw new RealmError("closed", "the query is closed");
   }
 
   async #close(): Promise<void> {
@@ -63,8 +63,7 @@ export class QueryTask<T> {
     if (!this.#use) await this.#call?.catch(() => {});
     if (!this.#use) return;
     const outcome = await this.#use.close();
-    if (outcome.status !== "released")
-      throw new RealmError("close_unconfirmed", "query use has not released", { cause: outcome });
+    if (outcome.status !== "released") throw unreleased([outcome]);
     await this.#session.flushProofs();
   }
 }

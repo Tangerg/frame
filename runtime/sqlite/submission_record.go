@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-var errIncompleteRetainedEvidence = errors.New("sqlite: incomplete retained submission evidence")
+var errMissingSubmission = errors.New("a stored submission is missing")
 
 func (o Owner) scanSubmission(row rowScanner) (Settlement, []byte, error) {
 	settlement := Settlement{ID: SubmissionID{Store: o.store.id, Owner: o.id}}
@@ -18,14 +19,14 @@ func (o Owner) scanSubmission(row rowScanner) (Settlement, []byte, error) {
 	var state submissionState
 	err := row.Scan(&settlement.ID.Sequence, &digest, &request, &state, &settlement.Evidence)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Settlement{}, nil, o.corruptSubmission(errIncompleteRetainedEvidence)
+		return Settlement{}, nil, o.corruptSubmission(errMissingSubmission)
 	}
 	if err != nil {
 		return Settlement{}, nil, err
 	}
 	settlement.Digest = value.Hash(request)
 	if digest != settlement.Digest.String() {
-		return Settlement{}, nil, o.corruptSubmission(errors.New("sqlite: stored submission request differs from its digest"))
+		return Settlement{}, nil, o.corruptSubmission(fmt.Errorf("the stored request of submission %d does not have its digest", settlement.ID.Sequence))
 	}
 	settlement.State = state.settlement()
 	return settlement, request, nil
@@ -96,13 +97,13 @@ func (o Owner) scanLedger(ctx context.Context, tx Reader) (submissionLedger, err
 		return submissionLedger{}, err
 	}
 	if present != submissions.retained() {
-		return submissionLedger{}, o.corruptSubmission(errIncompleteRetainedEvidence)
+		return submissionLedger{}, o.corruptSubmission(errMissingSubmission)
 	}
 	return ledger, nil
 }
 
 func (o Owner) corruptSubmission(cause error) error {
-	err := errors.Join(ErrIndeterminate, cause)
+	err := fmt.Errorf("%w: owner %q: %w", ErrIndeterminate, o.id, cause)
 	o.store.admission.RequireRecovery(err)
 	return err
 }

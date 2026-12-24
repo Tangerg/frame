@@ -11,7 +11,7 @@ import (
 )
 
 type runnerControl interface {
-	Identity(context.Context) (runner.Identity, error)
+	Identity(context.Context) (string, error)
 	Fence(context.Context, uint64) error
 	Launch(context.Context, runner.LaunchRequest) (runner.Observation, error)
 	Attach(context.Context, runner.AttemptRef) (io.ReadWriteCloser, error)
@@ -28,7 +28,8 @@ type Supervisor struct {
 }
 
 // OpenLocal starts a runner inside this process. Its journal is temporary, so
-// attempts that a crash leaves behind cannot be recovered.
+// attempts that a crash leaves behind cannot be recovered. The standard error of
+// the plugin processes goes to stderr. Nil discards it.
 func OpenLocal(stderr *os.File) (*Supervisor, error) {
 	server, client, err := runner.OpenTemporary(stderr)
 	if err != nil {
@@ -47,9 +48,12 @@ func DialSupervisor(endpoint string) (*Supervisor, error) {
 }
 
 // NewDaemon starts the installed runner when it is first needed. Close stops
-// it, unless another process had started it.
-func NewDaemon(executable, directory string, startTimeout time.Duration) (*Supervisor, error) {
-	daemon, err := runner.NewDaemon(runner.DaemonConfig{Executable: executable, Directory: directory, StartTimeout: startTimeout})
+// it, unless another process had started it. The standard error of the runner and
+// of the plugin processes goes to stderr. Nil discards it. Do not pass a pipe:
+// these processes can outlive this one, and most programs end when they write to
+// a pipe without a reader.
+func NewDaemon(executable, directory string, startTimeout time.Duration, stderr *os.File) (*Supervisor, error) {
+	daemon, err := runner.NewDaemon(runner.DaemonConfig{Executable: executable, Directory: directory, StartTimeout: startTimeout, Stderr: stderr})
 	if err != nil {
 		return nil, err
 	}
@@ -63,10 +67,7 @@ func (s *Supervisor) Close(ctx context.Context) error {
 	return s.close(ctx)
 }
 
-func (s *Supervisor) Identity(ctx context.Context) (string, error) {
-	identity, err := s.control.Identity(ctx)
-	return identity.ID, err
-}
+func (s *Supervisor) Identity(ctx context.Context) (string, error) { return s.control.Identity(ctx) }
 
 type ProcessState string
 
@@ -78,10 +79,12 @@ const (
 	ProcessUnknown    = ProcessState(runner.Unknown)
 )
 
-// Exit is set once the process has provably exited or was never created.
+// Observation has an Exit once the process has provably exited or was never
+// created. Reason explains the state to a person.
 type Observation struct {
-	State ProcessState
-	Exit  *framehost.ExitProof
+	State  ProcessState
+	Reason string
+	Exit   *framehost.ExitProof
 }
 
 func (s *Supervisor) Observe(ctx context.Context, attempt framehost.Attempt) (Observation, error) {
@@ -89,7 +92,7 @@ func (s *Supervisor) Observe(ctx context.Context, attempt framehost.Attempt) (Ob
 	if err != nil {
 		return Observation{}, err
 	}
-	result := Observation{State: ProcessState(observed.State)}
+	result := Observation{State: ProcessState(observed.State), Reason: observed.Reason}
 	if observed.State == runner.Exited || observed.State == runner.NotCreated {
 		proof, err := runnerExitProof(attempt, observed)
 		if err != nil {

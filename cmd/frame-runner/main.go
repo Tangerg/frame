@@ -21,7 +21,7 @@ func main() {
 	windowsJobs := flag.Bool("windows-jobs", false, "Windows: run each process in its own Job Object; an exit then covers all its children")
 	socket := flag.String(runner.SocketFlag, "", "control endpoint in the state directory")
 	flag.Parse()
-	if err := run(runner.Config{Directory: *directory, CgroupRoot: *cgroup, WindowsJobs: *windowsJobs}, *socket); err != nil {
+	if err := run(runner.Config{Directory: *directory, CgroupRoot: *cgroup, WindowsJobs: *windowsJobs, Stderr: os.Stderr}, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -66,7 +66,7 @@ func shutdown(server *runner.Server, stopping <-chan os.Signal, diagnostics io.W
 		if !errors.Is(err, runner.ErrUnknown) {
 			return err
 		}
-		fmt.Fprintf(diagnostics, "runner: shutdown remains unconfirmed; restore the failed resource and signal again: %v\n", err)
+		fmt.Fprintf(diagnostics, "The runner cannot stop yet. Repair the cause and send the signal again: %v\n", err)
 		<-stopping
 	}
 }

@@ -50,6 +50,10 @@ export class PreviewSession {
     });
   }
 
+  get realm(): string {
+    return this.#credentials.realm;
+  }
+
   get description(): string {
     switch (this.#session.connection) {
       case "connected":

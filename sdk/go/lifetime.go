@@ -2,8 +2,14 @@ package frame
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"weak"
+)
+
+var (
+	errNoLifetime     = fmt.Errorf("%w: the Lifetime is empty", ErrInvalid)
+	errLifetimeClosed = fmt.Errorf("%w: the Lifetime", ErrClosed)
 )
 
 type LifetimeLimits struct {
@@ -52,10 +58,10 @@ func NewLifetime(parent context.Context) Lifetime {
 // after its cleanup returned.
 func NewLifetimeWithLimits(parent context.Context, limits LifetimeLimits) (Lifetime, error) {
 	var err error
-	if limits.MaxWork, err = ResolveLimit("lifetime work", limits.MaxWork, DefaultLifetimeWork); err != nil {
+	if limits.MaxWork, err = ResolveLimit("MaxWork", limits.MaxWork, DefaultLifetimeWork); err != nil {
 		return Lifetime{}, err
 	}
-	if limits.MaxResources, err = ResolveLimit("lifetime resources", limits.MaxResources, DefaultLifetimeResources); err != nil {
+	if limits.MaxResources, err = ResolveLimit("MaxResources", limits.MaxResources, DefaultLifetimeResources); err != nil {
 		return Lifetime{}, err
 	}
 	ctx, cancel := context.WithCancelCause(parent)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
@@ -25,7 +26,7 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 	}
 	defer input.Close()
 	if info.Size() > s.config.MaxExecutableBytes {
-		return "", errors.New("runner: invalid executable")
+		return "", fmt.Errorf("%w: %s has %d bytes; the limit is %d", frame.ErrCapacity, request.Command, info.Size(), s.config.MaxExecutableBytes)
 	}
 	directory := executableSnapshotPrefix + rand.Text()
 	if err := s.directory.Mkdir(directory, localfile.PrivateDirectoryMode); err != nil {
@@ -51,8 +52,8 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 	if _, err := boundedio.Copy(io.MultiWriter(file, digest), input, s.config.MaxExecutableBytes); err != nil {
 		return "", err
 	}
-	if digest.Digest() != request.ExecutableDigest {
-		return "", errors.New("runner: executable digest mismatch")
+	if actual := digest.Digest(); actual != request.ExecutableDigest {
+		return "", fmt.Errorf("%s has the digest %s, not the approved digest %s", request.Command, actual, request.ExecutableDigest)
 	}
 	if err := file.Chmod(executableSnapshotMode); err != nil {
 		return "", err
@@ -65,7 +66,7 @@ func (s *Server) snapshotExecutable(request LaunchRequest) (_ string, err error)
 
 func (s *Server) releaseExecutable(path string) error {
 	if err := errors.Join(s.directory.Remove(path), s.directory.Remove(filepath.Dir(path))); err != nil {
-		return fmt.Errorf("runner: executable snapshot cleanup failed: %w", err)
+		return fmt.Errorf("runner: remove the copy of the executable: %w", err)
 	}
 	return nil
 }

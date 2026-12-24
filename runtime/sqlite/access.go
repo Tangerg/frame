@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"sync"
-
-	modernc "modernc.org/sqlite"
 )
 
 type ownedCursor struct {
@@ -20,14 +18,15 @@ func (c *ownedCursor) close() {
 }
 
 type transactionAccess struct {
+	policy  policy
 	mu      sync.RWMutex
 	scope   *connectionScope
 	cursors []*ownedCursor
 	done    chan struct{}
 }
 
-func newTransactionAccess(scope *connectionScope) *transactionAccess {
-	return &transactionAccess{scope: scope, done: make(chan struct{})}
+func newTransactionAccess(scope *connectionScope, policy policy) *transactionAccess {
+	return &transactionAccess{policy: policy, scope: scope, done: make(chan struct{})}
 }
 
 func (a *transactionAccess) run(apply func() error) error {
@@ -58,7 +57,7 @@ func (a *transactionAccess) validate() error {
 	return nil
 }
 
-func (a *transactionAccess) withPolicy(policy modernc.AuthorizerFn, apply func(Executor) error) error {
+func (a *transactionAccess) withPolicy(policy policy, apply func(Executor) error) error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	scope := a.scope
@@ -66,7 +65,7 @@ func (a *transactionAccess) withPolicy(policy modernc.AuthorizerFn, apply func(E
 		return sql.ErrTxDone
 	}
 	return scope.restrict(policy, func() error {
-		child := newTransactionAccess(scope)
+		child := newTransactionAccess(scope, policy)
 		return child.run(func() error { return apply(child) })
 	})
 }
@@ -93,7 +92,8 @@ func (a *transactionAccess) ExecContext(ctx context.Context, statement string, a
 	if a.scope == nil {
 		return nil, sql.ErrTxDone
 	}
-	return a.scope.connection.ExecContext(ctx, statement, args...)
+	result, err := a.scope.connection.ExecContext(ctx, statement, args...)
+	return result, explainRefusal(a.policy, err)
 }
 
 func (a *transactionAccess) QueryContext(ctx context.Context, statement string, args ...any) (*sql.Rows, error) {
@@ -114,7 +114,7 @@ func (a *transactionAccess) query(ctx context.Context, statement string, args ..
 	rows, err := a.scope.connection.QueryContext(child, statement, args...)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, explainRefusal(a.policy, err)
 	}
 	cursor := &ownedCursor{rows: rows, cancel: cancel}
 	a.cursors = append(a.cursors, cursor)

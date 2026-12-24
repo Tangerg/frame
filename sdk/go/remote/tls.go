@@ -19,7 +19,7 @@ import (
 
 // ErrUnauthorized means that a trusted certificate is not the approved
 // client's.
-var ErrUnauthorized = errors.New("remote: unauthorized client certificate")
+var ErrUnauthorized = errors.New("remote: the client certificate is not the approved one")
 
 // ServerConfig approves exactly one client certificate. ClientCAs must also
 // verify it.
@@ -37,7 +37,7 @@ type Server struct {
 
 func NewServer(config ServerConfig) (*Server, error) {
 	if config.ClientCAs == nil || config.ClientCertificate.Validate() != nil || config.HandshakeTimeout <= 0 {
-		return nil, fmt.Errorf("%w: remote server requires trust, an approved client certificate and handshake timeout", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: a remote server needs ClientCAs, the digest of the approved ClientCertificate and a positive HandshakeTimeout", frame.ErrInvalid)
 	}
 	identity, err := mtls.CaptureIdentity(config.Identity)
 	if err != nil {
@@ -60,7 +60,7 @@ func NewServer(config ServerConfig) (*Server, error) {
 // runs, and returns after every handler of this connection has finished.
 func (s *Server) Serve(ctx context.Context, connection net.Conn, unit process.Unit) error {
 	if lo.IsNil(connection) {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the connection is nil", frame.ErrInvalid)
 	}
 	secured := mtls.Channel{Conn: tls.Server(connection, s.tls)}
 	handshake, stop := context.WithTimeout(ctx, s.handshakeTimeout)

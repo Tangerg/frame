@@ -42,7 +42,7 @@ func (Stdio) Prepare(setup framehost.Setup, metadata ExportMetadata, maxFrameByt
 
 func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameBytes int) (*wireConnection, error) {
 	if !setup.Valid() {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the Setup is empty", frame.ErrInvalid)
 	}
 	if err := wire.ValidateFrameLimit(maxFrameBytes); err != nil {
 		return nil, err
@@ -52,7 +52,7 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 		return nil, err
 	}
 	s := &duplex.Callbacks{Lifetime: setup.Lifetime(), Services: map[string]frame.Service{}}
-	s.Peer = duplex.NewPeer(maxFrameBytes, s.Dispatch)
+	s.Peer = duplex.NewPeer(maxFrameBytes, s.Dispatch, setup.Log().With("installation", setup.Binding().Source.InstallationID, "unit", unit.ID))
 	connection := &wireConnection{setup: setup, session: s, handshake: duplex.NewHandshake(unit.ID, maxFrameBytes), values: make([]frame.ExportValue, 0, len(unit.Exports))}
 	for _, export := range unit.Exports {
 		contract, err := setup.Capability(export.Contract)
@@ -104,7 +104,7 @@ func (a *wireConnection) offer(slot frame.ImportDeclaration) error {
 				return err
 			}
 		} else if !ok || !svc.Implements(contract) {
-			return fmt.Errorf("%w: slot %s requires a portable service", frame.ErrContractMismatch, slot.Slot)
+			return fmt.Errorf("%w: the import %s needs a portable service, and %s does not provide one", frame.ErrContractMismatch, slot.Slot, provider.Source)
 		}
 		handle := rand.Text()
 		s.Services[handle] = svc
@@ -122,7 +122,7 @@ func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]
 		return nil, err
 	}
 	if err := a.handshake.Negotiate(ctx, s.Peer); err != nil {
-		return nil, errors.Join(ErrHandshake, err)
+		return nil, fmt.Errorf("%w: %w", ErrHandshake, err)
 	}
 	a.negotiated = true
 	if err := a.setup.ValidateCurrent(ctx); err != nil {

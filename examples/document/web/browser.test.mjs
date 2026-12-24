@@ -296,6 +296,23 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await fresh.locator("#close").click();
     await released(fresh);
     await fresh.close();
+
+    const lost = await context.newPage();
+    await connect(lost);
+    await lost.close();
+    await host.stop("SIGKILL");
+    origin = await host.start(address);
+    const successor = await context.newPage();
+    await openWorkbench(successor);
+    await successor.locator("#connect").click();
+    await successor.getByRole("button", { name: "Other pages are closed" }).click({ timeout: 15000 });
+    await successor.waitForFunction(() => !document.querySelector("#forget-pages").disabled);
+    assert.equal(await successor.locator("#error").textContent(), "");
+    await successor.locator("#connect").click();
+    await successor.waitForFunction(() => document.querySelector("#connection-state").textContent === "Connected");
+    await successor.locator("#close").click();
+    await released(successor);
+    await successor.close();
     await stopHost();
     origin = await host.start(address, join(state, "publications"));
 

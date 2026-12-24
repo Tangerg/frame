@@ -16,8 +16,8 @@ func requestChildTermination(child *exec.Cmd) error {
 	if errors.Is(err, os.ErrNoHandle) {
 		return err
 	}
-	// TerminateProcess fails with ERROR_ACCESS_DENIED for a process that is
-	// exiting.
+	// TerminateProcess fails with ERROR_ACCESS_DENIED for a process that has
+	// terminated.
 	if err != nil || errors.Is(termination, windows.ERROR_ACCESS_DENIED) {
 		return nil
 	}

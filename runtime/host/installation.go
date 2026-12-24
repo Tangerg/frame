@@ -63,7 +63,7 @@ func (c InstallationConfig) capture() (*installed, error) {
 		return nil, err
 	}
 	if c.Plugin == nil {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: InstallationConfig.Plugin is nil", frame.ErrInvalid)
 	}
 	plugin := *c.Plugin
 	if err := plugin.Revision().Validate(); err != nil {
@@ -146,7 +146,7 @@ func (h *hostState) Install(ctx context.Context, config InstallationConfig) (Ins
 	}
 	state, _, err := h.mutateInstallation(ctx, entry.record.ID, config.Intent, func(current *installed) (*installed, error) {
 		if current != nil {
-			return nil, fmt.Errorf("%w: installation already exists", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: the installation already exists", frame.ErrInvalid)
 		}
 		return entry, nil
 	})
@@ -165,8 +165,7 @@ func (h *hostState) projectInstallationScope(transition *installationTransition,
 	}
 	grant, err := h.admission.restoreScope(key, transition.admittedScope)
 	if err != nil {
-		h.admission.RequireRecovery(err)
-		return errors.Join(ErrRecoveryRequired, commitErr, err)
+		return errors.Join(h.admission.recoveryFailure(err), commitErr)
 	}
 	entry.scope = grant
 	return nil
@@ -181,11 +180,11 @@ func (h *hostState) Update(ctx context.Context, expected InstallationRecord, con
 		return nil, err
 	}
 	if next.record.ID != expected.ID {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the configuration is for the installation %s, not for %s", frame.ErrInvalid, next.record.ID, expected.ID)
 	}
 	return h.changeInstallation(ctx, next.record.ID, config.Intent, func(current *installed) (*installed, error) {
 		if !current.record.equal(expected) {
-			return nil, ErrStaleBinding
+			return nil, fmt.Errorf("%w: the installation %s has changed; read it again", ErrStaleBinding, expected.ID)
 		}
 		return next, nil
 	})
@@ -257,7 +256,7 @@ func (t *installationTransition) change() InstallationChange {
 func (h *hostState) changeInstallation(ctx context.Context, id frame.InstallationID, intent any, prepare func(*installed) (*installed, error)) ([]string, error) {
 	state, retiring, err := h.mutateInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		if current == nil {
-			return nil, ErrUnavailable
+			return nil, fmt.Errorf("%w: the installation does not exist", ErrUnavailable)
 		}
 		return prepare(current)
 	})
@@ -309,7 +308,7 @@ func (h *hostState) planInstallationTransition(id frame.InstallationID, prepare 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.lifetime.IsClosing() {
-		return nil, frame.ErrClosed
+		return nil, errHostClosed
 	}
 	current := h.installations.records[id]
 	next, err := prepare(current)
@@ -326,7 +325,7 @@ func (h *hostState) planInstallationTransition(id frame.InstallationID, prepare 
 		return nil, nil
 	}
 	if current == nil && len(h.installations.records) >= h.limits.MaxInstallations {
-		return nil, fmt.Errorf("%w: installations", frame.ErrCapacity)
+		return nil, fmt.Errorf("%w: MaxInstallations is %d", frame.ErrCapacity, h.limits.MaxInstallations)
 	}
 	transition := &installationTransition{before: current, after: next}
 	if transition.destructive() {
@@ -363,9 +362,7 @@ func (h *hostState) admitInstallation(ctx context.Context, apply func(context.Co
 		pending := h.installationTransition != nil
 		h.mu.Unlock()
 		if pending {
-			err := fmt.Errorf("%w: original installation transition requires restoration", ErrRecoveryRequired)
-			h.admission.RequireRecovery(err)
-			return err
+			return h.admission.recoveryFailure(errors.New("host: the last installation change has no known result; call Restore"))
 		}
 		work, err := h.lifetime.Enter(admitted)
 		if err != nil {
@@ -390,43 +387,29 @@ func (h *hostState) commitInstallation(ctx context.Context, transition *installa
 	if h.durable == nil {
 		return Committed, nil
 	}
-	returned := false
-	defer func() {
-		if !returned {
-			h.admission.RequireRecovery(fmt.Errorf("%w: installation commit interrupted", ErrRecoveryRequired))
-		}
-	}()
-	state, err := h.durable.CommitInstallation(ctx, transition.change())
-	returned = true
-	switch state {
-	case Committed:
-		return Committed, err
-	case NotCommitted:
+	state, err := h.admission.commit("the installation change", func() (CommitState, error) {
+		return h.durable.CommitInstallation(ctx, transition.change())
+	})
+	if state == NotCommitted {
 		h.mu.Lock()
 		h.installationTransition = nil
 		h.mu.Unlock()
-		if err == nil {
-			err = fmt.Errorf("%w: installation commit rejected", ErrUnavailable)
-		}
-		return NotCommitted, err
-	default:
-		h.admission.RequireRecovery(errors.Join(ErrRecoveryRequired, err))
-		return CommitIndeterminate, errors.Join(ErrRecoveryRequired, err)
 	}
+	return state, err
 }
 
 func (h *hostState) checkReleaseLocked(plugin frame.Plugin) error {
-	for _, original := range h.installations.records {
-		if original.plugin.Revision() == plugin.Revision() && !original.plugin.MatchesDefinition(plugin) {
-			return fmt.Errorf("%w: release definition changed", frame.ErrContractMismatch)
+	for id, existing := range h.installations.records {
+		if existing.plugin.Revision() == plugin.Revision() && !existing.plugin.MatchesDefinition(plugin) {
+			return fmt.Errorf("%w: installation %s defines release %s differently", frame.ErrContractMismatch, id, plugin.Revision())
 		}
 	}
-	for _, original := range h.resident.byID {
-		if original.plugin.Revision() != plugin.Revision() || original.plugin.MatchesDefinition(plugin) {
+	for _, resident := range h.resident.byID {
+		if resident.plugin.Revision() != plugin.Revision() || resident.plugin.MatchesDefinition(plugin) {
 			continue
 		}
-		if outcome, _ := original.lifetime.CloseOutcome(); !outcome.Released {
-			return fmt.Errorf("%w: release definition changed while the original instance is still resident", frame.ErrContractMismatch)
+		if outcome, _ := resident.lifetime.CloseOutcome(); !outcome.Released {
+			return fmt.Errorf("%w: unit %s still runs another definition of release %s", frame.ErrContractMismatch, resident.binding.Source, plugin.Revision())
 		}
 	}
 	return nil
@@ -436,16 +419,16 @@ func (h *hostState) validateUnitsLocked(units []frame.Unit) error {
 	for _, declared := range units {
 		unit := declared.Declaration
 		if unit.Profile != frame.NativeGo && h.drivers[unit.Profile].Driver == nil {
-			return fmt.Errorf("%w: execution profile %s", ErrUnavailable, unit.Profile)
+			return fmt.Errorf("%w: no driver for profile %s", ErrUnavailable, unit.Profile)
 		}
 		for _, export := range unit.Exports {
 			if h.contracts.lookup(export.Contract) == nil {
-				return fmt.Errorf("%w: export contract %s not registered", frame.ErrContractMismatch, export.Contract)
+				return fmt.Errorf("%w: the contract %s of export %s is not registered", frame.ErrContractMismatch, export.Contract, export.Name)
 			}
 		}
 		for _, required := range unit.Imports {
 			if h.contracts.lookup(required.Contract) == nil {
-				return fmt.Errorf("%w: import contract %s not registered", frame.ErrContractMismatch, required.Contract)
+				return fmt.Errorf("%w: the contract %s of import %s is not registered", frame.ErrContractMismatch, required.Contract, required.Slot)
 			}
 		}
 	}

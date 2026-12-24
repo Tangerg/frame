@@ -1,13 +1,13 @@
 package document
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 	"strings"
 
@@ -160,15 +160,19 @@ func retainedTasks(ctx context.Context, tx sqlite.Reader, id frame.InstallationI
 func (a App) Reference(ctx context.Context, path string) (DocumentRef, error) {
 	record, found := a.host.Installation(fileInstallationID)
 	if !found || !record.Enabled {
-		return DocumentRef{}, framehost.ErrUnavailable
+		return DocumentRef{}, fmt.Errorf("%w: the file reader is not installed or is disabled", framehost.ErrUnavailable)
 	}
 	root := record.Unit(fileReaderUnitID).Export(fileReadExportName, a.contracts.Files.Ref())
 	plan, err := a.host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	if err != nil {
 		return DocumentRef{}, err
 	}
+	scope, err := a.taskScope()
+	if err != nil {
+		return DocumentRef{}, err
+	}
 	var reference DocumentRef
-	err = a.host.WithUse(ctx, a.currentScope(), plan, func(use framehost.Use) error {
+	err = a.host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, root, func(ctx context.Context, files FileReader) error {
 			var err error
 			reference, err = files.Reference(ctx, path)
@@ -202,8 +206,8 @@ func (a App) captureTask(ctx context.Context, id string, source DocumentRef) (ta
 }
 
 func (a App) PrepareTask(ctx context.Context, id string, source DocumentRef) (*PreparedTask, error) {
-	if !frame.ValidName(id) || !fs.ValidPath(source.Path) || source.Path == "." || source.Revision.Validate() != nil {
-		return nil, frame.ErrInvalid
+	if err := cmp.Or(frame.ValidateName("task ID", id), source.validate()); err != nil {
+		return nil, err
 	}
 	capture, err := a.captureTask(ctx, id, source)
 	if err != nil {
@@ -226,9 +230,11 @@ func (a App) reserveTask(ctx context.Context, capture taskCapture) (*PreparedTas
 	return &PreparedTask{submission: submission, capture: capture}, nil
 }
 
+var errNoPreparedTask = fmt.Errorf("%w: the PreparedTask is nil", frame.ErrInvalid)
+
 func (a App) CommitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	if prepared == nil {
-		return sqlite.Settlement{}, frame.ErrInvalid
+		return sqlite.Settlement{}, errNoPreparedTask
 	}
 	var settlement sqlite.Settlement
 	err := a.host.Admission().Admit(ctx, func(admitted context.Context) error {
@@ -256,7 +262,7 @@ func (a App) commitTask(ctx context.Context, prepared *PreparedTask) (sqlite.Set
 
 func (a App) ObserveSubmission(ctx context.Context, prepared *PreparedTask) (sqlite.Settlement, error) {
 	if prepared == nil {
-		return sqlite.Settlement{}, frame.ErrInvalid
+		return sqlite.Settlement{}, errNoPreparedTask
 	}
 	return a.owner.Settlement(ctx, prepared.submission, prepared.capture.request)
 }
@@ -270,8 +276,8 @@ func (a App) taskForPath(ctx context.Context, id, path string) (Task, error) {
 }
 
 func (a App) Queue(ctx context.Context, id, path string) (task Task, submission sqlite.SubmissionID, err error) {
-	if !frame.ValidName(id) {
-		return Task{}, sqlite.SubmissionID{}, frame.ErrInvalid
+	if err := frame.ValidateName("task ID", id); err != nil {
+		return Task{}, sqlite.SubmissionID{}, err
 	}
 	if original, err := a.taskForPath(ctx, id, path); !errors.Is(err, sql.ErrNoRows) {
 		return original, original.Submission, err
@@ -373,24 +379,21 @@ func (a App) Task(ctx context.Context, id string) (Task, error) {
 }
 
 func (a App) readQueuedBinding(ctx context.Context, id string, grant framehost.ScopeGrant) (framehost.BindingSnapshot, error) {
-	a.mu.Lock()
-	authorized := a.scope == grant
-	a.mu.Unlock()
-	if !authorized {
-		return framehost.BindingSnapshot{}, framehost.ErrFenced
+	if scope, err := a.taskScope(); err != nil || scope != grant {
+		return framehost.BindingSnapshot{}, fmt.Errorf("%w: only the application itself may run a stored task", framehost.ErrFenced)
 	}
 	task, err := a.Task(ctx, id)
 	if err != nil {
 		return framehost.BindingSnapshot{}, err
 	}
 	if task.State != Queued || task.Definition.Policy != taskPolicy {
-		return framehost.BindingSnapshot{}, framehost.ErrUnavailable
+		return framehost.BindingSnapshot{}, fmt.Errorf("%w: the task %s is not queued, or it has another policy", framehost.ErrUnavailable, id)
 	}
 	return task.Definition.Binding, nil
 }
 
 func (a App) Run(ctx context.Context, id string) (returned Task, returnErr error) {
-	run, original, scope, err := a.claimTaskRun(ctx, id)
+	run, original, err := a.claimTaskRun(ctx, id)
 	if err != nil {
 		return Task{}, err
 	}
@@ -426,6 +429,10 @@ func (a App) Run(ctx context.Context, id string) (returned Task, returnErr error
 		if err != nil {
 			return task, err
 		}
+	}
+	scope, err := a.taskScope()
+	if err != nil {
+		return task, err
 	}
 	use, err := a.host.AcquireRecord(ctx, "", id, framehost.UseConfig{Owner: a.lifetime, Scope: scope})
 	if err != nil {
@@ -470,10 +477,10 @@ func changedTask(result sql.Result, err error) error {
 func (a App) convert(ctx context.Context, reference DocumentRef, use framehost.Use) (TaskResult, error) {
 	sources := use.Sources()
 	if len(sources) == 0 {
-		return TaskResult{}, framehost.ErrUnavailable
+		return TaskResult{}, fmt.Errorf("%w: the Use has no converter", framehost.ErrUnavailable)
 	}
 	if sources[0].Contract != a.contracts.Converters.Ref() {
-		return TaskResult{}, frame.ErrContractMismatch
+		return TaskResult{}, fmt.Errorf("%w: the first export of the Use must be a converter, not %s", frame.ErrContractMismatch, sources[0])
 	}
 	result := TaskResult{Diagnostics: []Diagnostic{}}
 	err := framehost.BorrowExport(ctx, use, sources[0], func(ctx context.Context, converter Converter) error {
@@ -485,11 +492,11 @@ func (a App) convert(ctx context.Context, reference DocumentRef, use framehost.U
 		return TaskResult{}, err
 	}
 	if len(result.Converted.HTML) > maximumConvertedHTMLBytes {
-		return TaskResult{}, frame.ErrCapacity
+		return TaskResult{}, fmt.Errorf("%w: the converted document has %d bytes; the limit is %d", frame.ErrCapacity, len(result.Converted.HTML), maximumConvertedHTMLBytes)
 	}
 	for _, source := range sources[1:] {
 		if source.Contract != a.contracts.Validators.Ref() {
-			return TaskResult{}, frame.ErrContractMismatch
+			return TaskResult{}, fmt.Errorf("%w: the export %s of the Use must be a validator", frame.ErrContractMismatch, source)
 		}
 		err := framehost.BorrowExport(ctx, use, source, func(ctx context.Context, validator Validator) error {
 			diagnostics, err := validator(ctx, result.Converted)

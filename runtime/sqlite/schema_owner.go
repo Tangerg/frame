@@ -60,6 +60,10 @@ func (s schemaWriteSet) authorize(action modernc.AuthorizerActionCode, first, se
 	}
 }
 
+func (schemaWriteSet) rule() string {
+	return "an owner can write only to the tables that its own statements created, and cannot control transactions or settings"
+}
+
 // SQLite ignores case in identifiers only for ASCII letters.
 func sqliteIdentifier(name string) string {
 	return strings.Map(func(character rune) rune {
@@ -105,10 +109,14 @@ func (a *schemaAdmission) authorize(action modernc.AuthorizerActionCode, first, 
 	return a.writes.authorize(action, first, second, database, source)
 }
 
+func (*schemaAdmission) rule() string {
+	return "the statements of an owner can create and change only its own tables, views, indexes and triggers, and no virtual tables"
+}
+
 func (a *schemaAdmission) admitRelation(name string) modernc.AuthorizerReturnCode {
 	name = sqliteIdentifier(name)
 	if name == sqliteSequenceName {
-		// SQLite writes this table itself for AUTOINCREMENT.
+		// SQLite creates this table itself for AUTOINCREMENT.
 		return modernc.AuthorizerOK
 	}
 	if strings.HasPrefix(name, sqliteReservedPrefix) || a.existing.contains(name) {
@@ -139,7 +147,7 @@ func (s *storeAuthority) admitSchema(ctx context.Context, owners []OwnerSchema) 
 	for _, declaration := range owners {
 		admission := &schemaAdmission{existing: existing, writes: schemaWriteSet{relations: make(map[string]struct{})}, indexes: make(map[string]struct{})}
 		if err := admitSchemaStatements(ctx, connection, admission, declaration.Statements); err != nil {
-			return shape, fmt.Errorf("sqlite: owner %q schema: %w", declaration.ID, err)
+			return shape, fmt.Errorf("owner %q: %w", declaration.ID, err)
 		}
 		owner := s.owners[declaration.ID]
 		owner.schema = admission.writes
@@ -152,18 +160,13 @@ func (s *storeAuthority) admitSchema(ctx context.Context, owners []OwnerSchema) 
 }
 
 func admitSchemaStatements(ctx context.Context, connection *sql.Conn, admission *schemaAdmission, statements []string) (err error) {
-	register := func(policy modernc.AuthorizerFn) error {
-		return connection.Raw(func(driver any) error {
-			return driver.(modernc.AuthorizerRegisterer).RegisterAuthorizer(policy)
-		})
-	}
-	defer func() { err = errors.Join(err, register(nil)) }()
-	if err := register(admission.authorize); err != nil {
+	defer func() { err = errors.Join(err, registerAuthorizer(connection, nil)) }()
+	if err := registerAuthorizer(connection, admission.authorize); err != nil {
 		return err
 	}
-	for _, statement := range statements {
+	for index, statement := range statements {
 		if _, err := connection.ExecContext(ctx, statement); err != nil {
-			return err
+			return statementError(index, statement, explainRefusal(admission, err))
 		}
 	}
 	return nil
@@ -187,5 +190,5 @@ func readSchemaRelations(ctx context.Context, connection *sql.Conn) (schemaWrite
 }
 
 func (o Owner) withinSchema(tx *transactionAccess, apply func(Executor) error) error {
-	return tx.withPolicy(o.schema.authorize, apply)
+	return tx.withPolicy(o.schema, apply)
 }

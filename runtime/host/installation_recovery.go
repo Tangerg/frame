@@ -13,19 +13,19 @@ import (
 // after it has restored its other owners.
 func (h *hostState) Restore(ctx context.Context, plugins []*frame.Plugin) error {
 	if h.durable == nil {
-		return fmt.Errorf("%w: installation restoration requires durable authority", frame.ErrInvalid)
+		return fmt.Errorf("%w: only a host with a durable authority can restore installations", frame.ErrInvalid)
 	}
 	definitions := make(map[framevalue.Digest]frame.Plugin, len(plugins))
 	for _, plugin := range plugins {
 		if plugin == nil {
-			return frame.ErrInvalid
+			return fmt.Errorf("%w: a plugin is nil", frame.ErrInvalid)
 		}
 		captured := *plugin
 		if err := captured.Revision().Validate(); err != nil {
 			return err
 		}
 		if existing, found := definitions[captured.Revision()]; found && !existing.MatchesDefinition(captured) {
-			return frame.ErrContractMismatch
+			return fmt.Errorf("%w: two plugins define release %s differently", frame.ErrContractMismatch, captured.Revision())
 		}
 		definitions[captured.Revision()] = captured
 	}
@@ -55,31 +55,26 @@ func (h *hostState) restoreUnderMaintenance(ctx context.Context, definitions map
 
 func (h *hostState) checkRestorationLocked() error {
 	if h.lifetime.IsClosing() {
-		return frame.ErrClosed
+		return errHostClosed
 	}
 	if len(h.resident.byID) != 0 || len(h.uses.byID) != 0 {
-		return ErrInUse
+		return fmt.Errorf("%w: %d instances and %d Uses", ErrInUse, len(h.resident.byID), len(h.uses.byID))
 	}
 	return nil
 }
 
 func (h *hostState) readInstallationRestoration(ctx context.Context) ([]InstallationRecord, error) {
-	returned := false
-	defer func() {
-		if !returned {
-			h.admission.RequireRecovery(fmt.Errorf("%w: installation restoration read interrupted", ErrRecoveryRequired))
-		}
-	}()
-	records, err := h.durable.Installations(ctx)
-	returned = true
+	var records []InstallationRecord
+	var err error
+	h.admission.conclude("the read of stored installations", func() { records, err = h.durable.Installations(ctx) })
 	if err == nil {
 		return records, nil
 	}
-	failure := fmt.Errorf("host: read installation restoration: %w", err)
+	failure := fmt.Errorf("host: read the stored installations: %w", err)
 	if onlyRequestCancellation(ctx, err) {
 		return nil, failure
 	}
-	return nil, h.admission.untrusted(failure)
+	return nil, h.admission.recoveryFailure(failure)
 }
 
 func (h *hostState) projectInstallationRestoration(ctx context.Context, records []InstallationRecord, definitions map[framevalue.Digest]frame.Plugin) error {
@@ -97,7 +92,7 @@ func (h *hostState) projectInstallationRestoration(ctx context.Context, records 
 	}
 	transition := h.installationTransition
 	if transition != nil && !transition.acceptsRestoration(restored.records[transition.id()]) {
-		return ErrStaleBinding
+		return fmt.Errorf("%w: the stored installation %s is neither the old nor the new state of its interrupted change", ErrStaleBinding, transition.id())
 	}
 	for _, entry := range restored.records {
 		if !entry.record.Enabled {
@@ -123,7 +118,7 @@ func (h *hostState) projectInstallationRestoration(ctx context.Context, records 
 
 func (h *hostState) restoredInstallationsLocked(records []InstallationRecord, definitions map[framevalue.Digest]frame.Plugin) (installationSet, error) {
 	if len(records) > h.limits.MaxInstallations {
-		return installationSet{}, fmt.Errorf("%w: installations", frame.ErrCapacity)
+		return installationSet{}, fmt.Errorf("%w: %d stored installations; MaxInstallations is %d", frame.ErrCapacity, len(records), h.limits.MaxInstallations)
 	}
 	restored := newInstallationSet(len(records))
 	var scopes []scopeKey
@@ -133,13 +128,13 @@ func (h *hostState) restoredInstallationsLocked(records []InstallationRecord, de
 		}
 		plugin, found := definitions[record.Release]
 		if !found {
-			return installationSet{}, fmt.Errorf("%w: definition for retained release", ErrUnavailable)
+			return installationSet{}, fmt.Errorf("%w: no plugin was given for release %s of installation %s", ErrUnavailable, record.Release, record.ID)
 		}
 		if err := h.checkReleaseLocked(plugin); err != nil {
 			return installationSet{}, err
 		}
 		if restored.records[record.ID] != nil {
-			return installationSet{}, frame.ErrInvalid
+			return installationSet{}, fmt.Errorf("%w: the authority has two records of the installation %s", frame.ErrInvalid, record.ID)
 		}
 		installation := newInstalled(record.Clone(), plugin)
 		if err := h.validateUnitsLocked(installation.units); err != nil {

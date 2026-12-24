@@ -10,55 +10,8 @@ import (
 
 	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
-
-// A zero limit selects its default.
-type Limits struct {
-	MaxEntries          int
-	MaxExpandedBytes    int64
-	MaxArchiveBytes     int64
-	MaxManifestBytes    int64
-	MaxCompressionRatio uint64
-}
-
-const (
-	defaultMaxEntries          = 10000
-	defaultMaxExpandedBytes    = 512 << 20
-	defaultMaxArchiveBytes     = 256 << 20
-	defaultMaxManifestBytes    = 4 << 20
-	defaultMaxCompressionRatio = 200
-)
-
-func DefaultLimits() Limits {
-	return Limits{MaxEntries: defaultMaxEntries, MaxExpandedBytes: defaultMaxExpandedBytes, MaxArchiveBytes: defaultMaxArchiveBytes, MaxManifestBytes: defaultMaxManifestBytes, MaxCompressionRatio: defaultMaxCompressionRatio}
-}
-
-func (l Limits) resolve() (Limits, error) {
-	defaults := DefaultLimits()
-	var err error
-	if l.MaxEntries, err = frame.ResolveLimit("archive entries", l.MaxEntries, defaults.MaxEntries); err != nil {
-		return Limits{}, err
-	}
-	for _, limit := range []struct {
-		name     string
-		value    *int64
-		fallback int64
-	}{
-		{"expanded bytes", &l.MaxExpandedBytes, defaults.MaxExpandedBytes},
-		{"archive bytes", &l.MaxArchiveBytes, defaults.MaxArchiveBytes},
-		{"manifest bytes", &l.MaxManifestBytes, defaults.MaxManifestBytes},
-	} {
-		if *limit.value, err = frame.ResolveLimit(limit.name, *limit.value, limit.fallback); err != nil {
-			return Limits{}, err
-		}
-	}
-	if l.MaxCompressionRatio, err = frame.ResolveLimit("compression ratio", l.MaxCompressionRatio, defaults.MaxCompressionRatio); err != nil {
-		return Limits{}, err
-	}
-	return l, nil
-}
 
 type Source struct {
 	Location      string
@@ -106,7 +59,7 @@ type Release struct {
 
 func Open(config Config) (Store, error) {
 	if config.Directory == "" || !config.Admission.Valid() || config.Trust == nil || config.Retained == nil {
-		return Store{}, errors.New("distribution: directory, admission, trust and retention reader are required")
+		return Store{}, errors.New("distribution: Config needs a Directory, an Admission, a Trust and a Retained")
 	}
 	limits, err := config.Limits.resolve()
 	if err != nil {
@@ -138,8 +91,9 @@ func (s *storeAuthority) Path(digest value.Digest) (string, error) {
 		return "", err
 	}
 	defer done()
-	if digest.Validate() != nil {
-		return "", frame.ErrInvalid
+	name, err := releaseName(digest)
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(s.directory, digest.String()), nil
+	return filepath.Join(s.directory, name), nil
 }

@@ -5,6 +5,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ func (l *unixControl) current() (os.FileInfo, error) {
 		return nil, err
 	}
 	if !os.SameFile(l.original, current) {
-		return nil, ErrConflict
+		return nil, fmt.Errorf("%w: the socket %s was replaced", ErrConflict, l.name)
 	}
 	return current, nil
 }
@@ -45,7 +46,7 @@ func (l *unixControl) verify() error {
 		return err
 	}
 	if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm()&nonOwnerSocketPermissions != 0 {
-		return errors.New("runner: listener must be a private Unix socket")
+		return fmt.Errorf("runner: other users have access to the socket %s", l.name)
 	}
 	return nil
 }
@@ -67,7 +68,7 @@ func listenControl(root *os.Root, path string) (net.Listener, func() error, erro
 	name := filepath.Base(path)
 	if info, err := root.Lstat(name); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {
-			return nil, nil, errors.New("runner: control path is not a socket")
+			return nil, nil, fmt.Errorf("runner: %s exists and is not a socket", path)
 		}
 		if err := root.Remove(name); err != nil {
 			return nil, nil, err

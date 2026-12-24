@@ -1,4 +1,4 @@
-import { RealmError } from "./error.js";
+import { contractText, RealmError } from "./error.js";
 import {
   sameContract,
   type Awaitable,
@@ -8,7 +8,14 @@ import {
   type Unit,
 } from "@frame/sdk";
 import { canonicalJSON, parseJSON } from "@frame/sdk/json";
-import type { Import, LocalPlan, PreparedObject, ReadyReport, RemoteImport } from "../protocol.generated.js";
+import type {
+  ExportDeclaration,
+  Import,
+  LocalPlan,
+  PreparedObject,
+  ReadyReport,
+  RemoteImport,
+} from "../protocol.generated.js";
 import { askHost, type ControlChannel } from "./control.js";
 import type { RealmObject, RealmObjects } from "./objects.js";
 import type { RealmScope } from "./scope.js";
@@ -22,8 +29,11 @@ type Providers = ReadonlyMap<string, RealmObject>;
 
 const mismatch = (message: string) => new RealmError("contract_mismatch", message);
 
-function hasExactly(record: object, names: readonly string[]): boolean {
-  return Object.keys(record).length === names.length && names.every((name) => Object.hasOwn(record, name));
+function checkNames(record: object, names: readonly string[], unknown: string, missing: string): void {
+  const extra = Object.keys(record).find((name) => !names.includes(name));
+  if (extra !== undefined) throw mismatch(`${unknown} ${extra}`);
+  const absent = names.find((name) => !Object.hasOwn(record, name));
+  if (absent !== undefined) throw mismatch(`${missing} ${absent}`);
 }
 
 function approvedContract({ local, remote, absent }: Import, providers: Providers): ContractRef {
@@ -31,30 +41,48 @@ function approvedContract({ local, remote, absent }: Import, providers: Provider
   return absent ?? remote!.source.contract;
 }
 
-function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, imports, exports }: Unit): void {
-  if (id !== unit.source.unitId) throw mismatch("module does not declare the approved unit");
-  const slots = unit.imports.map(({ slot }) => slot);
-  const bound = (approved: Import) => {
-    const { contract, optional } = imports[approved.slot]!;
-    return sameContract(contract.ref, approvedContract(approved, providers)) && (optional || !approved.absent);
-  };
-  if (!hasExactly(imports, slots) || !unit.imports.every(bound))
-    throw mismatch("module imports differ from the approved bindings");
-  const names = unit.exports.map(({ name }) => name);
-  if (
-    !hasExactly(exports, names) ||
-    !unit.exports.every(({ name, contract }) => sameContract(exports[name]!.ref, contract))
-  )
-    throw mismatch("module exports differ from the approved declaration");
+function checkContract(slot: string, declared: ContractRef, approved: ContractRef): void {
+  if (!sameContract(declared, approved))
+    throw mismatch(
+      `${slot} of the module has the contract ${contractText(declared)}, but the Host approved a different one, ${contractText(approved)}`,
+    );
 }
 
-function preparedExport({ kind }: ContractRef, exported: unknown): { value: unknown; metadataJson?: string } {
+function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, imports, exports }: Unit): void {
+  const { unitId } = unit.source;
+  if (id !== unitId) throw mismatch(`the module ${unit.module.path} declares the unit ${id}, not ${unitId}`);
+  checkNames(
+    imports,
+    unit.imports.map(({ slot }) => slot),
+    "the Host did not approve the import",
+    `unit ${id} does not declare the import`,
+  );
+  for (const approved of unit.imports) {
+    const { contract, optional } = imports[approved.slot]!;
+    checkContract(`import ${approved.slot}`, contract.ref, approvedContract(approved, providers));
+    if (approved.absent && !optional)
+      throw mismatch(`unit ${id} needs the import ${approved.slot}, which has no provider`);
+  }
+  checkNames(
+    exports,
+    unit.exports.map(({ name }) => name),
+    "the Host did not approve the export",
+    `unit ${id} does not declare the export`,
+  );
+  for (const { name, contract } of unit.exports) checkContract(`export ${name}`, exports[name]!.ref, contract);
+}
+
+function preparedExport(
+  { name, contract: { kind } }: ExportDeclaration,
+  exported: unknown,
+): { value: unknown; metadataJson?: string } {
   if (kind !== "point") {
-    if (kind === "service" && exported == null) throw mismatch("service implementation is missing");
+    if (kind === "service" && exported == null) throw mismatch(`setup returned no service for the export ${name}`);
     return { value: exported };
   }
   const { metadata, value } = (exported ?? {}) as Partial<Contribution<unknown, unknown>>;
-  if (metadata === undefined || value == null) throw mismatch("point export requires metadata and a value");
+  if (metadata === undefined || value == null)
+    throw mismatch(`setup returned no metadata or no value for the export ${name}`);
   return { value, metadataJson: canonicalJSON(metadata) };
 }
 
@@ -112,10 +140,15 @@ export class BrowserExecution {
 
   #provide(exported: Readonly<Record<string, unknown>>): PreparedObject[] {
     const { exports } = this.plan.unit;
-    const names = exports.map(({ name }) => name);
-    if (!hasExactly(exported, names)) throw mismatch("actual export set differs from its declaration");
-    return exports.map(({ name, contract }) => {
-      const { value, ...described } = preparedExport(contract, exported[name]);
+    checkNames(
+      exported,
+      exports.map(({ name }) => name),
+      "setup returned the undeclared export",
+      "setup did not return the export",
+    );
+    return exports.map((declared) => {
+      const { name, contract } = declared;
+      const { value, ...described } = preparedExport(declared, exported[name]);
       const { objectId } = this.#objects.provide(name, contract, value, this.scope.lifetime);
       return { export: name, objectId, ...described };
     });

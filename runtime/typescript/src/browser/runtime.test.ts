@@ -171,23 +171,28 @@ describe("closing a Runtime", () => {
   it("fails until every original resource has confirmed its release", async () => {
     let resource!: Cleanup;
     const f = fixture({
+      reader,
       owned: defineUnit({
         id: "owned",
         imports: {},
         exports: {},
         setup({ lifetime }) {
-          resource = lifetime.cleanup(() => ({ status: "unconfirmed" }));
+          resource = lifetime.cleanup(() => ({ status: "unconfirmed" }), "preview window");
           return {};
         },
       }),
     });
+    await f.runtime.prepare(readerPlan("reader"));
     await f.runtime.prepare(plan("owned", "owned"));
-    await expect(f.runtime.close()).rejects.toMatchObject({ code: "close_unconfirmed" });
-    expect(f.exits).toEqual([]);
+    await expect(f.runtime.close()).rejects.toMatchObject({
+      code: "close_unconfirmed",
+      message: "the release of preview window is not confirmed",
+    });
+    expect(f.exits).toEqual([{ executionId: "reader" }]);
     resource.confirmReleased("the owner observed the release");
     await setImmediate();
     await f.runtime.close();
-    expect(f.exits).toEqual([{ executionId: "owned" }]);
+    expect(f.exits).toEqual([{ executionId: "reader" }, { executionId: "owned" }]);
   });
 
   it("leaves nothing of the Realm behind the handles that an application still holds", async () => {

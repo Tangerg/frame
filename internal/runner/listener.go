@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"path/filepath"
 
@@ -54,16 +55,16 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 		return nil, err
 	}
 	if directory != s.config.Directory {
-		return nil, errors.New("runner: socket must be in the owned state directory")
+		return nil, fmt.Errorf("runner: the socket must be in the state directory %s", s.config.Directory)
 	}
 	socket = filepath.Join(directory, filepath.Base(socket))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shutdown.Started() {
-		return nil, frame.ErrClosed
+		return nil, errRunnerClosed
 	}
 	if s.listener != nil && !s.listener.released() {
-		return nil, ErrConflict
+		return nil, fmt.Errorf("%w: the runner already listens", ErrConflict)
 	}
 	if err := s.verifyDirectory(); err != nil {
 		return nil, err
@@ -83,15 +84,15 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context.Context, *controlListener, error) {
 	owned, ok := listener.(*controlListener)
 	if !ok || owned == nil || owned.owner != s {
-		return nil, nil, frame.ErrInvalid
+		return nil, nil, fmt.Errorf("%w: the listener is not one of this runner", frame.ErrInvalid)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shutdown.Started() {
-		return nil, nil, frame.ErrClosed
+		return nil, nil, errRunnerClosed
 	}
 	if owned != s.listener || owned.served != nil {
-		return nil, nil, ErrConflict
+		return nil, nil, fmt.Errorf("%w: the listener has already been served", ErrConflict)
 	}
 	if err := s.verifyDirectory(); err != nil {
 		return nil, nil, err

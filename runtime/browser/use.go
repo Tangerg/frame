@@ -62,7 +62,7 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token string, command CommandI
 		return AcquiredUse{}, err
 	}
 	if len(binding.Roots) != 1 || len(binding.UnitRoots) != 0 {
-		return AcquiredUse{}, frame.ErrInvalid
+		return AcquiredUse{}, fmt.Errorf("%w: the plan needs exactly one root, and it must be an export", frame.ErrInvalid)
 	}
 	identity, err := binding.Canonical()
 	if err != nil {
@@ -71,7 +71,7 @@ func (b *Bridge) AcquirePlan(ctx context.Context, token string, command CommandI
 	request := acquirePlanRequest{Binding: identity.String(), Owner: owner}
 	return b.acquire(ctx, token, command, request, func(ctx context.Context, session *realmSession) (framehost.BindingPlan, ExitScope, error) {
 		if plan.Realm() != session.realm {
-			return framehost.BindingPlan{}, ExitScope{}, fmt.Errorf("%w: plan belongs to another realm", frame.ErrInvalid)
+			return framehost.BindingPlan{}, ExitScope{}, fmt.Errorf("%w: the plan belongs to another Realm", frame.ErrInvalid)
 		}
 		if owner != (ExitScope{}) {
 			return plan, owner, nil
@@ -101,7 +101,7 @@ func (b *Bridge) activate(ctx context.Context, root frame.UnitRef, plan framehos
 		return framehost.BindingPlan{}, ExitScope{}, err
 	}
 	if driver != b {
-		return framehost.BindingPlan{}, ExitScope{}, framehost.ErrUnavailable
+		return framehost.BindingPlan{}, ExitScope{}, fmt.Errorf("%w: the unit %s does not run in a browser", framehost.ErrUnavailable, root)
 	}
 	plan, err = b.config.Host.Activate(ctx, plan)
 	if err != nil {
@@ -152,7 +152,7 @@ func (b *Bridge) acquireUse(ctx context.Context, session *realmSession, plan fra
 	serving := live && entry.lends(parent)
 	b.mu.Unlock()
 	if !serving {
-		return AcquiredUse{}, framehost.ErrStaleBinding
+		return AcquiredUse{}, errNotRunning
 	}
 	var held framehost.Use
 	var err error
@@ -202,7 +202,7 @@ func (b *Bridge) registerUse(ctx context.Context, use *browserUse) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if use.fenced || !entry.lends(use.parent) {
-		return framehost.ErrStaleBinding
+		return errNotRunning
 	}
 	if use.projectionBytes, err = b.reserveProjectionLocked(entry.session, use.acquired.Scope()); err != nil {
 		return err

@@ -1,7 +1,10 @@
 package runner
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/Tangerg/frame/sdk/go"
 )
@@ -13,8 +16,11 @@ type AttemptRef struct {
 }
 
 func (r AttemptRef) Validate() error {
-	if !frame.ValidName(r.AttemptID) || !frame.ValidName(r.RunnerID) || r.Epoch == 0 {
-		return frame.ErrInvalid
+	if err := cmp.Or(frame.ValidateName("attempt ID", r.AttemptID), frame.ValidateName("runner ID", r.RunnerID)); err != nil {
+		return err
+	}
+	if r.Epoch == 0 {
+		return fmt.Errorf("%w: the attempt %s has no epoch", frame.ErrInvalid, r.AttemptID)
 	}
 	return nil
 }
@@ -25,8 +31,11 @@ type AbsenceProof struct {
 }
 
 func (p AbsenceProof) validate() error {
-	if p.AttemptRef.Validate() != nil || p.FenceEpoch <= p.Epoch {
-		return frame.ErrInvalid
+	if err := p.AttemptRef.Validate(); err != nil {
+		return err
+	}
+	if p.FenceEpoch <= p.Epoch {
+		return fmt.Errorf("%w: the fence epoch %d does not exclude the epoch %d of the attempt %s", frame.ErrInvalid, p.FenceEpoch, p.Epoch, p.AttemptID)
 	}
 	return nil
 }
@@ -40,11 +49,12 @@ func (s *Server) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	unproven := fmt.Errorf("%w: the runner cannot prove that attempt %s never started", ErrUnknown, request.AttemptID)
 	if s.shutdown.Started() || s.phase != authorityAdmitting || s.id != request.RunnerID || s.journal.Epoch <= request.Epoch {
-		return AbsenceProof{}, ErrUnknown
+		return AbsenceProof{}, unproven
 	}
 	if _, exists, err := s.lookupAttempt(request.AttemptID); err != nil || exists {
-		return AbsenceProof{}, ErrUnknown
+		return AbsenceProof{}, errors.Join(unproven, err)
 	}
 	return AbsenceProof{AttemptRef: request, FenceEpoch: s.journal.Epoch}, nil
 }

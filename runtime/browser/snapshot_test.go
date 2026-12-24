@@ -76,7 +76,7 @@ func TestAcquisitionSelectsPublishedMembersWithoutConsumingTheSnapshot(t *testin
 	forged.Selections[0].PublicationIDs = []string{"never-published"}
 	for range 2 {
 		_, err := e.bridge.Acquire(e.ctx, e.credentials.Token, forged)
-		testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "a member that was never published was acquired")
+		testcheck.ErrorIs(t, err, frame.ErrInvalid, "a member that was never published was acquired")
 	}
 	forged.Selections[0].PublicationIDs = original
 	for range 2 {

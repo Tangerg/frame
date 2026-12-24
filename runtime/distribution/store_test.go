@@ -308,6 +308,11 @@ func TestUnissuedStoreCannotStartAnOperation(t *testing.T) {
 	testcheck.ErrorIs(t, store.Close(t.Context()), nil, "empty handle retained a directory")
 }
 
+func TestAZeroDigestHasNoPath(t *testing.T) {
+	path, err := storeFixture(t, nil).Path(framevalue.Digest{})
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "Path returned "+path)
+}
+
 func TestOpenDefaultsEachUnsetLimitIndependently(t *testing.T) {
 	config := ownerConfig(t.TempDir())
 	config.Limits = Limits{MaxEntries: 1}
@@ -360,7 +365,7 @@ func TestDistributionCancellationPreservesCategoryAndCause(t *testing.T) {
 		}},
 		{"cache inspection", context.Canceled, func(ctx context.Context) error { _, err := store.Inspect(ctx, release.Digest); return err }},
 		{"archive emission", context.DeadlineExceeded, func(ctx context.Context) error {
-			contents := Package{files: map[string]archiveFile{"entry": {mode: privateFileMode}}, limits: DefaultLimits()}
+			contents := Package{files: map[string]archiveFile{"entry": {mode: privateFileMode}}, budget: budget{limits: DefaultLimits()}}
 			return contents.writeArchive(ctx, io.Discard)
 		}},
 	} {
@@ -426,7 +431,7 @@ func TestDistributionIOErrorsKeepCancellationWithoutReplacingCompletedResults(t 
 			ctx, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 			output := &canceledWrite{cancel: cancel, cause: cause, result: result}
-			contents := Package{files: map[string]archiveFile{"entry": {data: []byte("complete"), mode: privateFileMode}}, limits: DefaultLimits()}
+			contents := Package{files: map[string]archiveFile{"entry": {data: []byte("complete"), mode: privateFileMode}}, budget: budget{limits: DefaultLimits()}}
 			err := contents.writeArchive(ctx, output)
 			if result == nil {
 				if err != nil || output.Len() == 0 {
@@ -526,6 +531,9 @@ func TestCachedTreeRevalidatesPathsAndCapacity(t *testing.T) {
 		}},
 		{name: "writable metadata", want: ErrIntegrity, change: func(t *testing.T, root string) {
 			testcheck.NoError(t, os.Chmod(filepath.Join(root, ManifestName), privateFileMode))
+		}},
+		{name: "missing metadata", want: ErrIntegrity, change: func(t *testing.T, root string) {
+			testcheck.NoError(t, os.Remove(filepath.Join(root, ManifestName)))
 		}},
 		{name: "writable directory", want: ErrIntegrity, change: func(t *testing.T, root string) {
 			testcheck.NoError(t, os.Mkdir(filepath.Join(root, "assets"), privateDirectoryMode))

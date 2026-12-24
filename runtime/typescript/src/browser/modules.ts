@@ -10,7 +10,6 @@ export interface ModuleLease {
 }
 
 interface Evaluation {
-  readonly digest: string;
   readonly promise: Promise<Record<string, unknown>>;
   leases: number;
   retired: boolean;
@@ -45,7 +44,6 @@ function moduleURL(bytes: Uint8Array<ArrayBuffer>, blob: boolean): string {
 export class RealmModules {
   readonly #open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
   readonly #evaluated = new Map<string, Evaluation>();
-  readonly #artifacts = new Map<string, Evaluation>();
   readonly #releases = new Map<string, string>();
 
   constructor(open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>) {
@@ -57,16 +55,16 @@ export class RealmModules {
     const { unit } = plan;
     const { installationId: installation, release } = unit.source;
     const { path, digest } = unit.module;
-    const key = JSON.stringify([installation, path]);
-    const currentEvaluation = () => {
-      if ((this.#releases.get(installation) ?? release) !== release)
-        throw new RealmError("reload_required", "an evaluated installation requires a new realm for another release");
-      const current = this.#artifacts.get(key);
-      if (current && (current.retired || current.digest !== digest))
-        throw new RealmError("reload_required", "evaluated module cannot be replaced or revived in this realm");
+    const reload = (reason: string, cause?: unknown) =>
+      new RealmError("reload_required", `load the page again to run the module ${path}: ${reason}`, { cause });
+    const evaluated = () => {
+      const running = this.#releases.get(installation) ?? release;
+      if (running !== release) throw reload(`the page has already run release ${running} of ${installation}`);
+      const current = this.#evaluated.get(digest);
+      if (current?.retired) throw reload("nothing in the page uses it any more");
       return current;
     };
-    currentEvaluation();
+    evaluated();
     let lease: Pick<ModuleLease, "close"> | undefined;
     let evaluation: Evaluation | undefined;
     const retire = () => {
@@ -89,7 +87,7 @@ export class RealmModules {
         retire();
       }
       return result;
-    }, `module:${path}`);
+    }, `module ${path}`);
     const bytes = await owner.run(async (signal) => {
       const captured = await this.#open(unit, signal);
       lease = captured;
@@ -113,23 +111,19 @@ export class RealmModules {
     );
     owner.assertOpen();
     if (actualDigest !== digest)
-      throw new RealmError("contract_mismatch", "module bytes do not match the approved artifact digest");
+      throw new RealmError("contract_mismatch", `the module ${path} has the digest ${actualDigest}, not ${digest}`);
     const blob = await importsBlobModules();
     owner.assertOpen();
-    currentEvaluation();
-    evaluation = this.#evaluated.get(digest);
-    if (evaluation?.retired)
-      throw new RealmError("reload_required", "evaluated module cannot be revived through another artifact identity");
+    evaluation = evaluated();
     if (!evaluation) {
       const url = moduleURL(bytes, blob);
       const imported = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
       const promise = blob ? imported.finally(() => URL.revokeObjectURL(url)) : imported;
       // A new Blob URL for the same bytes evaluates them again, so a failure stays here too.
-      evaluation = { digest, promise, leases: 0, retired: false };
+      evaluation = { promise, leases: 0, retired: false };
       this.#evaluated.set(digest, evaluation);
     }
     this.#releases.set(installation, release);
-    this.#artifacts.set(key, evaluation);
     evaluation.leases++;
     let exports: Record<string, unknown>;
     try {
@@ -137,7 +131,7 @@ export class RealmModules {
       exports = await observePromise(evaluation.promise, owner.signal);
     } catch (cause) {
       owner.signal.throwIfAborted();
-      throw new RealmError("reload_required", "module evaluation failed; the realm must be replaced", { cause });
+      throw reload(`its evaluation failed: ${String(cause)}`, cause);
     }
     owner.assertOpen();
     return exports;
@@ -145,14 +139,12 @@ export class RealmModules {
 
   async load(plan: LocalPlan, owner: Lifetime): Promise<Unit> {
     const exports = await this.evaluate(plan, owner);
-    const definition = exports.default;
-    if (
-      !definition ||
-      typeof definition !== "object" ||
-      !("setup" in definition) ||
-      typeof definition.setup !== "function"
-    )
-      throw new RealmError("contract_mismatch", "module default export must be a Frame unit declaration");
+    const definition = exports.default as Partial<Unit> | null | undefined;
+    if (typeof definition?.setup !== "function")
+      throw new RealmError(
+        "contract_mismatch",
+        `the default export of the module ${plan.unit.module.path} is not a unit`,
+      );
     return definition as Unit;
   }
 }

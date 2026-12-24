@@ -154,19 +154,44 @@ describe("preparation of an admitted plan", () => {
     await f.runtime.close();
   });
 
-  const approvals: [string, (unit: PlannedUnit) => PlannedUnit][] = [
-    ["another unit", (unit) => ({ ...unit, source: { ...unit.source, unitId: "other" } })],
-    ["fewer slots", (unit) => ({ ...unit, imports: unit.imports.slice(0, 1) })],
-    ["an unknown slot", (unit) => ({ ...unit, imports: [unit.imports[0]!, { slot: "other", absent: portable.ref }] })],
-    ["nothing for a required slot", (unit) => ({ ...unit, imports: [{ slot: "required", absent: portable.ref }] })],
+  const approvals: [string, (unit: PlannedUnit) => PlannedUnit, string][] = [
+    [
+      "another unit",
+      (unit) => ({ ...unit, source: { ...unit.source, unitId: "other" } }),
+      "declares the unit module, not other",
+    ],
+    [
+      "fewer slots",
+      (unit) => ({ ...unit, imports: unit.imports.slice(0, 1) }),
+      "the Host did not approve the import maybe",
+    ],
+    [
+      "more slots",
+      (unit) => ({ ...unit, imports: [...unit.imports, { slot: "other", absent: portable.ref }] }),
+      "unit module does not declare the import other",
+    ],
+    [
+      "nothing for a required slot",
+      (unit) => ({ ...unit, imports: [{ slot: "required", absent: portable.ref }, unit.imports[1]!] }),
+      "unit module needs the import required, which has no provider",
+    ],
     [
       "another contract for a slot",
       (unit) => ({ ...unit, imports: [unit.imports[0]!, { slot: "maybe", absent: files.ref }] }),
+      "import maybe of the module has the contract documents.remote-files@1",
     ],
-    ["another export", (unit) => ({ ...unit, exports: [{ name: "other", contract: files.ref }] })],
-    ["another contract for an export", (unit) => ({ ...unit, exports: [{ name: "files", contract: portable.ref }] })],
+    [
+      "another export",
+      (unit) => ({ ...unit, exports: [{ name: "other", contract: files.ref }] }),
+      "the Host did not approve the export files",
+    ],
+    [
+      "another contract for an export",
+      (unit) => ({ ...unit, exports: [{ name: "files", contract: portable.ref }] }),
+      "export files of the module has the contract documents.files@1",
+    ],
   ];
-  it.each(approvals)("runs neither imports nor setup of a module when the Host approved %s", async (_name, change) => {
+  it.each(approvals)("runs nothing of a module when the Host approved %s", async (_name, change, problem) => {
     const setup = vi.fn(() => ({ files: { read: () => "unapproved" } }));
     const open = vi.fn(() => ({}));
     const module = defineUnit({
@@ -185,6 +210,7 @@ describe("preparation of an admitted plan", () => {
     });
     await expect(f.runtime.prepare({ executionId, unit: change(unit) })).rejects.toMatchObject({
       code: "contract_mismatch",
+      message: expect.stringContaining(problem),
     });
     expect(open).not.toHaveBeenCalled();
     expect(setup).not.toHaveBeenCalled();
@@ -195,13 +221,21 @@ describe("preparation of an admitted plan", () => {
   const service = { read: () => "service" };
   const member = contribution({ title: "member" }, { value: "member" });
   it.each([
-    ["a missing service", { files: null, additions: member }],
-    ["a missing member", { files: service, additions: undefined }],
-    ["a member without a value", { files: service, additions: { ...member, value: undefined } }],
-    ["a member without metadata", { files: service, additions: { value: member.value } }],
-    ["an omitted export", { files: service }],
-    ["an undeclared export", { files: service, additions: member, other: service }],
-  ])("reports nothing to the Host when setup returns %s", async (_name, exported) => {
+    ["a missing service", { files: null, additions: member }, "no service for the export files"],
+    ["a missing member", { files: service, additions: undefined }, "no metadata or no value for the export additions"],
+    [
+      "a member without a value",
+      { files: service, additions: { ...member, value: undefined } },
+      "no metadata or no value for the export additions",
+    ],
+    [
+      "a member without metadata",
+      { files: service, additions: { value: member.value } },
+      "no metadata or no value for the export additions",
+    ],
+    ["an omitted export", { files: service }, "did not return the export additions"],
+    ["an undeclared export", { files: service, additions: member, other: service }, "the undeclared export other"],
+  ])("reports nothing to the Host when setup returns %s", async (_name, exported, problem) => {
     const f = fixture({
       author: defineUnit({
         id: "author",
@@ -216,6 +250,7 @@ describe("preparation of an admitted plan", () => {
     ];
     await expect(f.runtime.prepare(plan("author", "author", { exports }))).rejects.toMatchObject({
       code: "contract_mismatch",
+      message: expect.stringContaining(problem),
     });
     expect(f.host.ready).not.toHaveBeenCalled();
     expect(f.runtime.pendingProofs).toEqual([{ executionId: "author" }]);

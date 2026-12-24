@@ -3,7 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
@@ -22,7 +22,7 @@ type RealmCredential struct {
 // failed may still have stored the Realm.
 func (s *storeAuthority) RegisterRealm(ctx context.Context, credential RealmCredential) (framehost.CommitState, error) {
 	if credential.ID.Validate() != nil || !frame.ValidName(credential.OperationID) || credential.ResumeVerifier.Validate() != nil {
-		return framehost.NotCommitted, frame.ErrInvalid
+		return framehost.NotCommitted, fmt.Errorf("%w: the credential of a Realm needs an ID, an operation ID and a resume verifier", frame.ErrInvalid)
 	}
 	state := framehost.NotCommitted
 	err := s.admission.Admit(ctx, func(ctx context.Context) error {
@@ -40,14 +40,14 @@ func (s *storeAuthority) RegisterRealm(ctx context.Context, credential RealmCred
 		return err
 	})
 	if state == framehost.CommitIndeterminate {
-		err = errors.Join(ErrIndeterminate, err)
+		err = fmt.Errorf("%w: %w", ErrIndeterminate, err)
 	}
 	return state, err
 }
 
 func (s *storeAuthority) RealmCredential(ctx context.Context, id framehost.RealmID) (RealmCredential, error) {
-	if id.Validate() != nil {
-		return RealmCredential{}, frame.ErrInvalid
+	if err := id.Validate(); err != nil {
+		return RealmCredential{}, err
 	}
 	credential := RealmCredential{ID: id}
 	err := s.Read(ctx, func(tx Reader) error {
@@ -58,7 +58,7 @@ func (s *storeAuthority) RealmCredential(ctx context.Context, id framehost.Realm
 
 func (s *storeAuthority) RealmOperation(ctx context.Context, operationID string) (RealmCredential, error) {
 	if !frame.ValidName(operationID) {
-		return RealmCredential{}, frame.ErrInvalid
+		return RealmCredential{}, fmt.Errorf("%w: %.64q is not a valid operation ID", frame.ErrInvalid, operationID)
 	}
 	credential := RealmCredential{OperationID: operationID}
 	var destroyed bool
@@ -66,13 +66,13 @@ func (s *storeAuthority) RealmOperation(ctx context.Context, operationID string)
 		return tx.QueryRowContext(ctx, `SELECT id,resume_verifier,destroyed FROM frame_realms WHERE operation_id=?`, operationID).Scan(&credential.ID, &credential.ResumeVerifier, &destroyed)
 	})
 	if err == nil && destroyed {
-		return RealmCredential{}, framehost.ErrFenced
+		return RealmCredential{}, fmt.Errorf("%w: the Realm %s is destroyed", framehost.ErrFenced, credential.ID)
 	}
 	return credential, err
 }
 
-// MarkRealmDestroyed may only be called by the application that saw the
-// document of the Realm destroyed.
+// MarkRealmDestroyed records that the document of a Realm is gone, so that this
+// is not forgotten if the Host ends before it has settled the exits.
 func (s *storeAuthority) MarkRealmDestroyed(ctx context.Context, id framehost.RealmID) error {
 	return s.transaction(ctx, func(tx *transactionAccess) error {
 		result, err := tx.ExecContext(ctx, `UPDATE frame_realms SET destroyed=1 WHERE id=?`, id)
@@ -81,7 +81,7 @@ func (s *storeAuthority) MarkRealmDestroyed(ctx context.Context, id framehost.Re
 		}
 		count, err := result.RowsAffected()
 		if err == nil && count == 0 {
-			return sql.ErrNoRows
+			return fmt.Errorf("sqlite: the Realm %s: %w", id, sql.ErrNoRows)
 		}
 		return err
 	})

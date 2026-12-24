@@ -586,7 +586,7 @@ func TestChildApprovalCannotChangeItsParentsExecution(t *testing.T) {
 	} {
 		foreign := child
 		change(&foreign)
-		if err := approve(foreign); !errors.Is(err, ErrConflict) {
+		if err := approve(foreign); !errors.Is(err, frame.ErrInvalid) {
 			t.Fatalf("accepted a child outside its original delegation: %+v, %v", foreign, err)
 		}
 	}

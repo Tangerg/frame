@@ -50,14 +50,14 @@ func verifyAuthorityPath(path string) error {
 		return err
 	}
 	if !owner.Equals(identity.User.Sid) && !owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
-		return errors.New("runner: untrusted authority directory owner")
+		return fmt.Errorf("runner: %s belongs to another user", path)
 	}
 	acl, _, err := descriptor.DACL()
 	if err != nil {
 		return err
 	}
 	if acl == nil {
-		return errors.New("runner: authority directory requires a private access control list")
+		return fmt.Errorf("runner: %s has no access control list, so everyone can write to it", path)
 	}
 	for index := uint32(0); index < uint32(acl.AceCount); index++ {
 		var entry *windows.ACCESS_ALLOWED_ACE
@@ -68,11 +68,11 @@ func verifyAuthorityPath(path string) error {
 			continue
 		}
 		if entry.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
-			return errors.New("runner: unsupported authority directory access rule")
+			return fmt.Errorf("runner: %s has an access rule of an unsupported type", path)
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&entry.SidStart))
 		if !sid.Equals(identity.User.Sid) && !sid.IsWellKnown(windows.WinLocalSystemSid) && !sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
-			return errors.New("runner: authority directory grants access to another identity")
+			return fmt.Errorf("runner: another user has access to %s", path)
 		}
 	}
 	return nil

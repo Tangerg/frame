@@ -4,13 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path"
-
-	"github.com/Tangerg/frame/sdk/go"
 )
 
 type staging struct {
@@ -18,8 +15,6 @@ type staging struct {
 	name     string
 	identity fs.FileInfo
 	root     *os.Root
-	limits   Limits
-	bytes    int64
 }
 
 func (s *storeAuthority) stage() (*staging, error) {
@@ -35,57 +30,56 @@ func (s *storeAuthority) stage() (*staging, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &staging{store: s, name: name, identity: identity, root: root, limits: s.limits}, nil
+	return &staging{store: s, name: name, identity: identity, root: root}, nil
 }
 
 func (s *staging) discard() error {
 	return errors.Join(s.root.Close(), s.store.removePrivate(s.name, s.identity))
 }
 
-func (s *staging) writeFile(ctx context.Context, name string, mode fs.FileMode, reader io.Reader) (err error) {
-	if mode.Type() != 0 || mode&specialFileModes != 0 {
-		return frame.ErrInvalid
-	}
+func (s *staging) writeFile(ctx context.Context, name string, info fs.FileInfo, reader io.Reader) (err error) {
 	if err := s.root.MkdirAll(path.Dir(name), privateDirectoryMode); err != nil {
 		return err
 	}
-	limit := s.limits.MaxExpandedBytes - s.bytes
-	if isReleaseMetadata(name) {
-		limit = min(limit, s.limits.MaxManifestBytes)
+	mode := privateFileMode
+	if info.Mode().Perm()&fileExecuteMask != 0 {
+		mode |= ownerExecuteBit
 	}
-	stagedMode := privateFileMode
-	if mode.Perm()&fileExecuteMask != 0 {
-		stagedMode |= ownerExecuteBit
-	}
-	file, err := s.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, stagedMode)
+	file, err := s.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	size, err := copyBounded(ctx, file, reader, limit)
-	if err != nil {
+	if _, err := copyBounded(ctx, file, reader, info.Size()); err != nil {
 		return err
 	}
-	if err := flushStaged(file); err != nil {
-		return err
-	}
-	s.bytes += size
-	return nil
+	return flushStaged(file)
 }
 
-func (s *staging) copyRegular(ctx context.Context, input *os.Root, name string, entry fs.DirEntry) error {
-	if !entry.Type().IsRegular() {
-		return fmt.Errorf("%w: only regular files are accepted", frame.ErrInvalid)
-	}
-	info, err := entry.Info()
-	if err != nil {
-		return err
-	}
-	file, opened, err := openObserved(input, name, info)
-	if err != nil {
-		return err
-	}
-	return errors.Join(s.writeFile(ctx, name, opened.Mode(), file), file.Close())
+func (s *staging) copyDirectory(ctx context.Context, input *os.Root) error {
+	limits := s.store.limits
+	budget := budget{limits: limits}
+	return pathInventory{}.walk(ctx, input, limits.MaxEntries, func(name string, entry fs.DirEntry) (err error) {
+		if entry.IsDir() {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if err := admitFile(name, info.Mode()); err != nil {
+			return err
+		}
+		file, opened, err := openObserved(input, name, info)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, file.Close()) }()
+		if err := budget.admit(name, uint64(opened.Size())); err != nil {
+			return err
+		}
+		return s.writeFile(ctx, name, opened, file)
+	})
 }
 
 func (s *staging) extract(ctx context.Context, archive releaseArchive) error {
@@ -94,7 +88,7 @@ func (s *staging) extract(ctx context.Context, archive releaseArchive) error {
 		if err != nil {
 			return err
 		}
-		if err := errors.Join(s.writeFile(ctx, entry.Name, entry.Mode(), input), input.Close()); err != nil {
+		if err := errors.Join(s.writeFile(ctx, entry.Name, entry.FileInfo(), input), input.Close()); err != nil {
 			return err
 		}
 	}

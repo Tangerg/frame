@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { callbackFailures } from "../../../scripts/testdata/callback-observation.test.fixture.js";
 import { FrameError } from "./errors.js";
-import { Lifetime, type CloseOutcome } from "./lifetime.js";
+import { closeFailure, Lifetime, type CloseOutcome } from "./lifetime.js";
 
 const nonErrorFailures = [
-  { name: "plain thrown value", thrown: () => ({ reason: "resource failed" }) },
-  { name: "thrown string", thrown: () => "resource failed" },
+  { name: "plain thrown value", thrown: () => ({ reason: "resource failed" }), detail: "a thrown object" },
+  { name: "thrown string", thrown: () => "resource failed", detail: "resource failed" },
 ];
 
-describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown }) => {
+describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown, detail }) => {
   it("settles failed cleanup and retains the original late-release authority", async () => {
     const owner = new Lifetime("cleanup");
     let attempts = 0;
@@ -20,7 +20,7 @@ describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown })
     expect(await exit.settled()).toMatchObject({
       status: "unconfirmed",
       pending: ["resource"],
-      failures: [{ phase: "cleanup", category: "thrown_value" }],
+      failures: [{ phase: "cleanup", label: "resource", detail }],
     });
     resource.confirmReleased("original resource terminated");
     expect(await exit.wait()).toMatchObject({ status: "released", pending: [] });
@@ -37,7 +37,7 @@ describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown })
     ).rejects.toBe(error);
     expect(await owner.close()).toMatchObject({
       status: "released",
-      failures: [{ phase: "task", category: "thrown_value" }],
+      failures: [{ phase: "task", label: "task", detail }],
     });
   });
 
@@ -51,15 +51,28 @@ describe.each(nonErrorFailures)("bounded lifetime failures: $name", ({ thrown })
     resource.confirmReleased("original resource terminated");
     expect(await parent.wait()).toMatchObject({
       status: "released",
-      failures: [{ phase: "cleanup", category: "thrown_value" }],
+      failures: [{ phase: "cleanup", label: "resource", detail }],
     });
   });
 });
 
-it("preserves recognized FrameError categories without retaining their payloads", async () => {
-  const owner = new Lifetime("known diagnostic");
-  owner.cleanup(() => ({ status: "released", error: new FrameError("capacity", "private diagnostic") }));
-  expect((await owner.close()).failures).toEqual([{ phase: "cleanup", category: "capacity" }]);
+it("names in the close error what is not released and which cleanup failed", async () => {
+  const owner = new Lifetime("session");
+  owner.cleanup(() => ({ status: "unconfirmed" }), "worker");
+  owner.cleanup(() => ({ status: "released", error: new FrameError("capacity", "the disk is full") }), "cache");
+  const failure = closeFailure(await owner.close());
+  expect(failure).toMatchObject({ code: "close_unconfirmed" });
+  expect(failure!.message).toMatch(/release of worker is not confirmed; cleanup of cache failed: .*the disk is full/);
+});
+
+it("keeps only the start of a long failure text", async () => {
+  const owner = new Lifetime("session");
+  owner.cleanup(() => {
+    throw "the answer was " + "x".repeat(100_000);
+  });
+  const [failure] = (await owner.close()).failures;
+  expect(failure!.detail).toMatch(/^the answer was x+$/);
+  expect(failure!.detail).toHaveLength(1024);
 });
 
 describe("exit observation", () => {

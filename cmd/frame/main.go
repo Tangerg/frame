@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"flag"
@@ -16,7 +17,7 @@ import (
 
 func main() {
 	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
-		_ = json.MarshalWrite(os.Stderr, struct {
+		_ = writeJSON(os.Stderr, struct {
 			Version int            `json:"version"`
 			Code    diagnosticCode `json:"code"`
 			Message string         `json:"message"`
@@ -25,9 +26,13 @@ func main() {
 	}
 }
 
+func writeJSON(output io.Writer, report any) error {
+	return json.MarshalEncode(jsontext.NewEncoder(output), report)
+}
+
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("%w: expected new, contract, package, inspect or verify", frame.ErrInvalid)
+		return errUnknownCommand
 	}
 	switch args[0] {
 	case "new":
@@ -41,9 +46,11 @@ func run(args []string) error {
 	case "verify":
 		return runVerify(args[1:], os.Stdout)
 	default:
-		return fmt.Errorf("%w: expected new, contract, package, inspect or verify", frame.ErrInvalid)
+		return errUnknownCommand
 	}
 }
+
+var errUnknownCommand = fmt.Errorf("%w: the command is new, contract, package, inspect or verify", frame.ErrInvalid)
 
 func parseFlags(flags *flag.FlagSet, args []string, output io.Writer) error {
 	flags.SetOutput(io.Discard)
@@ -74,7 +81,7 @@ func runContract(args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 || *feature == "" {
-		return fmt.Errorf("%w: one feature descriptor is required", frame.ErrInvalid)
+		return fmt.Errorf("%w: provide --feature and no extra arguments", frame.ErrInvalid)
 	}
 	config := contractgen.GenerateConfig{Source: *feature, ArtifactDirectory: *out, TypeScriptDirectory: *ts}
 	if *goOut != "" {
@@ -91,11 +98,11 @@ func runContractDiff(args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return fmt.Errorf("%w: expected --before and --after", frame.ErrInvalid)
+		return fmt.Errorf("%w: provide --before and --after and no extra arguments", frame.ErrInvalid)
 	}
 	diff, err := contractgen.CompareFiles(*before, *after)
 	if err != nil {
 		return err
 	}
-	return json.MarshalWrite(output, diff)
+	return writeJSON(output, diff)
 }

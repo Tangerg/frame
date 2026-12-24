@@ -83,7 +83,7 @@ func TestAbsentAttemptRequiresProofForTheOriginalRequest(t *testing.T) {
 	proof := attempt.LocalExit("not-dispatched", "no dispatch")
 	other := proof
 	other.AttemptID = "other"
-	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, other), ErrConflict, "unknown attempt accepted a different execution's exit")
+	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, other), frame.ErrInvalid, "unknown attempt accepted a different execution's exit")
 	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), attempt, proof), nil, "original absence was not conclusive")
 }
 

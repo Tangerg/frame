@@ -66,6 +66,8 @@ isolate them from the application.
 - Any other failure after a request was sent is a `frame.ErrOutcomeUnknown`: the
   request may have been performed. This includes a cancelled call, a lost connection,
   an invalid result and a handler that failed.
+- The error of a failed handler does not leave its process or page. The side that ran
+  the handler writes it to its log.
 - Frame never repeats a call. A caller gives every command an ID. Before you repeat
   a command, ask the service whether it has performed it, and use the same ID.
 

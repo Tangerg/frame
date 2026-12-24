@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-var ErrTooLarge = fmt.Errorf("%w: input exceeds its read limit", frame.ErrCapacity)
+var ErrTooLarge = fmt.Errorf("%w: the input is too large", frame.ErrCapacity)
 
 func ReadAll(reader io.Reader, sizeHint, limit int64) ([]byte, error) {
 	if limit < 0 {

@@ -26,7 +26,7 @@ it("holds the place of a scope until its exit is acknowledged", async () => {
   const { scope, settled, lifetime } = owe("original");
   const open = vi.fn(() => new Lifetime("excess"));
   const refused = () => outbox.owe({ executionId: "excess" }, open, () => {});
-  const full = expect.objectContaining({ name: "FrameError", code: "capacity" });
+  const full = expect.objectContaining({ name: "RealmError", code: "capacity" });
   expect(refused).toThrow(full);
   await lifetime.close();
   expect(outbox.proofs).toEqual([scope]);

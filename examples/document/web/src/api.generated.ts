@@ -2,390 +2,451 @@
 
 import { captureJSONInput, stringifyJSON } from "@frame/sdk/json";
 
-import { ContractKindValues, ContractModeValues, validDigest as matchesWireDigest } from "@frame/sdk";
+export interface HTTPInputs {
+  readonly queue: QueueRequest;
+  readonly run: TaskRequest;
+  readonly task: TaskRequest;
+  readonly cancel: TaskRequest;
+  readonly beginConverterUpdate: ConverterUpdateRequest;
+  readonly converterUpdate: ConverterUpdateKey;
+  readonly continueConverterUpdate: ConverterUpdateKey;
+  readonly theme: void;
+  readonly contracts: void;
+  readonly openRealm: OpenRealmRequest;
+  readonly resumeRealm: ResumeRealmRequest;
+  readonly sealRealm: RealmRequest;
+  readonly activatePreview: RealmRequest;
+  readonly recover: Record<string, never>;
+  readonly forgetPages: ForgetPagesRequest;
+}
 
-import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
+export interface HTTPOutputs {
+  readonly queue: TaskView;
+  readonly run: TaskView;
+  readonly task: TaskView;
+  readonly cancel: void;
+  readonly beginConverterUpdate: ConverterUpdateView;
+  readonly converterUpdate: ConverterUpdateView;
+  readonly continueConverterUpdate: ConverterUpdateView;
+  readonly theme: ThemeView;
+  readonly contracts: ContractsView;
+  readonly openRealm: Credentials;
+  readonly resumeRealm: Credentials;
+  readonly sealRealm: void;
+  readonly activatePreview: ExitScope;
+  readonly recover: void;
+  readonly forgetPages: void;
+}
 
-function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
+import { ContractKindValues, ContractModeValues, validDigest } from "@frame/sdk";
+
+import { compareJSONNumbers, isJSONInteger, isJSONNumber } from "@frame/sdk/json";
+
+type WireCheck = (value: unknown) => true | string;
+
+function wireInteger(value: unknown, minimum: bigint, maximum: bigint): true | string {
   return (
-    isJSONNumber(value) &&
-    isJSONInteger(value) &&
-    compareJSONNumbers(value, minimum) >= 0 &&
-    compareJSONNumbers(value, maximum) <= 0
+    (isJSONNumber(value) &&
+      isJSONInteger(value) &&
+      compareJSONNumbers(value, minimum) >= 0 &&
+      compareJSONNumbers(value, maximum) <= 0) ||
+    " is not an integer from " + minimum + " to " + maximum
   );
 }
 
-function wireObject<T>(
-  fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][],
-): (value: unknown) => value is T {
+function wireObject(fields: readonly [name: string, check: WireCheck, optional?: "optional"][]): WireCheck {
   const names = new Set(fields.map(([name]) => name));
-  return (value: unknown): value is T => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-    if (!Object.keys(value).every((name) => names.has(name))) return false;
+  return (value) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return " is not an object";
+    const unknown = Object.keys(value).find((name) => !names.has(name));
+    if (unknown !== undefined) return "/" + unknown + " is not known";
     const record = value as Record<string, unknown>;
-    return fields.every(([name, matches, optional]) =>
-      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional",
-    );
+    for (const [name, check, optional] of fields) {
+      const member = Object.hasOwn(record, name) ? record[name] : undefined;
+      const result = member !== undefined ? check(member) : optional === "optional" || " is missing";
+      if (result !== true) return "/" + name + result;
+    }
+    return true;
   };
 }
 
-function wireArray(value: unknown, matches: (item: unknown) => boolean): value is readonly unknown[] {
-  if (!Array.isArray(value)) return false;
+function wireArray(value: unknown, check: WireCheck, length?: number): true | string {
+  if (!Array.isArray(value)) return " is not an array";
+  if (length !== undefined && value.length !== length) return " does not have " + length + " items";
   for (let index = 0; index < value.length; index++) {
-    if (!Object.hasOwn(value, index) || !matches(value[index])) return false;
+    const result = check(value[index]);
+    if (result !== true) return "/" + index + result;
   }
   return true;
 }
 
-const matchesWireAPIFailure: (value: unknown) => value is APIFailure = wireObject([
-  ["code", (member) => matchesWireFailureCode(member)],
-  ["error", (member) => typeof member === "string"],
-  ["task", (member) => matchesWireTaskView(member), "optional"],
+const APIFailureCheck = wireObject([
+  ["code", (member) => FailureCodeCheck(member)],
+  ["error", (member) => typeof member === "string" || " is not a string"],
+  ["task", (member) => TaskViewCheck(member), "optional"],
 ]);
 
-function matchesWireAttemptState(value: unknown): value is AttemptState {
-  return typeof value === "string" && AttemptStateValues.includes(value as AttemptState);
+function AttemptStateCheck(value: unknown): true | string {
+  return AttemptStateValues.includes(value as AttemptState) || " is not one of " + AttemptStateValues.join(", ");
 }
 
-const matchesWireBindingSnapshot: (value: unknown) => value is BindingSnapshot = wireObject([
-  ["roots", (member) => wireArray(member, (item: unknown) => matchesWireExportRef(item))],
-  ["unitRoots", (member) => wireArray(member, (item: unknown) => matchesWireUnitRef(item))],
-  ["units", (member) => wireArray(member, (item: unknown) => matchesWireUnitBinding(item))],
-  ["selection", (member) => matchesWireDigest(member), "optional"],
+const BindingSnapshotCheck = wireObject([
+  ["roots", (member) => wireArray(member, (item) => ExportRefCheck(item))],
+  ["unitRoots", (member) => wireArray(member, (item) => UnitRefCheck(item))],
+  ["units", (member) => wireArray(member, (item) => UnitBindingCheck(item))],
+  ["selection", (member) => DigestCheck(member), "optional"],
 ]);
 
-const matchesWireCloseFailure: (value: unknown) => value is CloseFailure = wireObject([
-  ["resource", (member) => typeof member === "string"],
-  ["detail", (member) => typeof member === "string"],
+const CloseFailureCheck = wireObject([
+  ["resource", (member) => typeof member === "string" || " is not a string"],
+  ["detail", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireCloseOutcome: (value: unknown) => value is CloseOutcome = wireObject([
+const CloseOutcomeCheck = wireObject([
   ["id", (member) => wireInteger(member, 0n, 18446744073709551615n)],
-  ["released", (member) => typeof member === "boolean"],
-  ["pending", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
+  ["released", (member) => typeof member === "boolean" || " is not a boolean"],
+  ["pending", (member) => wireArray(member, (item) => typeof item === "string" || " is not a string")],
   ["activeWork", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["failures", (member) => wireArray(member, (item: unknown) => matchesWireCloseFailure(item))],
+  ["failures", (member) => wireArray(member, (item) => CloseFailureCheck(item))],
   ["omittedFailures", (member) => wireInteger(member, 0n, 18446744073709551615n)],
 ]);
 
-function matchesWireCommitState(value: unknown): value is CommitState {
-  return typeof value === "string" && CommitStateValues.includes(value as CommitState);
+function CommitStateCheck(value: unknown): true | string {
+  return CommitStateValues.includes(value as CommitState) || " is not one of " + CommitStateValues.join(", ");
 }
 
-function matchesWireContractKind(value: unknown): value is import("@frame/sdk").ContractKind {
-  return typeof value === "string" && ContractKindValues.includes(value as import("@frame/sdk").ContractKind);
+function ContractKindCheck(value: unknown): true | string {
+  return (
+    ContractKindValues.includes(value as import("@frame/sdk").ContractKind) ||
+    " is not one of " + ContractKindValues.join(", ")
+  );
 }
 
-function matchesWireContractMode(value: unknown): value is import("@frame/sdk").ContractMode {
-  return typeof value === "string" && ContractModeValues.includes(value as import("@frame/sdk").ContractMode);
+function ContractModeCheck(value: unknown): true | string {
+  return (
+    ContractModeValues.includes(value as import("@frame/sdk").ContractMode) ||
+    " is not one of " + ContractModeValues.join(", ")
+  );
 }
 
-const matchesWireContractRef: (value: unknown) => value is import("@frame/sdk").ContractRef = wireObject([
-  ["name", (member) => typeof member === "string"],
-  ["version", (member) => typeof member === "string"],
-  ["digest", (member) => matchesWireDigest(member)],
-  ["kind", (member) => matchesWireContractKind(member)],
-  ["mode", (member) => matchesWireContractMode(member)],
+const ContractRefCheck = wireObject([
+  ["name", (member) => typeof member === "string" || " is not a string"],
+  ["version", (member) => typeof member === "string" || " is not a string"],
+  ["digest", (member) => DigestCheck(member)],
+  ["kind", (member) => ContractKindCheck(member)],
+  ["mode", (member) => ContractModeCheck(member)],
 ]);
 
-const matchesWireContractsView: (value: unknown) => value is ContractsView = wireObject([
-  ["previews", (member) => matchesWireContractRef(member)],
+const ContractsViewCheck = wireObject([["previews", (member) => ContractRefCheck(member)]]);
+
+const ConvertedCheck = wireObject([
+  ["html", (member) => typeof member === "string" || " is not a string"],
+  ["title", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireConverted: (value: unknown) => value is Converted = wireObject([
-  ["html", (member) => typeof member === "string"],
-  ["title", (member) => typeof member === "string"],
+const ConverterReadinessCheck = wireObject([
+  ["source", (member) => DocumentRefCheck(member)],
+  ["title", (member) => typeof member === "string" || " is not a string"],
+  ["diagnostics", (member) => wireArray(member, (item) => DiagnosticCheck(item))],
 ]);
 
-const matchesWireConverterReadiness: (value: unknown) => value is ConverterReadiness = wireObject([
-  ["source", (member) => matchesWireDocumentRef(member)],
-  ["title", (member) => typeof member === "string"],
-  ["diagnostics", (member) => wireArray(member, (item: unknown) => matchesWireDiagnostic(item))],
-]);
-
-function matchesWireConverterRevision(value: unknown): value is ConverterRevision {
-  return typeof value === "string" && ConverterRevisionValues.includes(value as ConverterRevision);
+function ConverterRevisionCheck(value: unknown): true | string {
+  return (
+    ConverterRevisionValues.includes(value as ConverterRevision) ||
+    " is not one of " + ConverterRevisionValues.join(", ")
+  );
 }
 
-const matchesWireConverterUpdateKey: (value: unknown) => value is ConverterUpdateKey = wireObject([
-  ["id", (member) => typeof member === "string"],
-]);
+const ConverterUpdateKeyCheck = wireObject([["id", (member) => typeof member === "string" || " is not a string"]]);
 
-function matchesWireConverterUpdatePhase(value: unknown): value is ConverterUpdatePhase {
-  return typeof value === "string" && ConverterUpdatePhaseValues.includes(value as ConverterUpdatePhase);
+function ConverterUpdatePhaseCheck(value: unknown): true | string {
+  return (
+    ConverterUpdatePhaseValues.includes(value as ConverterUpdatePhase) ||
+    " is not one of " + ConverterUpdatePhaseValues.join(", ")
+  );
 }
 
-const matchesWireConverterUpdateRequest: (value: unknown) => value is ConverterUpdateRequest = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["revision", (member) => matchesWireConverterRevision(member)],
-  ["path", (member) => typeof member === "string"],
+const ConverterUpdateRequestCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["revision", (member) => ConverterRevisionCheck(member)],
+  ["path", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireConverterUpdateView: (value: unknown) => value is ConverterUpdateView = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["revision", (member) => matchesWireConverterRevision(member)],
-  ["release", (member) => matchesWireDigest(member)],
-  ["observedAt", (member) => typeof member === "string"],
-  ["phase", (member) => matchesWireConverterUpdatePhase(member)],
-  ["commit", (member) => matchesWireCommitState(member), "optional"],
-  ["originalInstances", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
-  ["retiredInstances", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
-  ["blockingTasks", (member) => wireArray(member, (item: unknown) => matchesWireTaskRetention(item)), "optional"],
-  ["taskSettlements", (member) => wireArray(member, (item: unknown) => matchesWireTaskSettlement(item)), "optional"],
-  ["diagnostics", (member) => matchesWireView(member)],
-  ["readiness", (member) => matchesWireConverterReadiness(member), "optional"],
-  ["failure", (member) => typeof member === "string", "optional"],
+const ConverterUpdateViewCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["revision", (member) => ConverterRevisionCheck(member)],
+  ["release", (member) => DigestCheck(member)],
+  ["observedAt", (member) => typeof member === "string" || " is not a string"],
+  ["phase", (member) => ConverterUpdatePhaseCheck(member)],
+  ["commit", (member) => CommitStateCheck(member), "optional"],
+  [
+    "originalInstances",
+    (member) => wireArray(member, (item) => typeof item === "string" || " is not a string"),
+    "optional",
+  ],
+  [
+    "retiredInstances",
+    (member) => wireArray(member, (item) => typeof item === "string" || " is not a string"),
+    "optional",
+  ],
+  ["blockingTasks", (member) => wireArray(member, (item) => TaskRetentionCheck(item)), "optional"],
+  ["taskSettlements", (member) => wireArray(member, (item) => TaskSettlementCheck(item)), "optional"],
+  ["diagnostics", (member) => ViewCheck(member)],
+  ["readiness", (member) => ConverterReadinessCheck(member), "optional"],
+  ["failure", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
+const CredentialsCheck = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["realm", (member) => matchesWireRealmID(member)],
-  ["token", (member) => typeof member === "string"],
-  ["resumeToken", (member) => typeof member === "string"],
+  ["realm", (member) => RealmIDCheck(member)],
+  ["token", (member) => typeof member === "string" || " is not a string"],
+  ["resumeToken", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireDiagnostic: (value: unknown) => value is Diagnostic = wireObject([
-  ["rule", (member) => typeof member === "string"],
-  ["message", (member) => typeof member === "string"],
+const DiagnosticCheck = wireObject([
+  ["rule", (member) => typeof member === "string" || " is not a string"],
+  ["message", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireDocumentRef: (value: unknown) => value is DocumentRef = wireObject([
-  ["path", (member) => typeof member === "string"],
-  ["revision", (member) => matchesWireDigest(member)],
+function DigestCheck(value: unknown): true | string {
+  return validDigest(value) || " is not a digest";
+}
+
+const DocumentRefCheck = wireObject([
+  ["path", (member) => typeof member === "string" || " is not a string"],
+  ["revision", (member) => DigestCheck(member)],
 ]);
 
-const matchesWireExecution: (value: unknown) => value is Execution = wireObject([
-  ["id", (member) => typeof member === "string"],
+const ExecutionCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
   ["generation", (member) => wireInteger(member, 0n, 18446744073709551615n)],
-  ["source", (member) => matchesWireUnitRef(member)],
-  ["realm", (member) => typeof member === "string"],
-  ["profile", (member) => matchesWireProfile(member)],
-  ["state", (member) => matchesWireAttemptState(member)],
-  ["exitKind", (member) => typeof member === "string", "optional"],
+  ["source", (member) => UnitRefCheck(member)],
+  ["realm", (member) => typeof member === "string" || " is not a string"],
+  ["profile", (member) => ProfileCheck(member)],
+  ["state", (member) => AttemptStateCheck(member)],
+  ["exitKind", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-const matchesWireExitScope: (value: unknown) => value is ExitScope = wireObject([
-  ["executionId", (member) => typeof member === "string"],
-  ["useId", (member) => typeof member === "string", "optional"],
+const ExitScopeCheck = wireObject([
+  ["executionId", (member) => typeof member === "string" || " is not a string"],
+  ["useId", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-const matchesWireExportRef: (value: unknown) => value is ExportRef = wireObject([
-  ["installationId", (member) => matchesWireInstallationID(member)],
-  ["release", (member) => matchesWireDigest(member)],
-  ["unitId", (member) => matchesWireUnitID(member)],
-  ["export", (member) => typeof member === "string"],
-  ["contract", (member) => matchesWireContractRef(member)],
+const ExportRefCheck = wireObject([
+  ["installationId", (member) => InstallationIDCheck(member)],
+  ["release", (member) => DigestCheck(member)],
+  ["unitId", (member) => UnitIDCheck(member)],
+  ["export", (member) => typeof member === "string" || " is not a string"],
+  ["contract", (member) => ContractRefCheck(member)],
 ]);
 
-function matchesWireFailureCode(value: unknown): value is FailureCode {
-  return typeof value === "string" && FailureCodeValues.includes(value as FailureCode);
+function FailureCodeCheck(value: unknown): true | string {
+  return FailureCodeValues.includes(value as FailureCode) || " is not one of " + FailureCodeValues.join(", ");
 }
 
-const matchesWireImportBinding: (value: unknown) => value is ImportBinding = wireObject([
-  ["slot", (member) => typeof member === "string"],
-  ["contract", (member) => matchesWireContractRef(member)],
-  ["optional", (member) => typeof member === "boolean"],
-  ["providers", (member) => wireArray(member, (item: unknown) => matchesWireExportRef(item))],
+const ForgetPagesRequestCheck = wireObject([["open", (member) => RealmIDCheck(member), "optional"]]);
+
+const ImportBindingCheck = wireObject([
+  ["slot", (member) => typeof member === "string" || " is not a string"],
+  ["contract", (member) => ContractRefCheck(member)],
+  ["optional", (member) => typeof member === "boolean" || " is not a boolean"],
+  ["providers", (member) => wireArray(member, (item) => ExportRefCheck(item))],
 ]);
 
-const matchesWireImportFailure: (value: unknown) => value is ImportFailure = wireObject([
-  ["consumer", (member) => matchesWireUnitRef(member)],
-  ["import", (member) => matchesWireImportRequirement(member)],
-  ["providers", (member) => wireArray(member, (item: unknown) => matchesWireExportRef(item))],
+const ImportFailureCheck = wireObject([
+  ["consumer", (member) => UnitRefCheck(member)],
+  ["import", (member) => ImportRequirementCheck(member)],
+  ["providers", (member) => wireArray(member, (item) => ExportRefCheck(item))],
 ]);
 
-const matchesWireImportRequirement: (value: unknown) => value is ImportRequirement = wireObject([
-  ["slot", (member) => typeof member === "string"],
-  ["contract", (member) => matchesWireContractRef(member)],
-  ["optional", (member) => typeof member === "boolean"],
+const ImportRequirementCheck = wireObject([
+  ["slot", (member) => typeof member === "string" || " is not a string"],
+  ["contract", (member) => ContractRefCheck(member)],
+  ["optional", (member) => typeof member === "boolean" || " is not a boolean"],
 ]);
 
-function matchesWireInstallationID(value: unknown): value is InstallationID {
-  return typeof value === "string";
+function InstallationIDCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
 }
 
-const matchesWireInstance: (value: unknown) => value is Instance = wireObject([
-  ["id", (member) => typeof member === "string"],
+const InstanceCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
   ["generation", (member) => wireInteger(member, 0n, 18446744073709551615n)],
-  ["source", (member) => matchesWireUnitRef(member)],
-  ["realm", (member) => matchesWireRealmID(member), "optional"],
-  ["state", (member) => matchesWireInstanceState(member)],
-  ["consumerInstances", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
-  ["uses", (member) => wireArray(member, (item: unknown) => typeof item === "string"), "optional"],
-  ["close", (member) => matchesWireCloseOutcome(member), "optional"],
-  ["failure", (member) => typeof member === "string", "optional"],
+  ["source", (member) => UnitRefCheck(member)],
+  ["realm", (member) => RealmIDCheck(member), "optional"],
+  ["state", (member) => InstanceStateCheck(member)],
+  [
+    "consumerInstances",
+    (member) => wireArray(member, (item) => typeof item === "string" || " is not a string"),
+    "optional",
+  ],
+  ["uses", (member) => wireArray(member, (item) => typeof item === "string" || " is not a string"), "optional"],
+  ["close", (member) => CloseOutcomeCheck(member), "optional"],
+  ["failure", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-function matchesWireInstanceState(value: unknown): value is InstanceState {
-  return typeof value === "string" && InstanceStateValues.includes(value as InstanceState);
+function InstanceStateCheck(value: unknown): true | string {
+  return InstanceStateValues.includes(value as InstanceState) || " is not one of " + InstanceStateValues.join(", ");
 }
 
-const matchesWireObservationError: (value: unknown) => value is ObservationError = wireObject([
-  ["source", (member) => matchesWireSource(member)],
-  ["detail", (member) => typeof member === "string"],
+const ObservationErrorCheck = wireObject([
+  ["source", (member) => SourceCheck(member)],
+  ["detail", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireOpenRealmRequest: (value: unknown) => value is OpenRealmRequest = wireObject([
-  ["operationId", (member) => typeof member === "string"],
-  ["resumeToken", (member) => typeof member === "string"],
+const OpenRealmRequestCheck = wireObject([
+  ["operationId", (member) => typeof member === "string" || " is not a string"],
+  ["resumeToken", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWirePreviewMetadata: (value: unknown) => value is PreviewMetadata = wireObject([
-  ["format", (member) => typeof member === "string"],
+const PreviewMetadataCheck = wireObject([
+  ["format", (member) => typeof member === "string" || " is not a string"],
   ["priority", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
 ]);
 
-function matchesWireProfile(value: unknown): value is Profile {
-  return typeof value === "string";
+function ProfileCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
 }
 
-const matchesWirePublicationView: (value: unknown) => value is PublicationView = wireObject([
-  ["digest", (member) => matchesWireDigest(member)],
+const PublicationViewCheck = wireObject([
+  ["digest", (member) => DigestCheck(member)],
   ["bytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["path", (member) => typeof member === "string"],
-  ["filename", (member) => typeof member === "string"],
+  ["path", (member) => typeof member === "string" || " is not a string"],
+  ["filename", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireQueueRequest: (value: unknown) => value is QueueRequest = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["path", (member) => typeof member === "string"],
+const QueueRequestCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["path", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-function matchesWireRealmID(value: unknown): value is RealmID {
-  return typeof value === "string";
+function RealmIDCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
 }
 
-const matchesWireRealmRequest: (value: unknown) => value is RealmRequest = wireObject([
-  ["token", (member) => typeof member === "string"],
+const RealmRequestCheck = wireObject([["token", (member) => typeof member === "string" || " is not a string"]]);
+
+const ReleaseProofCheck = wireObject([["closeId", (member) => wireInteger(member, 0n, 18446744073709551615n)]]);
+
+const ReleaseRefCheck = wireObject([
+  ["installationId", (member) => InstallationIDCheck(member)],
+  ["release", (member) => DigestCheck(member)],
 ]);
 
-const matchesWireReleaseProof: (value: unknown) => value is ReleaseProof = wireObject([
-  ["closeId", (member) => wireInteger(member, 0n, 18446744073709551615n)],
+const ResumeRealmRequestCheck = wireObject([
+  ["realm", (member) => RealmIDCheck(member)],
+  ["resumeToken", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireReleaseRef: (value: unknown) => value is ReleaseRef = wireObject([
-  ["installationId", (member) => matchesWireInstallationID(member)],
-  ["release", (member) => matchesWireDigest(member)],
+const RetainedDependencyCheck = wireObject([
+  ["ownerId", (member) => typeof member === "string" || " is not a string"],
+  ["dependency", (member) => ReleaseRefCheck(member)],
 ]);
 
-const matchesWireResumeRealmRequest: (value: unknown) => value is ResumeRealmRequest = wireObject([
-  ["realm", (member) => matchesWireRealmID(member)],
-  ["resumeToken", (member) => typeof member === "string"],
-]);
-
-const matchesWireRetainedDependency: (value: unknown) => value is RetainedDependency = wireObject([
-  ["ownerId", (member) => typeof member === "string"],
-  ["dependency", (member) => matchesWireReleaseRef(member)],
-]);
-
-function matchesWireSource(value: unknown): value is Source {
-  return typeof value === "string" && SourceValues.includes(value as Source);
+function SourceCheck(value: unknown): true | string {
+  return SourceValues.includes(value as Source) || " is not one of " + SourceValues.join(", ");
 }
 
-const matchesWireSubmissionView: (value: unknown) => value is SubmissionView = wireObject([
-  ["store", (member) => typeof member === "string"],
-  ["owner", (member) => typeof member === "string"],
-  ["sequence", (member) => typeof member === "string"],
+const SubmissionViewCheck = wireObject([
+  ["store", (member) => typeof member === "string" || " is not a string"],
+  ["owner", (member) => typeof member === "string" || " is not a string"],
+  ["sequence", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireTaskRequest: (value: unknown) => value is TaskRequest = wireObject([
-  ["id", (member) => typeof member === "string"],
+const TaskRequestCheck = wireObject([["id", (member) => typeof member === "string" || " is not a string"]]);
+
+const TaskResultViewCheck = wireObject([
+  ["converted", (member) => ConvertedCheck(member)],
+  ["diagnostics", (member) => wireArray(member, (item) => DiagnosticCheck(item))],
+  ["publication", (member) => PublicationViewCheck(member), "optional"],
 ]);
 
-const matchesWireTaskResultView: (value: unknown) => value is TaskResultView = wireObject([
-  ["converted", (member) => matchesWireConverted(member)],
-  ["diagnostics", (member) => wireArray(member, (item: unknown) => matchesWireDiagnostic(item))],
-  ["publication", (member) => matchesWirePublicationView(member), "optional"],
+const TaskRetentionCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["state", (member) => TaskStateCheck(member)],
+  ["dependency", (member) => ReleaseRefCheck(member)],
+  ["runStatus", (member) => TaskRunStatusCheck(member), "optional"],
 ]);
 
-const matchesWireTaskRetention: (value: unknown) => value is TaskRetention = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["state", (member) => matchesWireTaskState(member)],
-  ["dependency", (member) => matchesWireReleaseRef(member)],
-  ["runStatus", (member) => matchesWireTaskRunStatus(member), "optional"],
-]);
-
-function matchesWireTaskRunStatus(value: unknown): value is TaskRunStatus {
-  return typeof value === "string" && TaskRunStatusValues.includes(value as TaskRunStatus);
+function TaskRunStatusCheck(value: unknown): true | string {
+  return TaskRunStatusValues.includes(value as TaskRunStatus) || " is not one of " + TaskRunStatusValues.join(", ");
 }
 
-const matchesWireTaskSettlement: (value: unknown) => value is TaskSettlement = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["state", (member) => matchesWireTaskState(member)],
+const TaskSettlementCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["state", (member) => TaskStateCheck(member)],
 ]);
 
-function matchesWireTaskState(value: unknown): value is TaskState {
-  return typeof value === "string" && TaskStateValues.includes(value as TaskState);
+function TaskStateCheck(value: unknown): true | string {
+  return TaskStateValues.includes(value as TaskState) || " is not one of " + TaskStateValues.join(", ");
 }
 
-const matchesWireTaskView: (value: unknown) => value is TaskView = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["source", (member) => matchesWireDocumentRef(member)],
-  ["binding", (member) => matchesWireBindingSnapshot(member)],
-  ["state", (member) => matchesWireTaskState(member)],
-  ["runStatus", (member) => matchesWireTaskRunStatus(member), "optional"],
-  ["runEpoch", (member) => typeof member === "string"],
-  ["submission", (member) => matchesWireSubmissionView(member)],
-  ["result", (member) => matchesWireTaskResultView(member), "optional"],
-  ["failure", (member) => typeof member === "string", "optional"],
+const TaskViewCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["source", (member) => DocumentRefCheck(member)],
+  ["binding", (member) => BindingSnapshotCheck(member)],
+  ["state", (member) => TaskStateCheck(member)],
+  ["runStatus", (member) => TaskRunStatusCheck(member), "optional"],
+  ["runEpoch", (member) => typeof member === "string" || " is not a string"],
+  ["submission", (member) => SubmissionViewCheck(member)],
+  ["result", (member) => TaskResultViewCheck(member), "optional"],
+  ["failure", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-const matchesWireThemeView: (value: unknown) => value is ThemeView = wireObject([
-  ["css", (member) => typeof member === "string"],
+const ThemeViewCheck = wireObject([["css", (member) => typeof member === "string" || " is not a string"]]);
+
+const UnitBindingCheck = wireObject([
+  ["source", (member) => UnitRefCheck(member)],
+  ["configuration", (member) => DigestCheck(member)],
+  ["imports", (member) => wireArray(member, (item) => ImportBindingCheck(item))],
 ]);
 
-const matchesWireUnitBinding: (value: unknown) => value is UnitBinding = wireObject([
-  ["source", (member) => matchesWireUnitRef(member)],
-  ["configuration", (member) => matchesWireDigest(member)],
-  ["imports", (member) => wireArray(member, (item: unknown) => matchesWireImportBinding(item))],
-]);
-
-function matchesWireUnitID(value: unknown): value is UnitID {
-  return typeof value === "string";
+function UnitIDCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
 }
 
-const matchesWireUnitRef: (value: unknown) => value is UnitRef = wireObject([
-  ["installationId", (member) => matchesWireInstallationID(member)],
-  ["release", (member) => matchesWireDigest(member)],
-  ["unitId", (member) => matchesWireUnitID(member)],
+const UnitRefCheck = wireObject([
+  ["installationId", (member) => InstallationIDCheck(member)],
+  ["release", (member) => DigestCheck(member)],
+  ["unitId", (member) => UnitIDCheck(member)],
 ]);
 
-const matchesWireUse: (value: unknown) => value is Use = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["host", (member) => matchesWireUseActivity(member), "optional"],
-  ["protection", (member) => matchesWireUseProtection(member), "optional"],
+const UseCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["host", (member) => UseActivityCheck(member), "optional"],
+  ["protection", (member) => UseProtectionCheck(member), "optional"],
 ]);
 
-const matchesWireUseActivity: (value: unknown) => value is UseActivity = wireObject([
-  ["close", (member) => matchesWireCloseOutcome(member), "optional"],
-  ["settlementError", (member) => typeof member === "string", "optional"],
+const UseActivityCheck = wireObject([
+  ["close", (member) => CloseOutcomeCheck(member), "optional"],
+  ["settlementError", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-const matchesWireUseConflict: (value: unknown) => value is UseConflict = wireObject([
-  ["id", (member) => typeof member === "string"],
-  ["dependency", (member) => matchesWireReleaseRef(member)],
-  ["binding", (member) => matchesWireBindingSnapshot(member)],
+const UseConflictCheck = wireObject([
+  ["id", (member) => typeof member === "string" || " is not a string"],
+  ["dependency", (member) => ReleaseRefCheck(member)],
+  ["binding", (member) => BindingSnapshotCheck(member)],
 ]);
 
-const matchesWireUseProtection: (value: unknown) => value is UseProtection = wireObject([
-  ["parentId", (member) => typeof member === "string", "optional"],
-  ["executionId", (member) => typeof member === "string", "optional"],
-  ["instances", (member) => wireArray(member, (item: unknown) => typeof item === "string")],
-  ["hostRelease", (member) => matchesWireReleaseProof(member), "optional"],
-  ["realmExitKind", (member) => typeof member === "string", "optional"],
+const UseProtectionCheck = wireObject([
+  ["parentId", (member) => typeof member === "string" || " is not a string", "optional"],
+  ["executionId", (member) => typeof member === "string" || " is not a string", "optional"],
+  ["instances", (member) => wireArray(member, (item) => typeof item === "string" || " is not a string")],
+  ["hostRelease", (member) => ReleaseProofCheck(member), "optional"],
+  ["realmExitKind", (member) => typeof member === "string" || " is not a string", "optional"],
 ]);
 
-const matchesWireView: (value: unknown) => value is View = wireObject([
-  ["installation", (member) => matchesWireInstallationID(member)],
-  ["expectedRelease", (member) => matchesWireDigest(member), "optional"],
-  ["useConflict", (member) => matchesWireUseConflict(member), "optional"],
-  ["retainedConflict", (member) => matchesWireRetainedDependency(member), "optional"],
-  ["importFailure", (member) => matchesWireImportFailure(member), "optional"],
-  ["instances", (member) => wireArray(member, (item: unknown) => matchesWireInstance(item)), "optional"],
-  ["retained", (member) => wireArray(member, (item: unknown) => matchesWireRetainedDependency(item)), "optional"],
-  ["executions", (member) => wireArray(member, (item: unknown) => matchesWireExecution(item)), "optional"],
-  ["uses", (member) => wireArray(member, (item: unknown) => matchesWireUse(item)), "optional"],
-  ["errors", (member) => wireArray(member, (item: unknown) => matchesWireObservationError(item)), "optional"],
+const ViewCheck = wireObject([
+  ["installation", (member) => InstallationIDCheck(member)],
+  ["expectedRelease", (member) => DigestCheck(member), "optional"],
+  ["useConflict", (member) => UseConflictCheck(member), "optional"],
+  ["retainedConflict", (member) => RetainedDependencyCheck(member), "optional"],
+  ["importFailure", (member) => ImportFailureCheck(member), "optional"],
+  ["instances", (member) => wireArray(member, (item) => InstanceCheck(item)), "optional"],
+  ["retained", (member) => wireArray(member, (item) => RetainedDependencyCheck(item)), "optional"],
+  ["executions", (member) => wireArray(member, (item) => ExecutionCheck(item)), "optional"],
+  ["uses", (member) => wireArray(member, (item) => UseCheck(item)), "optional"],
+  ["errors", (member) => wireArray(member, (item) => ObservationErrorCheck(item)), "optional"],
 ]);
 
 const httpOperations = {
@@ -393,113 +454,123 @@ const httpOperations = {
     method: "POST",
     path: "/api/queue",
     status: 200,
-    accepts: matchesWireQueueRequest,
-    returns: matchesWireTaskView,
+    accepts: (value: unknown) => QueueRequestCheck(value),
+    returns: (value: unknown) => TaskViewCheck(value),
   },
   ["run"]: {
     method: "POST",
     path: "/api/run",
     status: 200,
-    accepts: matchesWireTaskRequest,
-    returns: matchesWireTaskView,
+    accepts: (value: unknown) => TaskRequestCheck(value),
+    returns: (value: unknown) => TaskViewCheck(value),
   },
   ["task"]: {
     method: "GET",
     path: "/api/tasks",
     status: 200,
-    accepts: matchesWireTaskRequest,
-    returns: matchesWireTaskView,
+    accepts: (value: unknown) => TaskRequestCheck(value),
+    returns: (value: unknown) => TaskViewCheck(value),
   },
-  ["cancel"]: { method: "POST", path: "/api/cancel", status: 200, accepts: matchesWireTaskRequest, returns: undefined },
+  ["cancel"]: {
+    method: "POST",
+    path: "/api/cancel",
+    status: 200,
+    accepts: (value: unknown) => TaskRequestCheck(value),
+    returns: undefined,
+  },
   ["beginConverterUpdate"]: {
     method: "POST",
     path: "/api/converter/updates",
     status: 200,
-    accepts: matchesWireConverterUpdateRequest,
-    returns: matchesWireConverterUpdateView,
+    accepts: (value: unknown) => ConverterUpdateRequestCheck(value),
+    returns: (value: unknown) => ConverterUpdateViewCheck(value),
   },
   ["converterUpdate"]: {
     method: "GET",
     path: "/api/converter/updates",
     status: 200,
-    accepts: matchesWireConverterUpdateKey,
-    returns: matchesWireConverterUpdateView,
+    accepts: (value: unknown) => ConverterUpdateKeyCheck(value),
+    returns: (value: unknown) => ConverterUpdateViewCheck(value),
   },
   ["continueConverterUpdate"]: {
     method: "POST",
     path: "/api/converter/updates/continue",
     status: 200,
-    accepts: matchesWireConverterUpdateKey,
-    returns: matchesWireConverterUpdateView,
+    accepts: (value: unknown) => ConverterUpdateKeyCheck(value),
+    returns: (value: unknown) => ConverterUpdateViewCheck(value),
   },
-  ["theme"]: { method: "GET", path: "/api/theme", status: 200, accepts: undefined, returns: matchesWireThemeView },
+  ["theme"]: {
+    method: "GET",
+    path: "/api/theme",
+    status: 200,
+    accepts: undefined,
+    returns: (value: unknown) => ThemeViewCheck(value),
+  },
   ["contracts"]: {
     method: "GET",
     path: "/api/contracts",
     status: 200,
     accepts: undefined,
-    returns: matchesWireContractsView,
+    returns: (value: unknown) => ContractsViewCheck(value),
   },
   ["openRealm"]: {
     method: "POST",
     path: "/api/realm/open",
     status: 200,
-    accepts: matchesWireOpenRealmRequest,
-    returns: matchesWireCredentials,
+    accepts: (value: unknown) => OpenRealmRequestCheck(value),
+    returns: (value: unknown) => CredentialsCheck(value),
   },
   ["resumeRealm"]: {
     method: "POST",
     path: "/api/realm/resume",
     status: 200,
-    accepts: matchesWireResumeRealmRequest,
-    returns: matchesWireCredentials,
+    accepts: (value: unknown) => ResumeRealmRequestCheck(value),
+    returns: (value: unknown) => CredentialsCheck(value),
   },
   ["sealRealm"]: {
     method: "POST",
     path: "/api/realm/seal",
     status: 200,
-    accepts: matchesWireRealmRequest,
+    accepts: (value: unknown) => RealmRequestCheck(value),
     returns: undefined,
   },
   ["activatePreview"]: {
     method: "POST",
     path: "/api/preview/activate",
     status: 200,
-    accepts: matchesWireRealmRequest,
-    returns: matchesWireExitScope,
+    accepts: (value: unknown) => RealmRequestCheck(value),
+    returns: (value: unknown) => ExitScopeCheck(value),
   },
   ["recover"]: {
     method: "POST",
     path: "/api/recover",
     status: 200,
-    accepts: (value: unknown): value is Record<string, never> => wireObject([])(value),
+    accepts: (value: unknown) => wireObject([])(value),
+    returns: undefined,
+  },
+  ["forgetPages"]: {
+    method: "POST",
+    path: "/api/pages/forget",
+    status: 200,
+    accepts: (value: unknown) => ForgetPagesRequestCheck(value),
     returns: undefined,
   },
 } as const;
 
-type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T ? T : void;
-export type HTTPInputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["accepts"]>;
-};
-export type HTTPOutputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["returns"]>;
-};
-
-function prepareHTTPInput(matches: ((value: unknown) => boolean) | undefined, input: unknown): unknown {
-  const captured = matches ? captureJSONInput(input) : input;
-  if (matches ? !matches(captured) : captured !== undefined) throw new TypeError("invalid application request");
-  return captured;
-}
-
-function decodeHTTPResult(matches: ((value: unknown) => boolean) | undefined, value: unknown): unknown {
-  if (matches ? !matches(value) : value !== null) throw new TypeError("invalid application response");
-  return matches ? value : undefined;
+function checkHTTPMessage(
+  message: string,
+  check: WireCheck | undefined,
+  value: unknown,
+  empty: null | undefined,
+): void {
+  const result = check ? check(value) : value === empty || " is not " + empty;
+  if (result !== true) throw new TypeError(message + result);
 }
 
 export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>) {
-  if (!Object.hasOwn(httpOperations, operation)) throw new TypeError("unknown application operation");
   const contract = httpOperations[operation];
-  const captured = prepareHTTPInput(contract.accepts, input);
+  const captured: unknown = contract.accepts === undefined ? input : captureJSONInput(input);
+  checkHTTPMessage(operation + " request", contract.accepts, captured, undefined);
   const method: string = contract.method;
   let path: string = contract.path;
   if (method === "GET" && captured !== undefined) {
@@ -511,80 +582,146 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
     path,
     status: contract.status as (typeof httpOperations)[K]["status"],
     body: method === "POST" && captured !== undefined ? stringifyJSON(captured) : undefined,
-    decode: (value: unknown): HTTPOutputs[K] => decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
+    decode: (value: unknown): HTTPOutputs[K] => {
+      checkHTTPMessage(operation + " response", contract.returns, value, null);
+      return (contract.returns === undefined ? undefined : value) as HTTPOutputs[K];
+    },
   };
 }
 
-const wireValues = {
-  ["APIFailure"]: matchesWireAPIFailure,
-  ["AttemptState"]: matchesWireAttemptState,
-  ["BindingSnapshot"]: matchesWireBindingSnapshot,
-  ["CloseFailure"]: matchesWireCloseFailure,
-  ["CloseOutcome"]: matchesWireCloseOutcome,
-  ["CommitState"]: matchesWireCommitState,
-  ["ContractKind"]: matchesWireContractKind,
-  ["ContractMode"]: matchesWireContractMode,
-  ["ContractRef"]: matchesWireContractRef,
-  ["ContractsView"]: matchesWireContractsView,
-  ["Converted"]: matchesWireConverted,
-  ["ConverterReadiness"]: matchesWireConverterReadiness,
-  ["ConverterRevision"]: matchesWireConverterRevision,
-  ["ConverterUpdateKey"]: matchesWireConverterUpdateKey,
-  ["ConverterUpdatePhase"]: matchesWireConverterUpdatePhase,
-  ["ConverterUpdateRequest"]: matchesWireConverterUpdateRequest,
-  ["ConverterUpdateView"]: matchesWireConverterUpdateView,
-  ["Credentials"]: matchesWireCredentials,
-  ["Diagnostic"]: matchesWireDiagnostic,
-  ["Digest"]: matchesWireDigest,
-  ["DocumentRef"]: matchesWireDocumentRef,
-  ["Execution"]: matchesWireExecution,
-  ["ExitScope"]: matchesWireExitScope,
-  ["ExportRef"]: matchesWireExportRef,
-  ["FailureCode"]: matchesWireFailureCode,
-  ["ImportBinding"]: matchesWireImportBinding,
-  ["ImportFailure"]: matchesWireImportFailure,
-  ["ImportRequirement"]: matchesWireImportRequirement,
-  ["InstallationID"]: matchesWireInstallationID,
-  ["Instance"]: matchesWireInstance,
-  ["InstanceState"]: matchesWireInstanceState,
-  ["ObservationError"]: matchesWireObservationError,
-  ["OpenRealmRequest"]: matchesWireOpenRealmRequest,
-  ["PreviewMetadata"]: matchesWirePreviewMetadata,
-  ["Profile"]: matchesWireProfile,
-  ["PublicationView"]: matchesWirePublicationView,
-  ["QueueRequest"]: matchesWireQueueRequest,
-  ["RealmID"]: matchesWireRealmID,
-  ["RealmRequest"]: matchesWireRealmRequest,
-  ["ReleaseProof"]: matchesWireReleaseProof,
-  ["ReleaseRef"]: matchesWireReleaseRef,
-  ["ResumeRealmRequest"]: matchesWireResumeRealmRequest,
-  ["RetainedDependency"]: matchesWireRetainedDependency,
-  ["Source"]: matchesWireSource,
-  ["SubmissionView"]: matchesWireSubmissionView,
-  ["TaskRequest"]: matchesWireTaskRequest,
-  ["TaskResultView"]: matchesWireTaskResultView,
-  ["TaskRetention"]: matchesWireTaskRetention,
-  ["TaskRunStatus"]: matchesWireTaskRunStatus,
-  ["TaskSettlement"]: matchesWireTaskSettlement,
-  ["TaskState"]: matchesWireTaskState,
-  ["TaskView"]: matchesWireTaskView,
-  ["ThemeView"]: matchesWireThemeView,
-  ["UnitBinding"]: matchesWireUnitBinding,
-  ["UnitID"]: matchesWireUnitID,
-  ["UnitRef"]: matchesWireUnitRef,
-  ["Use"]: matchesWireUse,
-  ["UseActivity"]: matchesWireUseActivity,
-  ["UseConflict"]: matchesWireUseConflict,
-  ["UseProtection"]: matchesWireUseProtection,
-  ["View"]: matchesWireView,
-} as const;
+export interface WireValues {
+  readonly APIFailure: APIFailure;
+  readonly AttemptState: AttemptState;
+  readonly BindingSnapshot: BindingSnapshot;
+  readonly CloseFailure: CloseFailure;
+  readonly CloseOutcome: CloseOutcome;
+  readonly CommitState: CommitState;
+  readonly ContractKind: import("@frame/sdk").ContractKind;
+  readonly ContractMode: import("@frame/sdk").ContractMode;
+  readonly ContractRef: import("@frame/sdk").ContractRef;
+  readonly ContractsView: ContractsView;
+  readonly Converted: Converted;
+  readonly ConverterReadiness: ConverterReadiness;
+  readonly ConverterRevision: ConverterRevision;
+  readonly ConverterUpdateKey: ConverterUpdateKey;
+  readonly ConverterUpdatePhase: ConverterUpdatePhase;
+  readonly ConverterUpdateRequest: ConverterUpdateRequest;
+  readonly ConverterUpdateView: ConverterUpdateView;
+  readonly Credentials: Credentials;
+  readonly Diagnostic: Diagnostic;
+  readonly Digest: import("@frame/sdk").Digest;
+  readonly DocumentRef: DocumentRef;
+  readonly Execution: Execution;
+  readonly ExitScope: ExitScope;
+  readonly ExportRef: ExportRef;
+  readonly FailureCode: FailureCode;
+  readonly ForgetPagesRequest: ForgetPagesRequest;
+  readonly ImportBinding: ImportBinding;
+  readonly ImportFailure: ImportFailure;
+  readonly ImportRequirement: ImportRequirement;
+  readonly InstallationID: InstallationID;
+  readonly Instance: Instance;
+  readonly InstanceState: InstanceState;
+  readonly ObservationError: ObservationError;
+  readonly OpenRealmRequest: OpenRealmRequest;
+  readonly PreviewMetadata: PreviewMetadata;
+  readonly Profile: Profile;
+  readonly PublicationView: PublicationView;
+  readonly QueueRequest: QueueRequest;
+  readonly RealmID: RealmID;
+  readonly RealmRequest: RealmRequest;
+  readonly ReleaseProof: ReleaseProof;
+  readonly ReleaseRef: ReleaseRef;
+  readonly ResumeRealmRequest: ResumeRealmRequest;
+  readonly RetainedDependency: RetainedDependency;
+  readonly Source: Source;
+  readonly SubmissionView: SubmissionView;
+  readonly TaskRequest: TaskRequest;
+  readonly TaskResultView: TaskResultView;
+  readonly TaskRetention: TaskRetention;
+  readonly TaskRunStatus: TaskRunStatus;
+  readonly TaskSettlement: TaskSettlement;
+  readonly TaskState: TaskState;
+  readonly TaskView: TaskView;
+  readonly ThemeView: ThemeView;
+  readonly UnitBinding: UnitBinding;
+  readonly UnitID: UnitID;
+  readonly UnitRef: UnitRef;
+  readonly Use: Use;
+  readonly UseActivity: UseActivity;
+  readonly UseConflict: UseConflict;
+  readonly UseProtection: UseProtection;
+  readonly View: View;
+}
 
-export type WireValues = {
-  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
+const wireChecks: Readonly<Record<keyof WireValues, WireCheck>> = {
+  ["APIFailure"]: APIFailureCheck,
+  ["AttemptState"]: AttemptStateCheck,
+  ["BindingSnapshot"]: BindingSnapshotCheck,
+  ["CloseFailure"]: CloseFailureCheck,
+  ["CloseOutcome"]: CloseOutcomeCheck,
+  ["CommitState"]: CommitStateCheck,
+  ["ContractKind"]: ContractKindCheck,
+  ["ContractMode"]: ContractModeCheck,
+  ["ContractRef"]: ContractRefCheck,
+  ["ContractsView"]: ContractsViewCheck,
+  ["Converted"]: ConvertedCheck,
+  ["ConverterReadiness"]: ConverterReadinessCheck,
+  ["ConverterRevision"]: ConverterRevisionCheck,
+  ["ConverterUpdateKey"]: ConverterUpdateKeyCheck,
+  ["ConverterUpdatePhase"]: ConverterUpdatePhaseCheck,
+  ["ConverterUpdateRequest"]: ConverterUpdateRequestCheck,
+  ["ConverterUpdateView"]: ConverterUpdateViewCheck,
+  ["Credentials"]: CredentialsCheck,
+  ["Diagnostic"]: DiagnosticCheck,
+  ["Digest"]: DigestCheck,
+  ["DocumentRef"]: DocumentRefCheck,
+  ["Execution"]: ExecutionCheck,
+  ["ExitScope"]: ExitScopeCheck,
+  ["ExportRef"]: ExportRefCheck,
+  ["FailureCode"]: FailureCodeCheck,
+  ["ForgetPagesRequest"]: ForgetPagesRequestCheck,
+  ["ImportBinding"]: ImportBindingCheck,
+  ["ImportFailure"]: ImportFailureCheck,
+  ["ImportRequirement"]: ImportRequirementCheck,
+  ["InstallationID"]: InstallationIDCheck,
+  ["Instance"]: InstanceCheck,
+  ["InstanceState"]: InstanceStateCheck,
+  ["ObservationError"]: ObservationErrorCheck,
+  ["OpenRealmRequest"]: OpenRealmRequestCheck,
+  ["PreviewMetadata"]: PreviewMetadataCheck,
+  ["Profile"]: ProfileCheck,
+  ["PublicationView"]: PublicationViewCheck,
+  ["QueueRequest"]: QueueRequestCheck,
+  ["RealmID"]: RealmIDCheck,
+  ["RealmRequest"]: RealmRequestCheck,
+  ["ReleaseProof"]: ReleaseProofCheck,
+  ["ReleaseRef"]: ReleaseRefCheck,
+  ["ResumeRealmRequest"]: ResumeRealmRequestCheck,
+  ["RetainedDependency"]: RetainedDependencyCheck,
+  ["Source"]: SourceCheck,
+  ["SubmissionView"]: SubmissionViewCheck,
+  ["TaskRequest"]: TaskRequestCheck,
+  ["TaskResultView"]: TaskResultViewCheck,
+  ["TaskRetention"]: TaskRetentionCheck,
+  ["TaskRunStatus"]: TaskRunStatusCheck,
+  ["TaskSettlement"]: TaskSettlementCheck,
+  ["TaskState"]: TaskStateCheck,
+  ["TaskView"]: TaskViewCheck,
+  ["ThemeView"]: ThemeViewCheck,
+  ["UnitBinding"]: UnitBindingCheck,
+  ["UnitID"]: UnitIDCheck,
+  ["UnitRef"]: UnitRefCheck,
+  ["Use"]: UseCheck,
+  ["UseActivity"]: UseActivityCheck,
+  ["UseConflict"]: UseConflictCheck,
+  ["UseProtection"]: UseProtectionCheck,
+  ["View"]: ViewCheck,
 };
 
 export function decodeWireValue<K extends keyof WireValues>(name: K, value: unknown): WireValues[K] {
-  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value)) throw new TypeError("invalid application value");
+  const result = wireChecks[name](value);
+  if (result !== true) throw new TypeError(name + result);
   return value as WireValues[K];
 }
 
@@ -721,11 +858,16 @@ export const FailureCodeValues = Object.freeze([
   "capacity",
   "invalid_request",
   "fenced",
-  "recovery_required",
+  "preview_unreleased",
+  "restart_required",
   "conflict",
   "internal",
 ] as const);
 export type FailureCode = (typeof FailureCodeValues)[number];
+
+export interface ForgetPagesRequest {
+  readonly open?: RealmID;
+}
 
 export interface ImportBinding {
   readonly slot: string;

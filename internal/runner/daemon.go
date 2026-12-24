@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ type DaemonConfig struct {
 	Executable   string
 	Directory    string
 	StartTimeout time.Duration
+	Stderr       *os.File
 }
 
 type Daemon struct {
@@ -41,7 +43,7 @@ const (
 
 func NewDaemon(config DaemonConfig) (*Daemon, error) {
 	if !filepath.IsAbs(config.Executable) || !filepath.IsAbs(config.Directory) || config.StartTimeout <= 0 {
-		return nil, errors.New("runner: daemon requires absolute executable and directory and startup limit")
+		return nil, errors.New("runner: a daemon needs an absolute executable path, an absolute directory and a positive start timeout")
 	}
 	socket := filepath.Join(config.Directory, controlSocketName)
 	client, err := NewClient(socket)
@@ -59,7 +61,7 @@ func (d *Daemon) ensureStarted(ctx context.Context) error {
 	d.mu.Lock()
 	if d.closing {
 		d.mu.Unlock()
-		return frame.ErrClosed
+		return fmt.Errorf("%w: the runner daemon", frame.ErrClosed)
 	}
 	if d.startup == nil {
 		d.startup = operation.NewCompletion[*daemonProcess]()
@@ -80,7 +82,11 @@ func (d *Daemon) start(ctx context.Context) (*daemonProcess, error) {
 	if _, err := direct.Identity(ctx); !listenerMissing(err) {
 		return nil, err
 	}
-	process, err := startDaemonProcess(exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.client.socket))
+	command := exec.Command(d.config.Executable, "--"+DirectoryFlag, d.config.Directory, "--"+SocketFlag, d.client.socket)
+	if d.config.Stderr != nil {
+		command.Stderr = d.config.Stderr
+	}
+	process, err := startDaemonProcess(command)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +101,7 @@ func (d *Daemon) start(ctx context.Context) (*daemonProcess, error) {
 			return process, frame.ContextError(ctx)
 		case <-process.exited.Done():
 			_, err := process.exited.Wait(ctx)
-			return process, errors.Join(errors.New("runner: original daemon exited before readiness"), err)
+			return process, errors.Join(fmt.Errorf("runner: %s ended before it was ready; its standard error shows the reason", d.config.Executable), err)
 		case <-ticker.C:
 		}
 	}

@@ -45,7 +45,7 @@ func (d *TemporaryDirectory) Remove() error {
 		return err
 	}
 	if !os.SameFile(d.original, current) {
-		return &os.PathError{Op: "remove", Path: d.path, Err: errors.New("temporary path no longer names its original directory")}
+		return &os.PathError{Op: "remove", Path: d.path, Err: errors.New("something else has taken the place of the directory")}
 	}
 	return os.RemoveAll(d.path)
 }

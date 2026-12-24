@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -111,7 +112,7 @@ func (d *development) reload(observed observedReload, trigger reloadTrigger) (*r
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closing {
-		return nil, frame.ErrClosed
+		return nil, fmt.Errorf("%w: framedev is stopping", frame.ErrClosed)
 	}
 	previous := d.operation
 	if previous != nil {

@@ -3,7 +3,6 @@ package native
 import (
 	"context"
 	"embed"
-	"errors"
 	"fmt"
 	"html"
 	"strings"
@@ -92,7 +91,7 @@ func converterUnit(contracts document.Contracts) frame.Unit {
 			}
 			prefix, suffix, found := strings.Cut(template, contentSlot)
 			if !found || strings.Contains(suffix, contentSlot) {
-				return nil, errors.New("authoring: template requires one content slot")
+				return nil, fmt.Errorf("authoring: the template %s must contain %s exactly once", config.Template.Path, contentSlot)
 			}
 			return []frame.ExportValue{upper.Value(document.ConverterMetadata{Format: textFormat, Priority: uppercaseConverterPriority}, uppercaseConverter(files, prefix, suffix))}, nil
 		},

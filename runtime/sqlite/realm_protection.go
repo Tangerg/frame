@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -58,8 +59,8 @@ func (s *storeAuthority) UnsettledRealmProtection(ctx context.Context) (RealmPro
 // an execution of the current epoch it only checks that the scope exists,
 // because the Host that runs it settles it.
 func (s *storeAuthority) SettleRealmExit(ctx context.Context, useID string, proof framehost.ExitProof) error {
-	if !proof.Valid() {
-		return frame.ErrInvalid
+	if err := completeProof(proof); err != nil {
+		return err
 	}
 	encodedUse, err := json.Marshal(UseProof{Realm: &proof})
 	if err != nil {
@@ -94,11 +95,18 @@ func (s *storeAuthority) SettleRealmExit(ctx context.Context, useID string, proo
 	})
 }
 
+func completeProof(proof framehost.ExitProof) error {
+	if !proof.Valid() {
+		return fmt.Errorf("%w: the proof of an exit is incomplete", frame.ErrInvalid)
+	}
+	return nil
+}
+
 func exitedExecution(ctx context.Context, tx Reader, proof framehost.ExitProof) (framehost.Attempt, error) {
 	var row protectedRecord
 	execution, err := row.attempt(tx.QueryRowContext(ctx, attemptByID, proof.AttemptID))
 	if errors.Is(err, sql.ErrNoRows) || err == nil && execution.Attempt.Realm != proof.Realm {
-		return framehost.Attempt{}, framehost.ErrStaleBinding
+		return framehost.Attempt{}, fmt.Errorf("%w: the database has no attempt %s in %s", framehost.ErrStaleBinding, proof.AttemptID, proof.Realm)
 	}
 	return execution.Attempt, err
 }
@@ -107,7 +115,7 @@ func requireUse(ctx context.Context, tx Reader, executionID, useID string) error
 	var row protectedRecord
 	use, err := row.use(tx.QueryRowContext(ctx, useByID, useID))
 	if errors.Is(err, sql.ErrNoRows) || err == nil && use.Approval.ExecutionID != executionID {
-		return framehost.ErrStaleBinding
+		return fmt.Errorf("%w: the database has no Use %s of execution %s", framehost.ErrStaleBinding, useID, executionID)
 	}
 	return err
 }

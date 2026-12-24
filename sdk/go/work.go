@@ -36,7 +36,7 @@ func (l *lifetimeRecord) Hold() (Work, error) {
 
 func (l *lifetimeRecord) enter(ctx context.Context, kind workKind) (Work, error) {
 	if l == nil {
-		return Work{}, ErrInvalid
+		return Work{}, errNoLifetime
 	}
 	if err := ContextError(ctx); err != nil {
 		return Work{}, err
@@ -44,10 +44,10 @@ func (l *lifetimeRecord) enter(ctx context.Context, kind workKind) (Work, error)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closingLocked() {
-		return Work{}, ErrClosed
+		return Work{}, errLifetimeClosed
 	}
 	if len(l.work) >= l.limits.MaxWork {
-		return Work{}, fmt.Errorf("%w: lifetime work", ErrCapacity)
+		return Work{}, fmt.Errorf("%w: the lifetime can have %d work intervals at the same time", ErrCapacity, l.limits.MaxWork)
 	}
 	child, cancel := context.WithCancelCause(ctx)
 	work := &workInterval{lifetime: l, ctx: child, cancel: cancel, kind: kind}
@@ -60,7 +60,7 @@ func (l *lifetimeRecord) enter(ctx context.Context, kind workKind) (Work, error)
 
 func (l *lifetimeRecord) AwaitUnheld(ctx context.Context) error {
 	if l == nil {
-		return ErrInvalid
+		return errNoLifetime
 	}
 	for {
 		stopped := ContextError(ctx)
@@ -113,13 +113,13 @@ func (w Work) Finish() {
 // Lifetime began closing.
 func (w Work) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHandle, error) {
 	if w.interval == nil {
-		return ResourceHandle{}, ErrInvalid
+		return ResourceHandle{}, fmt.Errorf("%w: the Work is empty", ErrInvalid)
 	}
 	l := w.interval.lifetime
 	l.mu.Lock()
 	if _, active := l.work[w.interval]; !active {
 		l.mu.Unlock()
-		return ResourceHandle{}, ErrClosed
+		return ResourceHandle{}, fmt.Errorf("%w: the Work has finished", ErrClosed)
 	}
 	handle, err := l.ownLocked(resource, dependencies)
 	closing := l.closing
@@ -142,7 +142,7 @@ func (w Work) Cleanup(name string, closeResource func() error, dependencies ...R
 }
 func (l *lifetimeRecord) Go(ctx context.Context, run func(context.Context)) error {
 	if run == nil {
-		return ErrInvalid
+		return fmt.Errorf("%w: the function to run is nil", ErrInvalid)
 	}
 	work, err := l.Enter(ctx)
 	if err != nil {

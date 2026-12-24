@@ -2,6 +2,7 @@ package value
 
 import (
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -34,7 +35,7 @@ func ProfileStringFormats() StringFormats {
 
 func checkFormat(value any) error {
 	if !slices.ContainsFunc(formatPredicates(), func(predicate formatPredicate) bool { return predicate.name == value }) {
-		return fmt.Errorf("portable: unsupported schema format %q", value)
+		return fmt.Errorf("value: the schema format %q is not supported", value)
 	}
 	return nil
 }
@@ -44,10 +45,12 @@ type formatPredicate struct {
 	accept func(string) bool
 }
 
+var errWrongFormat = errors.New("wrong format")
+
 func (p formatPredicate) validate(value any) error {
 	text, ok := value.(string)
 	if ok && !p.accept(text) {
-		return fmt.Errorf("portable: invalid %s", p.name)
+		return errWrongFormat
 	}
 	return nil
 }

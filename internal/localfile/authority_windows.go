@@ -8,14 +8,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Windows cannot lock a directory without also excluding the owner's own writes
-// inside it.
+// On Windows a handle that denies others to write to a directory also denies the
+// owner's own writes inside it, so a file holds the lock.
 const directoryLockName = ".frame-lock"
+
+var errReplaced = errors.New("another directory has taken its place")
 
 func LockFile(path string) (*os.File, error) {
 	file, err := openAuthority(path, windows.FILE_SHARE_READ)
 	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
-		return nil, errors.Join(ErrLocked, err)
+		return nil, lockError(path, ErrLocked)
 	}
 	return file, err
 }
@@ -27,11 +29,14 @@ func LockDirectory(root *os.Root) (*os.File, error) {
 	}
 	original, err := root.Lstat(directoryLockName)
 	if err != nil {
-		return nil, errors.Join(errNotOriginal, err, lock.Close())
+		return nil, errors.Join(err, lock.Close())
 	}
 	opened, err := lock.Stat()
-	if err != nil || !os.SameFile(original, opened) {
-		return nil, errors.Join(errNotOriginal, err, lock.Close())
+	if err != nil {
+		return nil, errors.Join(err, lock.Close())
+	}
+	if !os.SameFile(original, opened) {
+		return nil, errors.Join(lockError(root.Name(), errReplaced), lock.Close())
 	}
 	return lock, nil
 }
@@ -52,15 +57,15 @@ func openAuthority(path string, sharing uint32) (*os.File, error) {
 	handle, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, sharing, nil,
 		windows.OPEN_ALWAYS, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
-		return nil, err
+		return nil, lockError(path, err)
 	}
 	file := os.NewFile(uintptr(handle), path)
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
-		return nil, errors.Join(err, file.Close())
+		return nil, errors.Join(lockError(path, err), file.Close())
 	}
 	if info.NumberOfLinks != 1 || info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DEVICE) != 0 {
-		return nil, errors.Join(errNotOriginal, file.Close())
+		return nil, errors.Join(lockError(path, errNotExclusive), file.Close())
 	}
 	return file, nil
 }

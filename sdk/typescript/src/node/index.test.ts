@@ -20,7 +20,7 @@ import { Peer } from "./peer.js";
 import { PORTABLE_LIMITS } from "./limits.js";
 import { decodeMessage, PROCESS_PROTOCOL, wire } from "./profile.generated.js";
 
-import { connectUnit, serviceBinding, type HostDispatch } from "./session.test.fixture.js";
+import { connectUnit, serviceBinding, silent, type HostDispatch } from "./session.test.fixture.js";
 
 const numbers = new Capability({
   protocol: PROTOCOL,
@@ -134,6 +134,11 @@ describe("local process author", () => {
     expect(prepared).toBe(false);
   });
 
+  it("does not start a unit whose setup returns an undeclared export", async () => {
+    const unit = { id: "generous", imports: {}, exports: {}, setup: () => ({ other: {} }) };
+    await expect(connectUnit(unit)).rejects.toMatchObject({ code: wire.errors.unknown });
+  });
+
   it("keeps a captured setup method on its original class instance", async () => {
     class Unit implements ProcessUnit<{}, {}> {
       id = "class-unit";
@@ -211,7 +216,7 @@ describe("local process author", () => {
       output = new PassThrough();
     const run = serve({ id: "empty", imports: {}, exports: {}, setup: () => ({}) }, { input, output });
     input.write(Buffer.alloc(wire.maxFrameBytes, 32));
-    await expect(run).rejects.toThrow("frame too large");
+    await expect(run).rejects.toThrow(`has more than ${wire.maxFrameBytes} bytes`);
   });
 });
 
@@ -228,7 +233,7 @@ describe("process outcome evidence", () => {
         writing();
       },
     });
-    const peer = new Peer(input, output);
+    const peer = new Peer(input, output, silent);
     const run = peer.run(async () => true);
     input.write('{"id":"1","method":"test","params":{}}\n');
     await started;
@@ -241,7 +246,7 @@ describe("process outcome evidence", () => {
     const { Peer } = await import("./peer.js");
     const input = new PassThrough(),
       output = new PassThrough(),
-      peer = new Peer(input, output);
+      peer = new Peer(input, output, silent);
     const reason = new Error("stopped");
     expect(() => peer.request("call", {}, AbortSignal.abort(reason))).toThrow(
       expect.objectContaining({ code: wire.errors.cancelled, cause: reason, outcomeUnknown: false }),
@@ -259,7 +264,7 @@ describe("process outcome evidence", () => {
     const { Peer } = await import("./peer.js");
     const input = new PassThrough(),
       output = new PassThrough(),
-      peer = new Peer(input, output);
+      peer = new Peer(input, output, silent);
     const lines = createInterface({ input: output })[Symbol.asyncIterator]();
     let release!: () => void;
     const wait = new Promise<void>((done) => {
@@ -417,10 +422,10 @@ describe("query and command invocation identity", () => {
     >;
     for (const commandID of [undefined, null, "", "a".repeat(PORTABLE_LIMITS.maxCommandIDCharacters + 1), "\ud800"]) {
       expect(validCommandID(commandID)).toBe(false);
-      await expect(unchecked.change!(1, { commandID: commandID as string })).rejects.toThrow("command identity");
+      await expect(unchecked.change!(1, { commandID: commandID as string })).rejects.toThrow("needs a commandID");
     }
     for (const commandID of [null, "", "not-a-query"]) {
-      await expect(unchecked.read!(1, { commandID: commandID as string })).rejects.toThrow("query must not carry");
+      await expect(unchecked.read!(1, { commandID: commandID as string })).rejects.toThrow("cannot have a commandID");
     }
     expect(requests).toEqual([]);
     expect(await client.read(1)).toBe(1);
@@ -547,7 +552,7 @@ describe("calling-owner evidence", () => {
     expect(await client.read(1, { invocation: owner })).toBe(1);
     expect(await client.read(1)).toBe(1);
     await expect(client.read(1, { invocation: { ...owner, parent: owner.id } })).rejects.toThrow(
-      "invalid calling-owner evidence",
+      "its parent needs a different ID",
     );
     const { id, origin, target } = owner;
     const inherited = { __proto__: { parent: id }, id, origin, target };
@@ -726,7 +731,7 @@ describe("stream delivery ownership", () => {
     const beginFailure = Promise.withResolvers<void>();
     const dispatched = Promise.withResolvers<void>();
     let client!: Client<typeof numbers>;
-    const { host, settled } = await connectUnit(
+    const { host, settled, logged } = await connectUnit(
       {
         id: "failed-background-diagnostic",
         imports: { numbers },
@@ -769,6 +774,7 @@ describe("stream delivery ownership", () => {
         cause: { status: "released", failures: [expect.objectContaining({ phase: "task" })] },
       },
     });
+    expect(logged).toEqual([{ message: "background work failed:", cause: new Error("background job failed") }]);
   });
 
   it("joins an accepted consumer when a remote final result overtakes its acknowledgement", async () => {
@@ -1003,7 +1009,11 @@ describe("post-dispatch failure evidence", () => {
           { handle: "commands", member: "change", commandID: "original-change", input: "invalid" },
           new AbortController().signal,
         ),
-      ).rejects.toMatchObject({ code: wire.errors.contract, outcomeUnknown: false });
+      ).rejects.toMatchObject({
+        code: wire.errors.contract,
+        message: 'input of method change: the value does not satisfy "type": "integer"',
+        outcomeUnknown: false,
+      });
       expect(effects).toBe(1);
     },
   );
@@ -1011,7 +1021,7 @@ describe("post-dispatch failure evidence", () => {
   it("classifies frame rejection before writing as non-dispatch even when cancellation immediately follows", async () => {
     const input = new PassThrough();
     const output = new PassThrough();
-    const peer = new Peer(input, output);
+    const peer = new Peer(input, output, silent);
     peer.limit(64);
     const controller = new AbortController();
     expect(() => peer.request(wire.methods.call, { input: "a".repeat(128) }, controller.signal)).toThrow(
@@ -1025,7 +1035,7 @@ describe("post-dispatch failure evidence", () => {
   it("preserves a confirmed result returned after cancellation instead of replacing it with an unknown reply", async () => {
     const input = new PassThrough();
     const output = new PassThrough();
-    const peer = new Peer(input, output);
+    const peer = new Peer(input, output, silent);
     const lines = createInterface({ input: output })[Symbol.asyncIterator]();
     const run = peer.run(async (_method, _params, signal) => {
       if (!signal.aborted)

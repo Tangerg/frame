@@ -78,7 +78,7 @@ func toolVersion(executable, directory string, diagnostics io.Writer) (string, e
 	command.Dir, command.Stderr = directory, diagnostics
 	output, err := command.Output()
 	if err != nil {
-		return "", fmt.Errorf("observe %s version: %w", filepath.Base(executable), err)
+		return "", fmt.Errorf("%s --version: %w", executable, err)
 	}
 	return strings.TrimSpace(string(output)), nil
 }
@@ -100,7 +100,7 @@ func (b authorBuild) build(ctx context.Context) (_ candidate, returned error) {
 	command.Dir = b.directory
 	command.Stdout, command.Stderr = b.diagnostics, b.diagnostics
 	if err := command.Run(); err != nil {
-		return candidate{}, fmt.Errorf("author build: %w", err)
+		return candidate{}, fmt.Errorf("npm run build in %s: %w", b.directory, err)
 	}
 	return captureCandidate(ctx, output.Path())
 }
@@ -138,11 +138,11 @@ func claimState(requested, project, pattern string) (developmentState, error) {
 	if project != "" {
 		relative, err := filepath.Rel(project, path)
 		if err != nil || relative == "." || !filepath.IsLocal(relative) {
-			return developmentState{}, errors.New("development state must be inside the author project")
+			return developmentState{}, fmt.Errorf("the directory for -state, %s, must be inside the project %s", path, project)
 		}
 	}
 	if err := os.Mkdir(path, localfile.PrivateDirectoryMode); err != nil {
-		return developmentState{}, fmt.Errorf("claim new development state: %w", err)
+		return developmentState{}, fmt.Errorf("-state needs a new directory: %w", err)
 	}
 	return developmentState{path: path}, nil
 }

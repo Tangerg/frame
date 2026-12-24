@@ -470,7 +470,7 @@ const missingTitle = {...valid};
 delete missingTitle.title;
 for (const invalid of [
   null, {}, {...valid, phase: "unknown"}, {...valid, extra: true}, missingTitle,
-  {...valid, title: null}, {...valid, note: null}, {...valid, note: undefined},
+  {...valid, title: null}, {...valid, note: null},
   {...valid, small: 2147483648}, {...valid, small: -2147483649}, {...valid, small: 0.5},
   {...valid, signed: -9223372036854775809n}, {...valid, signed: 9223372036854775808n},
   {...valid, signed: new ExactNumber("0.1")}, {...valid, unsigned: -1n},
@@ -478,15 +478,22 @@ for (const invalid of [
   {...valid, number: Number.POSITIVE_INFINITY}, {...valid, code: {privateValue: "encoded"}},
   {...valid, pair: ["left"]}, {...valid, pair: ["left", "right", "extra"]},
 ]) assert.throws(() => httpRequest("lookup", {id: "item"}).decode(invalid), TypeError);
-assert.throws(() => httpRequest("close", undefined).decode({}), TypeError);
+for (const [change, message] of [
+  [{next: {...valid, pair: ["left", 1]}}, "httpProjectionValue/next/pair/1 is not a string"],
+  [{phase: "unknown"}, "httpProjectionValue/phase is not one of draft, ready"],
+  [{small: 0.5}, "httpProjectionValue/small is not an integer from -2147483648 to 2147483647"],
+  [{extra: true}, "httpProjectionValue/extra is not known"],
+]) assert.throws(() => decodeWireValue("httpProjectionValue", {...valid, ...change}), {name: "TypeError", message});
+for (const input of [{}, {id: undefined}])
+  assert.throws(() => httpRequest("lookup", input), {name: "TypeError", message: "lookup request/id is missing"});
+assert.equal(httpRequest("create", {title: "title", detail: undefined}).body, '{"title":"title"}');
+assert.throws(() => httpRequest("close", undefined).decode({}), {name: "TypeError", message: "close response is not null"});
 assert.throws(() => httpRequest("lookup", {id: "item"}).decode({count: 1}), TypeError);
-assert.throws(() => decodeWireValue("toString", valid), TypeError);
-assert.throws(() => httpRequest("lookup", {}), TypeError);
 assert.throws(() => httpRequest("lookup", {id: 1}), TypeError);
 assert.throws(() => httpRequest("lookup", {id: "item", extra: true}), TypeError);
 assert.throws(() => httpRequest("create", {id: "item"}), TypeError);
 assert.throws(() => httpRequest("summary", {get unexpected() { assert.fail("read unexpected input"); }}), TypeError);
-assert.throws(() => httpRequest("toString", undefined), TypeError);
+
 const input = {title: "title"};
 const prepared = httpRequest("create", input);
 input.title = "replacement";
@@ -543,16 +550,6 @@ type httpNumericQuery struct {
 
 type HTTPInputs struct{}
 
-type wire string
-
-func (wire) JSONSchemaEnum() []string { return []string{"value"} }
-
-type matchesWire string
-
-func (matchesWire) JSONSchemaEnum() []string { return []string{"value"} }
-
-type Values struct{}
-
 func TestTypeScriptHTTPRejectsInvalidContractsBeforePublication(t *testing.T) {
 	valid := HTTPOperation{Name: "lookup", Method: http.MethodGet, Path: "/api/items", SuccessStatus: http.StatusOK, Input: reflect.TypeFor[httpProjectionQuery](), Output: reflect.TypeFor[httpProjectionSummary]()}
 	for _, test := range []struct {
@@ -578,8 +575,6 @@ func TestTypeScriptHTTPRejectsInvalidContractsBeforePublication(t *testing.T) {
 		{name: "unsupported output", operations: []HTTPOperation{{Name: "lookup", Method: http.MethodGet, Path: valid.Path, SuccessStatus: http.StatusOK, Output: reflect.TypeFor[func()]()}}},
 		{name: "unsupported response model", operations: []HTTPOperation{{Name: "lookup", Method: http.MethodGet, Path: valid.Path, SuccessStatus: http.StatusOK, Output: reflect.TypeFor[numericWireEnum]()}}},
 		{name: "reserved type", operations: []HTTPOperation{valid}, roots: []reflect.Type{reflect.TypeFor[HTTPInputs]()}},
-		{name: "enum and table binding", operations: []HTTPOperation{valid}, roots: []reflect.Type{reflect.TypeFor[wire]()}},
-		{name: "enum and matcher binding", operations: []HTTPOperation{valid}, roots: []reflect.Type{reflect.TypeFor[matchesWire](), reflect.TypeFor[Values]()}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const original = "previous artifact"

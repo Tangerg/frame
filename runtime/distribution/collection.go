@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -22,8 +23,9 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error 
 		return err
 	}
 	defer done()
-	if digest.Validate() != nil {
-		return frame.ErrInvalid
+	name, err := releaseName(digest)
+	if err != nil {
+		return err
 	}
 	retiring := retiringDirectoryPrefix + rand.Text()
 	var withdrawn fs.FileInfo
@@ -38,7 +40,7 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error 
 			return err
 		}
 		var err error
-		withdrawn, err = s.withdraw(digest, retiring)
+		withdrawn, err = s.withdraw(name, retiring)
 		return err
 	})
 	if withdrawn != nil {
@@ -52,20 +54,19 @@ func (s *storeAuthority) ensureUnused(ctx context.Context, digest value.Digest) 
 	leased := s.leases[digest] != 0
 	s.mu.Unlock()
 	if leased {
-		return framehost.ErrInUse
+		return fmt.Errorf("%w: release %s has an open Lease", framehost.ErrInUse, digest)
 	}
 	retained, err := s.retained(ctx, digest)
 	if err != nil {
 		return err
 	}
 	if retained {
-		return framehost.ErrInUse
+		return fmt.Errorf("%w: the application still needs release %s", framehost.ErrInUse, digest)
 	}
 	return nil
 }
 
-func (s *storeAuthority) withdraw(digest value.Digest, retiring string) (withdrawn fs.FileInfo, err error) {
-	name := digest.String()
+func (s *storeAuthority) withdraw(name, retiring string) (withdrawn fs.FileInfo, err error) {
 	info, err := s.root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

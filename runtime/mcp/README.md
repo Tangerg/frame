@@ -83,7 +83,7 @@ with this URI.
 | Error | Meaning |
 | --- | --- |
 | `*mcp.ToolError` | The tool reported a failure. It can still have had an effect. |
-| `mcp.ErrNotSent` | The request was never sent, because it exceeds the frame limit. |
+| `*frame.Refusal` with the code `mcp.NotSentCode` | The request was never sent, because it exceeds the frame limit. |
 | `frame.ErrOutcomeUnknown` | The reply was lost, invalid or a request for more input, or the call was cancelled. |
 
 Over stdio, `MaxFrameBytes` limits every line in both directions. An oversized or
@@ -111,4 +111,5 @@ func (c *connection) Connect(ctx context.Context, channel io.ReadWriteCloser) ([
 ```
 
 One Transport serves one session, and closing the session closes the stream. A
-response that exceeds the frame limit also ends the session.
+request that exceeds the frame limit fails with `mcp.ErrNotSent`, and the session
+goes on. A response that exceeds the limit ends the session.

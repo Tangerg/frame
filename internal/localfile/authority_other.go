@@ -7,8 +7,6 @@ import (
 	"os"
 )
 
-var errUnsupportedLock = errors.New("localfile: this platform has no supported authority lock")
-
-func LockFile(string) (*os.File, error)        { return nil, errUnsupportedLock }
-func LockDirectory(*os.Root) (*os.File, error) { return nil, errUnsupportedLock }
-func AdmitFile(string) error                   { return errUnsupportedLock }
+func LockFile(path string) (*os.File, error)        { return nil, AdmitFile(path) }
+func LockDirectory(root *os.Root) (*os.File, error) { return nil, AdmitFile(root.Name()) }
+func AdmitFile(path string) error                   { return lockError(path, errors.ErrUnsupported) }

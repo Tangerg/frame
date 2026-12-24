@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 
@@ -73,10 +74,17 @@ func (d *databaseOwner) admitTransaction() error {
 	d.lifecycleMu.Lock()
 	defer d.lifecycleMu.Unlock()
 	if d.closing {
-		return errors.Join(frame.ErrClosed, d.failure)
+		return d.closedError()
 	}
 	d.transactions.Add(1)
 	return nil
+}
+
+func (d *databaseOwner) closedError() error {
+	if d.failure == nil {
+		return fmt.Errorf("%w: the SQLite database", frame.ErrClosed)
+	}
+	return fmt.Errorf("%w: the SQLite database, after a failure: %w", frame.ErrClosed, d.failure)
 }
 
 func (d *databaseOwner) requireRecovery(cause error) {
@@ -95,14 +103,16 @@ func (d *databaseOwner) transactionFailure() error {
 	d.lifecycleMu.Lock()
 	defer d.lifecycleMu.Unlock()
 	if d.failure != nil {
-		return errors.Join(frame.ErrClosed, d.failure)
+		return d.closedError()
 	}
 	return nil
 }
 
+var errNoDatabase = fmt.Errorf("%w: the Database is empty", frame.ErrInvalid)
+
 func (d Database) Read(ctx context.Context, query func(Reader) error) error {
 	if d.databaseOwner == nil {
-		return frame.ErrInvalid
+		return errNoDatabase
 	}
 	return d.RunReadSnapshot(ctx, func(ctx context.Context) error {
 		return query(readAccess{access: d.Executor(ctx)})

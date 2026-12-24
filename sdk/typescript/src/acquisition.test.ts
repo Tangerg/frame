@@ -68,7 +68,7 @@ describe("acquired resource", () => {
     );
     const closed = owner.close();
     resource.resolve(42);
-    await expect(pending).rejects.toThrow("arrived after");
+    await expect(pending).rejects.toThrow("late closed before its resource was ready");
     expect((await closed).status).toBe("released");
     expect(closes).toBe(1);
   });
@@ -92,7 +92,7 @@ describe("acquired resource", () => {
     );
     const first = acquired.close();
     const second = acquired.close();
-    expect(() => acquired.with(() => 0)).toThrow("no longer accepts");
+    expect(() => acquired.with(() => 0)).toThrow("accepts no more work");
     expect(order).toEqual([]);
     finish();
     expect(await borrowed).toBe(7);
@@ -150,12 +150,12 @@ describe("acquired resource", () => {
     await owner.close();
   });
 
-  it("reports bounded cleanup diagnostics even after confirmed release", async () => {
+  it("reports a failed cleanup even after a confirmed release", async () => {
     const owner = new Lifetime("owner");
     const operation = owner.withResource(
       "value",
       () => 42,
-      () => ({ status: "released", error: new Error("private detail") }),
+      () => ({ status: "released", error: new Error("flush failed") }),
       (value) => value,
     );
     await expect(operation).rejects.toBeInstanceOf(FrameError);
@@ -164,7 +164,7 @@ describe("acquired resource", () => {
       cause: {
         status: "released",
         pending: [],
-        failures: [{ phase: "cleanup", category: "exception" }],
+        failures: [{ phase: "cleanup", label: "value", detail: "Error: flush failed" }],
         omittedFailures: 0,
       },
     });

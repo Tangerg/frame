@@ -2,6 +2,8 @@ package host
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -42,7 +44,7 @@ func (a *accessInterval) close() {
 
 func (h *hostState) With(ctx context.Context, grant ScopeGrant, plan BindingPlan, call func(Access) error) error {
 	if call == nil {
-		return frame.ErrInvalid
+		return errNoCallback
 	}
 	return h.WithUse(ctx, grant, plan, func(use Use) error {
 		work, err := use.Enter(ctx)
@@ -59,21 +61,31 @@ func (h *hostState) With(ctx context.Context, grant ScopeGrant, plan BindingPlan
 func (s Selection[M, V]) publications(use *useBorrow) ([]*publication, error) {
 	start, ok := use.index.bySelection[s.value.rule]
 	if !ok {
-		return nil, frame.ErrContractMismatch
+		return nil, fmt.Errorf("%w: the use was not acquired with this selection", frame.ErrContractMismatch)
 	}
 	return use.members[start : start+s.value.rule.Count], nil
 }
 
+func exportedValue[V any](member *publication) (V, error) {
+	value, ok := member.prepared.value.(V)
+	if !ok {
+		return value, fmt.Errorf("%w: export %s is a %T, not a %s", frame.ErrContractMismatch, member.source, member.prepared.value, reflect.TypeFor[V]())
+	}
+	return value, nil
+}
+
+var errAccessEnded = fmt.Errorf("%w: the callback that got the Access has returned", frame.ErrClosed)
+
 func (s Selection[M, V]) Members(access Access) ([]Member[M, V], error) {
 	interval := access.interval
 	if interval == nil {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the Access is empty", frame.ErrInvalid)
 	}
 	interval.mu.Lock()
 	use := interval.use
 	if use == nil {
 		interval.mu.Unlock()
-		return nil, frame.ErrClosed
+		return nil, errAccessEnded
 	}
 	interval.readers.Add(1)
 	interval.mu.Unlock()
@@ -84,9 +96,9 @@ func (s Selection[M, V]) Members(access Access) ([]Member[M, V], error) {
 	}
 	members := make([]Member[M, V], len(selected))
 	for n, publisher := range selected {
-		value, ok := publisher.prepared.value.(V)
-		if !ok {
-			return nil, frame.ErrContractMismatch
+		value, err := exportedValue[V](publisher)
+		if err != nil {
+			return nil, err
 		}
 		members[n].Source = publisher.source
 		members[n].Value = value
@@ -99,7 +111,7 @@ func (s Selection[M, V]) Members(access Access) ([]Member[M, V], error) {
 	interval.mu.Lock()
 	defer interval.mu.Unlock()
 	if interval.use == nil {
-		return nil, frame.ErrClosed
+		return nil, errAccessEnded
 	}
 	return members, nil
 }
@@ -111,11 +123,11 @@ func (s Selection[M, V]) One(access Access) (Member[M, V], error) {
 	}
 	switch len(members) {
 	case 0:
-		return Member[M, V]{}, ErrUnavailable
+		return Member[M, V]{}, fmt.Errorf("%w: the selection is empty", ErrUnavailable)
 	case 1:
 		return members[0], nil
 	default:
-		return Member[M, V]{}, ErrAmbiguous
+		return Member[M, V]{}, fmt.Errorf("%w: the selection has %d members", ErrAmbiguous, len(members))
 	}
 }
 
@@ -123,7 +135,7 @@ func (s Selection[M, V]) One(access Access) (Member[M, V], error) {
 // metadata.
 func Borrow[M, V any](ctx context.Context, use Use, selection Selection[M, V], call func(context.Context, []V) error) error {
 	if call == nil {
-		return frame.ErrInvalid
+		return errNoCallback
 	}
 	work, err := use.Enter(ctx)
 	if err != nil {
@@ -136,18 +148,16 @@ func Borrow[M, V any](ctx context.Context, use Use, selection Selection[M, V], c
 	}
 	values := make([]V, len(selected))
 	for i, member := range selected {
-		value, ok := member.prepared.value.(V)
-		if !ok {
-			return frame.ErrContractMismatch
+		if values[i], err = exportedValue[V](member); err != nil {
+			return err
 		}
-		values[i] = value
 	}
 	return call(work.Context(), values)
 }
 
 func BorrowExport[V any](ctx context.Context, use Use, source frame.ExportRef, call func(context.Context, V) error) error {
 	if call == nil {
-		return frame.ErrInvalid
+		return errNoCallback
 	}
 	work, err := use.Enter(ctx)
 	if err != nil {
@@ -156,11 +166,11 @@ func BorrowExport[V any](ctx context.Context, use Use, source frame.ExportRef, c
 	defer work.Finish()
 	member := use.borrow.publication(source)
 	if member == nil {
-		return frame.ErrContractMismatch
+		return fmt.Errorf("%w: the use does not include export %s", frame.ErrContractMismatch, source)
 	}
-	value, ok := member.prepared.value.(V)
-	if !ok {
-		return frame.ErrContractMismatch
+	value, err := exportedValue[V](member)
+	if err != nil {
+		return err
 	}
 	return call(work.Context(), value)
 }
@@ -169,7 +179,7 @@ func BorrowExport[V any](ctx context.Context, use Use, source frame.ExportRef, c
 // The error also reports a failed close.
 func (h *hostState) WithUse(ctx context.Context, grant ScopeGrant, plan BindingPlan, call func(Use) error) (err error) {
 	if h == nil || !plan.Valid() || call == nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: WithUse needs a Host, a BindingPlan and a callback", frame.ErrInvalid)
 	}
 	owner := frame.NewLifetime(context.WithoutCancel(ctx))
 	causes := owner.ObserveCloseCauses()

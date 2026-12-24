@@ -4,6 +4,8 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -22,6 +24,9 @@ type Config struct {
 	ContentDirectory       string
 	DocumentsDirectory     string
 	Publisher              Publisher
+	// Log receives the causes that an HTTP answer does not explain. Nil
+	// discards them.
+	Log *slog.Logger
 }
 
 const (
@@ -56,10 +61,10 @@ func (a App) Contracts() Contracts { return a.contracts }
 
 func Open(ctx context.Context, config Config) (_ App, err error) {
 	if config.Database == "" || config.ContentDirectory == "" || config.DocumentsDirectory == "" {
-		return App{}, errors.New("document: database, content and document directories are required")
+		return App{}, errors.New("document: Config needs a Database, a ContentDirectory and a DocumentsDirectory")
 	}
-	if config.Publisher != nil && config.Publisher.Identity().Validate() != nil {
-		return App{}, frame.ErrInvalid
+	if config.Publisher != nil && config.Publisher.Identity().IsZero() {
+		return App{}, fmt.Errorf("%w: Config.Publisher has no Identity", frame.ErrInvalid)
 	}
 	contracts, err := NewContracts()
 	if err != nil {
@@ -91,7 +96,7 @@ func Open(ctx context.Context, config Config) (_ App, err error) {
 }
 
 func (a App) openHost(ctx context.Context, config Config) (err error) {
-	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: a.store, UseOwners: []framehost.UseOwner{a.owner.UseOwner()}})
+	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: a.store, UseOwners: []framehost.UseOwner{a.owner.UseOwner()}, Log: config.Log})
 	if err != nil {
 		return err
 	}
@@ -139,7 +144,7 @@ func (t *previewTrust) pin(archive value.Digest) { t.archive = archive }
 
 func (t *previewTrust) check(_ context.Context, source distribution.Source, release distribution.Release) error {
 	if t.archive.IsZero() || source.ArchiveDigest != t.archive || release.Manifest.Package != previewPackageName || release.Manifest.Version != previewPackageVersion {
-		return distribution.ErrUntrusted
+		return fmt.Errorf("%s %s is not the preview package of this program", release.Manifest.Package, release.Manifest.Version)
 	}
 	return nil
 }
@@ -243,10 +248,12 @@ func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(
 	})
 }
 
+var errPreviewUnreleased = fmt.Errorf("%w: a page of an earlier start has not released its preview", framehost.ErrRecoveryRequired)
+
 func (a App) Recover(ctx context.Context) error {
 	a.recoveryMu.Lock()
 	defer a.recoveryMu.Unlock()
-	if a.currentScope().Valid() {
+	if _, waiting := a.taskScope(); waiting == nil {
 		return a.host.Admission().RecoveryError()
 	}
 	if err := a.host.Admission().Recover(ctx, func(ctx context.Context) error {
@@ -255,7 +262,7 @@ func (a App) Recover(ctx context.Context) error {
 			return err
 		}
 		if len(dependencies) != 0 {
-			return framehost.ErrRecoveryRequired
+			return errPreviewUnreleased
 		}
 		return nil
 	}); err != nil {
@@ -271,7 +278,33 @@ func (a App) Recover(ctx context.Context) error {
 	return nil
 }
 
-func (a App) currentScope() framehost.ScopeGrant { a.mu.Lock(); defer a.mu.Unlock(); return a.scope }
+// taskScope returns the scope of all tasks. It opens when the recovery has ended.
+func (a App) taskScope() (framehost.ScopeGrant, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.scope.Valid() {
+		return framehost.ScopeGrant{}, errPreviewUnreleased
+	}
+	return a.scope, nil
+}
+
+// ForgetPages settles the previews of all pages except the one in the Realm open.
+// Call it only after the user has said that these pages are closed.
+func (a App) ForgetPages(ctx context.Context, open framehost.RealmID) error {
+	unreleased, err := a.bridge.Retained(ctx)
+	if err != nil {
+		return err
+	}
+	for _, preview := range unreleased {
+		if preview.Realm == open {
+			continue
+		}
+		if err := a.bridge.DocumentDestroyed(ctx, preview.Realm); err != nil {
+			return err
+		}
+	}
+	return a.Recover(ctx)
+}
 
 func (a App) activateDocumentProviders(ctx context.Context) error {
 	roots := append(a.host.DeclaredExports(a.contracts.Converters.Ref()), a.host.DeclaredExports(a.contracts.Validators.Ref())...)
@@ -305,7 +338,7 @@ func (a App) plan(ctx context.Context) (framehost.BindingPlan, error) {
 func (a App) previewInstallation() (framehost.InstallationRecord, error) {
 	preview, installed := a.host.Installation(previewInstallationID)
 	if !installed || !preview.Enabled {
-		return framehost.InstallationRecord{}, framehost.ErrUnavailable
+		return framehost.InstallationRecord{}, fmt.Errorf("%w: the preview is not installed or is disabled", framehost.ErrUnavailable)
 	}
 	return preview, nil
 }
@@ -320,7 +353,11 @@ func (a App) Theme(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	use, err := a.host.Acquire(ctx, plan, framehost.UseConfig{Owner: a.lifetime, Scope: a.currentScope()})
+	scope, err := a.taskScope()
+	if err != nil {
+		return "", err
+	}
+	use, err := a.host.Acquire(ctx, plan, framehost.UseConfig{Owner: a.lifetime, Scope: scope})
 	if err != nil {
 		return "", err
 	}

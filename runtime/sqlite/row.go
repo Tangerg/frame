@@ -36,7 +36,7 @@ func (r *Row) Scan(dest ...any) (err error) {
 	}
 	for _, value := range dest {
 		if _, borrowed := value.(*sql.RawBytes); borrowed {
-			return errors.New("sqlite: row scan cannot retain sql.RawBytes after cursor closure")
+			return errors.New("sqlite: Row.Scan cannot use sql.RawBytes; use []byte")
 		}
 	}
 	if !r.cursor.rows.Next() {

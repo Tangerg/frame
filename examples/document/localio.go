@@ -16,7 +16,7 @@ const (
 	privateFileMode      = fs.FileMode(0o600)
 )
 
-var errTooLarge = fmt.Errorf("%w: input exceeds its read limit", frame.ErrCapacity)
+var errTooLarge = fmt.Errorf("%w: the document or file is too large", frame.ErrCapacity)
 
 type contextReader struct {
 	io.Reader
@@ -53,7 +53,7 @@ func requireEnd(reader io.Reader) error {
 // for a writer.
 func openDirectory(path string) (*os.Root, error) {
 	if path == "" {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the path of a directory is empty", frame.ErrInvalid)
 	}
 	if nonblockingOpen != 0 && !os.IsPathSeparator(path[len(path)-1]) {
 		path += "/"
@@ -68,7 +68,7 @@ func openRegularIn(root *os.Root, path string) (*os.File, int64, error) {
 	}
 	info, err := file.Stat()
 	if err == nil && !info.Mode().IsRegular() {
-		err = &fs.PathError{Op: "open regular file", Path: file.Name(), Err: fs.ErrInvalid}
+		err = fmt.Errorf("%w: %s is not a regular file", frame.ErrInvalid, path)
 	}
 	if err != nil {
 		return nil, 0, errors.Join(err, file.Close())

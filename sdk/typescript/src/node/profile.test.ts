@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonicalJSON, freezeJSON, parseJSON, projectNumbers } from "../json.js";
 import { digestJSON, PROTOCOL } from "./contract.js";
-import { Capability, compileSchema, identifyJSON, MethodKindValues, SchemaMismatch } from "./index.js";
+import { Capability, compileSchema, identifyJSON, SchemaMismatch } from "./index.js";
+import { MethodKindValues } from "./profile.generated.js";
 
 interface ProfileCase {
   name: string;
@@ -110,6 +111,6 @@ describe("shared Go and Node schema profile", () => {
         input: { not: { type: "string" } },
         output: true,
       }),
-    ).toThrow("method input must exclude null");
+    ).toThrow("the input schema of method read must not allow null");
   });
 });

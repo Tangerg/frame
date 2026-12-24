@@ -1,6 +1,31 @@
 package sqlite
 
-import modernc "modernc.org/sqlite"
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	modernc "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+type policy interface {
+	authorize(action modernc.AuthorizerActionCode, first, second, database, source string) modernc.AuthorizerReturnCode
+	// SQLite itself only says "not authorized".
+	rule() string
+}
+
+func explainRefusal(p policy, err error) error {
+	failure, ok := errors.AsType[*modernc.Error](err)
+	if !ok || failure.Code()&primaryResultMask != sqlite3.SQLITE_AUTH {
+		return err
+	}
+	return fmt.Errorf("%s: %w", p.rule(), err)
+}
+
+func statementError(index int, statement string, err error) error {
+	return fmt.Errorf("statement %d, %.60q: %w", index+1, strings.TrimSpace(statement), err)
+}
 
 type statementPolicy uint8
 
@@ -46,6 +71,13 @@ func (p statementPolicy) authorize(action modernc.AuthorizerActionCode, first, _
 		}
 		return modernc.AuthorizerOK
 	}
+}
+
+func (p statementPolicy) rule() string {
+	if p == readStatements {
+		return "only reads are possible here"
+	}
+	return "a callback cannot control transactions, attach databases or change settings"
 }
 
 func (name pragmaName) inspectionOnly() bool {

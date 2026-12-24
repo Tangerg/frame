@@ -14,6 +14,7 @@ export { FrameError, Refusal, type ErrorCode } from "./errors.js";
 export { validName, validDigest } from "./identity.js";
 export {
   Lifetime,
+  closeFailure,
   type LifetimeLimits,
   type Awaitable,
   type Failure,

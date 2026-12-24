@@ -4,9 +4,7 @@ import { parseJSON, stringifyJSON } from "@frame/sdk/json";
 import { LifetimeProvider, useLifetime } from "@frame/sdk/react";
 import {
   Capability,
-  MethodKindValues,
   admitCallerInvocation,
-  compareTokens,
   digestJSON,
   exactFields,
   serve,
@@ -23,7 +21,7 @@ const publishedShape = { b: 2, a: 1 };
 exactFields(publishedShape, ["a"], ["b"]);
 assert.throws(() => exactFields(publishedShape, ["a"]));
 assert.equal(digestJSON(publishedShape), "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777");
-assert.ok(compareTokens("\u{10000}", "\uE000") > 0);
+
 if (!LifetimeProvider || ![useLifetime, serve].every((v) => typeof v === "function"))
   throw new Error("broken optional entry");
 const enumSchema = '{"enum":[1,1.0,1e0]}';
@@ -34,7 +32,7 @@ const enumContract = new Capability({
 });
 const descriptor: CapabilityDescriptor = enumContract.descriptor;
 const kind: MethodKind = descriptor.methods[0]!.kind;
-assert.ok(MethodKindValues.includes(kind));
+assert.equal(kind, "query");
 // @ts-expect-error Only published method kinds can be called.
 const invalidKind: MethodKind = "foreign";
 // @ts-expect-error Process errors carry protocol codes. A business refusal has its own vocabulary.

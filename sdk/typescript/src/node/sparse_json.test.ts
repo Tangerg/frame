@@ -5,9 +5,9 @@ import { compileSchema, SchemaMismatch } from "./index.js";
 describe("portable sparse arrays", () => {
   it("charges every encoded null before cloning a sparse descriptor", () => {
     const sparse = Array(PORTABLE_LIMITS.maxDescriptorNodes);
-    expect(() => compileSchema({ type: "string", default: sparse })).toThrow(/profile limit/);
+    expect(() => compileSchema({ type: "string", default: sparse })).toThrow(/number of JSON values/);
     const validate = compileSchema(true);
-    expect(() => validate(Array(PORTABLE_LIMITS.maxValueNodes))).toThrow(/profile limit/);
+    expect(() => validate(Array(PORTABLE_LIMITS.maxValueNodes))).toThrow(/number of JSON values/);
   });
 
   it("validates holes as their encoded null values", () => {

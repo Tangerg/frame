@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,9 +80,14 @@ func runProcess(args []string) error {
 		}
 		return err
 	}
-	if flags.NArg() != 0 || !filepath.IsLocal(*entry) || !filepath.IsLocal(*descriptor) ||
-		!frame.ValidName(*name) || !frame.ValidName(*method) {
-		return errors.New("framedev process requires a -query, and an -entry and a -contract inside the project")
+	if flags.NArg() != 0 {
+		return fmt.Errorf("framedev process takes only options, not the argument %q", flags.Arg(0))
+	}
+	if !filepath.IsLocal(*entry) || !filepath.IsLocal(*descriptor) {
+		return errors.New("framedev process needs an -entry and a -contract, both relative to the project and inside it")
+	}
+	if err := cmp.Or(frame.ValidateName("-export", *name), frame.ValidateName("-query", *method)); err != nil {
+		return err
 	}
 	if runtime.GOOS == "windows" {
 		return errors.New("framedev process does not support Windows")
@@ -152,7 +159,7 @@ func readinessProbe(descriptorPath, version, method, input string) (frame.Contra
 	}
 	query, found := capability.Method(method)
 	if !found || query.Streaming() {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, frame.ErrContractMismatch
+		return frame.Contract[frame.Service]{}, frame.Invocation{}, fmt.Errorf("%w: %s has no query %s that gives one result", frame.ErrContractMismatch, descriptorPath, method)
 	}
 	probe, err = query.AdmitInvocation(probe)
 	if err != nil {
@@ -196,7 +203,7 @@ func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
 			returned = errors.Join(returned, store.Close())
 		}
 	}()
-	host, err := framehost.New(ctx, framehost.Config{Authority: store})
+	host, err := framehost.New(ctx, framehost.Config{Authority: store, Log: slog.New(slog.NewTextHandler(p.diagnostics, nil))})
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +265,7 @@ func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *script
 	command := exec.CommandContext(ctx, p.interpreter, "--check", entry)
 	command.Dir, command.Stderr = p.directory, p.diagnostics
 	if err := command.Run(); err != nil {
-		return nil, fmt.Errorf("check author script: %w", err)
+		return nil, fmt.Errorf("%s --check %s: %w", p.interpreter, p.entry, err)
 	}
 	unit := frame.UnitDeclaration{ID: processUnit, Profile: frame.LocalProcess,
 		Exports: []frame.ExportDeclaration{{Name: p.export, Contract: p.contract.Ref()}}}
@@ -278,7 +285,7 @@ func (p *processTarget) current() *scriptCandidate {
 func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding) (managed.Program, error) {
 	current := p.current()
 	if current == nil || binding.Source.Release != current.plugin.Revision() {
-		return managed.Program{}, framehost.ErrStaleBinding
+		return managed.Program{}, fmt.Errorf("%w: the release %s is not the current version of %s", framehost.ErrStaleBinding, binding.Source.Release, p.entry)
 	}
 	return managed.Program{Command: filepath.Join(p.state, scriptLauncherFile), ExecutableDigest: p.launcherDigest, Args: []string{p.interpreter, current.entry}, Directory: p.directory}, nil
 }

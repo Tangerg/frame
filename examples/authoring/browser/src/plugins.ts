@@ -20,10 +20,10 @@ const titleRule = Object.freeze({ name: "title", order: 10 });
 
 function source(value: unknown): SourceConfiguration {
   if (value === null || typeof value !== "object" || !("assetBase" in value) || typeof value.assetBase !== "string")
-    throw new TypeError("assetBase is required");
+    throw new TypeError("the configuration needs the text assetBase");
   const url = new URL(value.assetBase);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-    throw new TypeError("assetBase must be an HTTP source URL");
+    throw new TypeError("assetBase must be an HTTP address without a user name and a password");
   return { assetBase: url.href };
 }
 
@@ -35,13 +35,14 @@ export const fileReader = defineUnit({
     const configuration = source(context.configuration);
     const read: FileReader = async (reference, signal) => {
       if (!/^[a-z][a-z0-9-]*\.md$/.test(reference.path))
-        throw new TypeError("document path must name one Markdown file");
+        throw new TypeError(`${reference.path} is not the name of a Markdown file`);
       signal.throwIfAborted();
       const response = await fetch(new URL(reference.path, configuration.assetBase), { signal, redirect: "error" });
-      if (!response.ok) throw new Error(`document source returned ${response.status}`);
+      if (!response.ok) throw new Error(`loading ${reference.path} failed with status ${response.status}`);
       const bytes = await readResponseBytes(response, maximumDocumentBytes);
       signal.throwIfAborted();
-      if ((await sha256(bytes)) !== reference.revision) throw new Error("document source revision changed");
+      if ((await sha256(bytes)) !== reference.revision)
+        throw new Error(`${reference.path} does not have the revision ${reference.revision}`);
       return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     };
     return { files: read };
@@ -90,7 +91,7 @@ export const validator = defineUnit({
 
 export class PartialSetupFailure extends Error {
   constructor(readonly releasedURL: string) {
-    super("The author example intentionally fails after reserving a Blob URL resource.");
+    super("this unit always fails, to show that its cleanup runs");
     this.name = "PartialSetupFailure";
   }
 }

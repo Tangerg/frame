@@ -5,9 +5,9 @@ import (
 	"os/exec"
 )
 
-const directExit = "direct child wait completed"
+const directExit = "the process ended"
 
-var errWindowsJobUnavailable = errors.New("runner: job object containment requires Windows")
+var errWindowsJobUnavailable = errors.New("runner: Job Objects need Windows")
 
 type processGroup interface {
 	start(*exec.Cmd) error

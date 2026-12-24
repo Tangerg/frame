@@ -1,4 +1,4 @@
-import { RealmError } from "../error.js";
+import { contractText, requestFailure } from "../error.js";
 import { Lifetime, type Unit } from "@frame/sdk";
 import { parseJSON, projectNumber, type JSONNumber } from "@frame/sdk/json";
 import { connectRealm } from "../index.js";
@@ -30,8 +30,6 @@ interface AuthorProtocol {
   httpRequest(operation: "sealRealm", input: Record<string, never>): ApplicationRequest<void>;
 }
 
-const noContentStatus = 204;
-
 export function connectAuthor(
   bootstrap: Bootstrap,
   protocol: AuthorProtocol,
@@ -40,19 +38,20 @@ export function connectAuthor(
   const origin = new URL(bootstrap.origin);
   function applicationURL(path: string): URL {
     const url = new URL(path, origin);
-    if (url.origin !== origin.origin) throw new TypeError("author requests require the bootstrap origin");
+    if (url.origin !== origin.origin)
+      throw new TypeError(`the path ${path} leads to another origin than ${origin.origin}`);
     return url;
   }
   const credential = bootstrap.credentials.token;
   const maximumMessageBytes = projectNumber(bootstrap.credentials.maxMessageBytes);
-  const requests = new Lifetime("author application requests");
+  const requests = new Lifetime("the connection to the application");
   const failures = new ConnectionFailures();
 
   async function send<T>(request: ApplicationRequest<T>, signal?: AbortSignal): Promise<T> {
-    const { method, status, body: requestBody, decode } = request;
-    const unanswered = (message: string, cause: unknown) =>
-      new RealmError(method === "GET" ? "unavailable" : "outcome_unknown", message, { cause });
-    const url = applicationURL(request.path);
+    const { method, path, status, body: requestBody, decode } = request;
+    const unanswered = (problem: string, cause: unknown) =>
+      requestFailure(`${method} ${path}`, method !== "GET", problem, cause);
+    const url = applicationURL(path);
     let response: Response;
     let body: string;
     try {
@@ -69,15 +68,14 @@ export function connectAuthor(
           ? ""
           : new TextDecoder("utf-8", { fatal: true }).decode(await readResponseBytes(response, maximumMessageBytes));
     } catch (cause) {
-      throw unanswered("author application response was not observed", cause);
+      throw unanswered("the answer did not arrive", cause);
     }
-    if (!response.ok) throw new Error(body);
+    if (!response.ok) throw new Error(`${method} ${path} failed with status ${response.status}: ${body}`);
     try {
-      if (response.status !== status || (status === noContentStatus && body !== ""))
-        throw new TypeError("application response status is invalid");
+      if (response.status !== status) throw new TypeError(`its status is ${response.status}, not ${status}`);
       return decode(body === "" ? null : parseJSON(body));
     } catch (cause) {
-      throw unanswered("author application response is invalid", cause);
+      throw unanswered("the answer is not valid", cause);
     }
   }
 
@@ -95,12 +93,13 @@ export function connectAuthor(
     async load(plan, owner, modules) {
       const exported = await modules.evaluate(plan, owner);
       const definitions = exported.units as readonly Unit[] | undefined;
-      const definition = definitions?.find((entry) => entry.id === plan.unit.source.unitId);
-      if (!definition) throw new Error("approved module does not export its Unit");
+      const { source, module } = plan.unit;
+      const definition = definitions?.find((entry) => entry.id === source.unitId);
+      if (!definition) throw new Error(`the module ${module.path} does not export the unit ${source.unitId}`);
       return definition;
     },
-    remote() {
-      throw new Error("the author project declares only same-Realm native imports");
+    remote({ source }) {
+      throw new Error(`an author project cannot import ${contractText(source.contract)} from outside its page`);
     },
   });
 

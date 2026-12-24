@@ -1,4 +1,4 @@
-import { RealmError } from "./error.js";
+import { contractText, RealmError } from "./error.js";
 import { sameContract, type Awaitable, type CloseOutcome, type Contract, type Lifetime } from "@frame/sdk";
 import type { ExitScope } from "../protocol.generated.js";
 import type { ObjectRef, RealmObjects } from "./objects.js";
@@ -40,7 +40,7 @@ export function openUse(
       assertConnected();
       const object = borrowed.get(objectId);
       if (!object || !sameContract(ref, object.reference.contract))
-        throw new RealmError("permission_denied", "this Use borrows no such value");
+        throw new RealmError("permission_denied", `the Use did not acquire this member of ${contractText(ref)}`);
       return lifetime.run((signal) => work(object.value as T, signal));
     },
     close: (signal?: AbortSignal) => lifetime.close(signal),

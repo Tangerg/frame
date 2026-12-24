@@ -62,29 +62,29 @@ func (h ResourceHandle) Valid() bool { return h.entry != nil }
 // Resources that do not depend on each other close at the same time.
 func (l *lifetimeRecord) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHandle, error) {
 	if l == nil {
-		return ResourceHandle{}, ErrInvalid
+		return ResourceHandle{}, errNoLifetime
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closingLocked() {
-		return ResourceHandle{}, ErrClosed
+		return ResourceHandle{}, errLifetimeClosed
 	}
 	return l.ownLocked(resource, dependencies)
 }
 
 func (l *lifetimeRecord) ownLocked(resource Resource, dependencies []ResourceHandle) (ResourceHandle, error) {
 	if resource.Name == "" || resource.Close == nil {
-		return ResourceHandle{}, ErrInvalid
+		return ResourceHandle{}, fmt.Errorf("%w: a resource needs a name and a function to close it", ErrInvalid)
 	}
 	if len(l.resources) >= l.limits.MaxResources {
-		return ResourceHandle{}, fmt.Errorf("%w: lifetime resources", ErrCapacity)
+		return ResourceHandle{}, fmt.Errorf("%w: the lifetime can own %d resources", ErrCapacity, l.limits.MaxResources)
 	}
 	resource.Name = boundedDiagnostic(resource.Name)
 	entry := &resourceEntry{resource: resource, index: len(l.resources)}
 	seen := make(map[*resourceEntry]bool)
 	for _, dependency := range dependencies {
 		if !dependency.Valid() || dependency.lifetime != l || dependency.entry.released {
-			return ResourceHandle{}, fmt.Errorf("%w: resource dependency", ErrInvalid)
+			return ResourceHandle{}, fmt.Errorf("%w: a dependency of resource %s is released or belongs to another lifetime", ErrInvalid, resource.Name)
 		}
 		if seen[dependency.entry] {
 			continue
@@ -118,7 +118,7 @@ func (l *lifetimeRecord) Cleanup(name string, closeResource func() error, depend
 
 func (h ResourceHandle) ConfirmReleased(diagnostic error) error {
 	if !h.Valid() {
-		return ErrInvalid
+		return fmt.Errorf("%w: the ResourceHandle is empty", ErrInvalid)
 	}
 	failure := captureCloseFailure(diagnostic)
 	l := h.lifetime

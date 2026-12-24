@@ -79,7 +79,7 @@ func (outcome CloseOutcome) ResourceState(err error) (ReleaseState, error) {
 }
 
 var (
-	ErrProcessUnavailable = errors.New("frame: original process is unavailable")
-	ErrUnconfirmedRelease = errors.New("frame: resource release unconfirmed")
+	ErrProcessUnavailable = errors.New("frame: the process is not available")
+	ErrUnconfirmedRelease = errors.New("frame: the release of a resource is not confirmed")
 	ErrCloseFailed        = errors.New("frame: resource cleanup failed")
 )

@@ -1,4 +1,4 @@
-import { validName } from "./identity.js";
+import { NAME_RULE, validName } from "./identity.js";
 
 export type ErrorCode = "invalid" | "closed" | "contract_mismatch" | "capacity" | "close_failed" | "close_unconfirmed";
 
@@ -21,8 +21,8 @@ export class Refusal extends Error {
 
   constructor(code: string, message: string) {
     super(message);
-    if (!validName(code) || !message.isWellFormed())
-      throw new TypeError("refusal needs a bounded code and a well-formed message");
+    if (!validName(code)) throw new TypeError("the code of a refusal " + NAME_RULE);
+    if (!message.isWellFormed()) throw new TypeError("the message of a refusal is not valid Unicode");
     this.name = "Refusal";
     this.code = code;
     Object.freeze(this);

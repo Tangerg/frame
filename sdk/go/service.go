@@ -72,17 +72,17 @@ func (s Service) Implements(contract Capability) bool {
 // Implement requires exactly one implementation per declared method.
 func Implement(contract Capability, members ...Implementation) (Service, error) {
 	if !contract.Valid() || len(members) != len(contract.methods) {
-		return Service{}, ErrContractMismatch
+		return Service{}, fmt.Errorf("%w: capability %s has %d methods, but %d implementations were given", ErrContractMismatch, contract.reference, len(contract.methods), len(members))
 	}
 	calls := make(map[string]StreamHandler, len(members))
 	for _, member := range members {
 		if !member.method.Valid() {
-			return Service{}, ErrContractMismatch
+			return Service{}, fmt.Errorf("%w: an implementation for capability %s has no handler, or its handler does not fit the method", ErrContractMismatch, contract.reference)
 		}
 		name := member.method.Name()
 		declared, exists := contract.Method(name)
 		if !exists || calls[name] != nil || declared.Identity() != member.method.Identity() {
-			return Service{}, fmt.Errorf("%w: member %s", ErrContractMismatch, name)
+			return Service{}, fmt.Errorf("%w: capability %s declares no such method %s, or it is implemented twice", ErrContractMismatch, contract.reference, name)
 		}
 		calls[name] = member.call
 	}
@@ -102,7 +102,7 @@ type Transport struct {
 
 func (t Transport) Bind(contract Capability) (Service, error) {
 	if !contract.Valid() || t.Call == nil {
-		return Service{}, ErrInvalid
+		return Service{}, fmt.Errorf("%w: a transport needs a capability and a Call function", ErrInvalid)
 	}
 	return Service{&serviceBinding{contract: contract, maxInputBytes: t.MaxInputBytes, call: t.Call.run}}, nil
 }
@@ -132,21 +132,27 @@ func (s Service) Invoke(ctx context.Context, invocation Invocation) (value.JSON,
 
 func (s Service) Stream(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
 	if emit == nil {
-		return value.JSON{}, ErrInvalid
+		return value.JSON{}, fmt.Errorf("%w: a stream needs a receiver", ErrInvalid)
 	}
 	return s.member(invocation.Member()).dispatch(ctx, invocation, emit)
 }
 
 func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
 	method := b.method
-	if !method.Valid() || method.Streaming() != (emit != nil) {
-		return value.JSON{}, ErrContractMismatch
+	if !method.Valid() {
+		return value.JSON{}, fmt.Errorf("%w: the service has no method %s", ErrContractMismatch, invocation.Member())
+	}
+	if method.Streaming() && emit == nil {
+		return value.JSON{}, fmt.Errorf("%w: method %s streams, so the call needs a receiver for its chunks", ErrContractMismatch, method.Name())
+	}
+	if !method.Streaming() && emit != nil {
+		return value.JSON{}, fmt.Errorf("%w: method %s does not stream, so the call cannot have a receiver", ErrContractMismatch, method.Name())
 	}
 	if err := ContextError(ctx); err != nil {
 		return value.JSON{}, err
 	}
-	if max := b.service.maxInputBytes; max != 0 && uint64(len(invocation.Input().String())) > uint64(max) {
-		return value.JSON{}, fmt.Errorf("%w: input bytes", ErrCapacity)
+	if size, max := len(invocation.Input().String()), b.service.maxInputBytes; max != 0 && uint64(size) > uint64(max) {
+		return value.JSON{}, fmt.Errorf("%w: the input of method %s has %d bytes; the limit is %d", ErrCapacity, method.Name(), size, max)
 	}
 	invocation, err := method.AdmitInvocation(invocation)
 	if err != nil {
@@ -159,7 +165,7 @@ func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit S
 	if emit != nil {
 		send = func(ctx context.Context, chunk value.JSON) error {
 			if err := method.ValidateChunk(chunk); err != nil {
-				return errors.Join(ErrContractMismatch, err)
+				return fmt.Errorf("%w: chunk of method %s: %w", ErrContractMismatch, method.Name(), err)
 			}
 			return emit(ctx, chunk)
 		}
@@ -169,7 +175,7 @@ func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit S
 		return value.JSON{}, err
 	}
 	if err := method.ValidateOutput(result); err != nil {
-		return value.JSON{}, errors.Join(ErrOutcomeUnknown, ErrContractMismatch, err)
+		return value.JSON{}, fmt.Errorf("%w: %w: result of method %s: %w", ErrOutcomeUnknown, ErrContractMismatch, method.Name(), err)
 	}
 	return result, nil
 }

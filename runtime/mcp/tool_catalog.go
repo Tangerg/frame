@@ -19,8 +19,8 @@ type toolCatalog struct {
 }
 
 func (c toolCatalog) admit(ctx context.Context, client *sdk.Client, session *sdk.ClientSession) error {
-	if caps := session.InitializeResult().Capabilities; caps == nil || caps.Tools == nil {
-		return fmt.Errorf("%w: peer has no tools capability", frame.ErrContractMismatch)
+	if err := requireCapability(session, "tools", func(capabilities *sdk.ServerCapabilities) bool { return capabilities.Tools != nil }); err != nil {
+		return err
 	}
 	if err := c.discover(ctx, session); err != nil {
 		return err
@@ -34,7 +34,7 @@ const listToolsMethod = "tools/list"
 func refuseCatalogRefresh(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, request sdk.Request) (sdk.Result, error) {
 		if method == listToolsMethod {
-			return nil, fmt.Errorf("%w: MCP catalog discovery is closed", frame.ErrClosed)
+			return nil, fmt.Errorf("%w: the tool list is read only once", frame.ErrClosed)
 		}
 		return next(ctx, method, request)
 	}
@@ -55,11 +55,11 @@ func (c toolCatalog) discover(ctx context.Context, session *sdk.ClientSession) e
 			return c.required.requireAll(found)
 		}
 		if page.NextCursor == cursor {
-			return fmt.Errorf("%w: repeated MCP tools cursor", frame.ErrContractMismatch)
+			return fmt.Errorf("%w: the tool list of the MCP server repeats a page", frame.ErrContractMismatch)
 		}
 		cursor = page.NextCursor
 	}
-	return fmt.Errorf("%w: MCP tools catalog exceeds %d pages", frame.ErrCapacity, c.pages)
+	return fmt.Errorf("%w: the tool list of the MCP server has more pages than MaxCatalogPages, which is %d", frame.ErrCapacity, c.pages)
 }
 
 type toolSchema struct {
@@ -78,13 +78,13 @@ type toolRequirements map[string]toolRequirement
 func (r toolRequirements) admit(export string, method frame.Method, result ToolResult) error {
 	descriptor := method.Descriptor()
 	if descriptor.Target != "" {
-		return fmt.Errorf("%w: mcp tool %q uses its member name and requires an omitted target", frame.ErrContractMismatch, descriptor.Name)
+		return fmt.Errorf("%w: method %s must not have a Target, because it calls the tool of the same name", frame.ErrContractMismatch, descriptor.Name)
 	}
 	var schema struct {
 		Type value.SchemaType `json:"type"`
 	}
 	if err := json.Unmarshal(descriptor.Input, &schema); err != nil || schema.Type != value.SchemaTypeObject {
-		return fmt.Errorf("%w: MCP tool %q needs an object input schema", frame.ErrContractMismatch, descriptor.Name)
+		return fmt.Errorf("%w: the input of method %s must be an object, because it calls a tool", frame.ErrContractMismatch, descriptor.Name)
 	}
 	input, err := value.ParseJSON(descriptor.Input)
 	if err != nil {
@@ -100,10 +100,10 @@ func (r toolRequirements) admit(export string, method frame.Method, result ToolR
 	}
 	if prior, exists := r[descriptor.Name]; exists {
 		if prior.input.value != required.input.value {
-			return fmt.Errorf("%w: MCP tool %q input schemas conflict between exports %q and %q", frame.ErrContractMismatch, descriptor.Name, prior.input.export, export)
+			return fmt.Errorf("%w: exports %s and %s disagree on the input of tool %s", frame.ErrContractMismatch, prior.input.export, export, descriptor.Name)
 		}
 		if prior.output != nil && required.output != nil && prior.output.value != required.output.value {
-			return fmt.Errorf("%w: MCP tool %q output schemas conflict between exports %q and %q", frame.ErrContractMismatch, descriptor.Name, prior.output.export, export)
+			return fmt.Errorf("%w: exports %s and %s disagree on the output of tool %s", frame.ErrContractMismatch, prior.output.export, export, descriptor.Name)
 		}
 		required.input = prior.input
 		if prior.output != nil {
@@ -132,7 +132,7 @@ func (r toolRequirements) bindPage(tools []*sdk.Tool, found map[string]bool) err
 func (r toolRequirements) requireAll(found map[string]bool) error {
 	for _, name := range slices.Sorted(maps.Keys(r)) {
 		if !found[name] {
-			return fmt.Errorf("%w: missing MCP tool %q", frame.ErrContractMismatch, name)
+			return fmt.Errorf("%w: the MCP server has no tool %s", frame.ErrContractMismatch, name)
 		}
 	}
 	return nil
@@ -140,13 +140,13 @@ func (r toolRequirements) requireAll(found map[string]bool) error {
 
 func (r toolRequirement) bind(tool *sdk.Tool) error {
 	if r.readOnly && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
-		return fmt.Errorf("%w: MCP tool %q does not declare read-only operation", frame.ErrContractMismatch, tool.Name)
+		return fmt.Errorf("%w: the tool %s has no readOnlyHint, but a query calls it", frame.ErrContractMismatch, tool.Name)
 	}
 	if !matchesSchema(r.input.value, tool.InputSchema) {
-		return fmt.Errorf("%w: MCP tool %q input schema differs", frame.ErrContractMismatch, tool.Name)
+		return fmt.Errorf("%w: the inputSchema of tool %s is not the input schema of the method", frame.ErrContractMismatch, tool.Name)
 	}
 	if r.output != nil && !matchesSchema(r.output.value, tool.OutputSchema) {
-		return fmt.Errorf("%w: MCP tool %q output schema differs", frame.ErrContractMismatch, tool.Name)
+		return fmt.Errorf("%w: the outputSchema of tool %s is not the output schema of the method", frame.ErrContractMismatch, tool.Name)
 	}
 	return nil
 }

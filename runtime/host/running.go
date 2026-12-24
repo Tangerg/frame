@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -83,10 +84,10 @@ func (h *hostState) Start(ctx context.Context, grant ScopeGrant, plan BindingPla
 
 func (i *unitInstance) claimStartLocked(grant ScopeGrant) (RunningUnit, error) {
 	if !i.isCurrentLocked() {
-		return RunningUnit{}, ErrStaleBinding
+		return RunningUnit{}, i.ended()
 	}
 	if i.startGrant != grant {
-		return RunningUnit{}, ErrFenced
+		return RunningUnit{}, i.otherScope()
 	}
 	hold, err := i.hold()
 	if err != nil {
@@ -134,7 +135,7 @@ func (r RunningUnit) ID() string {
 
 func (r RunningUnit) Stop(ctx context.Context) error {
 	if r.claim == nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the RunningUnit is empty", frame.ErrInvalid)
 	}
 	retired := r.claim.stop()
 	if retired == nil {

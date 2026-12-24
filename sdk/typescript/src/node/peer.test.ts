@@ -4,6 +4,7 @@ import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { Peer } from "./peer.js";
 import { MAX_REQUEST_SEQUENCE, wire, type Messages } from "./profile.generated.js";
+import { silent } from "./session.test.fixture.js";
 
 function connectedPeer() {
   const input = new PassThrough();
@@ -14,7 +15,7 @@ function connectedPeer() {
       done();
     },
   });
-  const peer = new Peer(input, output);
+  const peer = new Peer(input, output, silent);
   const running = peer.run(async () => true).catch((error: unknown) => error);
   onTestFinished(async () => {
     peer.stop();
@@ -38,7 +39,7 @@ describe("process request admission", () => {
 
   it("admits the full request sequence and refuses its successor before dispatch", async () => {
     const input = new PassThrough();
-    const peer = new Peer(input, new PassThrough());
+    const peer = new Peer(input, new PassThrough(), silent);
     const calls: string[] = [];
     const running = peer.run(async (method) => {
       calls.push(method);
@@ -48,7 +49,7 @@ describe("process request admission", () => {
       input.write(JSON.stringify({ id: String(sequence), method: wire.methods.activate, params: {} }) + "\n");
     }
     input.end();
-    await expect(running).rejects.toThrow(RangeError);
+    await expect(running).rejects.toThrow("invalid request ID");
     expect(calls).toEqual([wire.methods.activate]);
   });
 
@@ -73,7 +74,7 @@ describe("process request admission", () => {
         done(failure);
       },
     });
-    const peer = new Peer(input, output);
+    const peer = new Peer(input, output, silent);
     const running = peer.run(async () => true).catch((error: unknown) => error);
     await expect(peer.request(wire.methods.call, {}, new AbortController().signal)).rejects.toMatchObject({
       outcomeUnknown: true,
@@ -110,7 +111,7 @@ describe("process request admission", () => {
 
   it("settles pending calls with the incoming frame failure", async () => {
     const input = new PassThrough();
-    const peer = new Peer(input, new PassThrough());
+    const peer = new Peer(input, new PassThrough(), silent);
     const running = peer.run(async () => true).catch((error: unknown) => error);
     const request = peer.request(wire.methods.call, {}, new AbortController().signal).catch((error: unknown) => error);
     input.end('{"id":\n');
@@ -121,7 +122,7 @@ describe("process request admission", () => {
 
   it("stops admitting frames buffered behind a request that closes the channel", async () => {
     const input = new PassThrough();
-    const peer = new Peer(input, new PassThrough());
+    const peer = new Peer(input, new PassThrough(), silent);
     const handled: unknown[] = [];
     const running = peer
       .run(async (_method, params) => {
@@ -145,7 +146,7 @@ describe("process request admission", () => {
   it("frees the slot of a request before its reply has drained", async () => {
     const input = new PassThrough();
     const replied = Promise.withResolvers<void>();
-    const peer = new Peer(input, new Writable({ write: () => replied.resolve() }));
+    const peer = new Peer(input, new Writable({ write: () => replied.resolve() }), silent);
     let dispatched = 0;
     const running = peer.run(async (_method, _params, signal) => {
       if (++dispatched > 1) await once(signal, "abort");

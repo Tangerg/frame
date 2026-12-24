@@ -17,6 +17,9 @@ package or a release cannot be used.
 - Do not use a simulated Host to show that something was committed.
 - Use Chromium only for what the browser decides, such as loading modules, losing a
   page and reconnecting. Judge layout and appearance by eye.
+- Break the code once and see a new test fail. In Vitest, for example,
+  `toMatchObject({ message: /text/ })` accepts every message. Write
+  `expect.stringMatching(/text/)`.
 
 ## What not to test
 

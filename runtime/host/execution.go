@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 
@@ -45,7 +46,7 @@ func OrderExports(declared []frame.ExportDeclaration, actual []frame.ExportValue
 			return nil, err
 		}
 		if _, found := byName[export.Name]; found {
-			return nil, fmt.Errorf("%w: duplicate actual export %s", frame.ErrInvalid, export.Name)
+			return nil, fmt.Errorf("%w: the unit returned export %s twice", frame.ErrInvalid, export.Name)
 		}
 		byName[export.Name] = i
 	}
@@ -53,7 +54,7 @@ func OrderExports(declared []frame.ExportDeclaration, actual []frame.ExportValue
 	for _, expected := range declared {
 		i, found := byName[expected.Name]
 		if !found || actual[i].Contract != expected.Contract {
-			return nil, fmt.Errorf("%w: missing exact export %s", frame.ErrContractMismatch, expected.Name)
+			return nil, fmt.Errorf("%w: the unit did not return export %s with contract %s", frame.ErrContractMismatch, expected.Name, expected.Contract)
 		}
 		ordered = append(ordered, actual[i])
 		delete(byName, expected.Name)
@@ -66,7 +67,7 @@ func OrderExports(declared []frame.ExportDeclaration, actual []frame.ExportValue
 			continue
 		}
 		if !frame.DeclaresPoint(declared, export.Contract) {
-			return nil, fmt.Errorf("%w: undeclared export %s", frame.ErrContractMismatch, export.Name)
+			return nil, fmt.Errorf("%w: the unit returned export %s, which it does not declare", frame.ErrContractMismatch, export.Name)
 		}
 		ordered = append(ordered, export)
 	}
@@ -97,6 +98,7 @@ func (s Setup) Generation() uint64          { return s.instance.generation }
 func (s Setup) Epoch() uint64               { return s.host.Epoch() }
 func (s Setup) ScopeGrant() ScopeGrant      { return s.instance.grant() }
 func (s Setup) Realm() RealmID              { return s.instance.realm }
+func (s Setup) Log() *slog.Logger           { return s.host.log }
 
 func (s Setup) Valid() bool { return s.setupCall != nil }
 
@@ -124,13 +126,13 @@ func (s Setup) Capability(ref frame.ContractRef) (frame.Capability, error) {
 
 func (s Setup) Own(resource frame.Resource, dependencies ...frame.ResourceHandle) (frame.ResourceHandle, error) {
 	if s.setupCall == nil {
-		return frame.ResourceHandle{}, frame.ErrInvalid
+		return frame.ResourceHandle{}, errNoSetup
 	}
 	return s.work.Own(resource, dependencies...)
 }
 func (s Setup) Cleanup(name string, closeResource func() error, dependencies ...frame.ResourceHandle) (frame.ResourceHandle, error) {
 	if s.setupCall == nil {
-		return frame.ResourceHandle{}, frame.ErrInvalid
+		return frame.ResourceHandle{}, errNoSetup
 	}
 	return s.work.Cleanup(name, closeResource, dependencies...)
 }
@@ -143,14 +145,17 @@ func (h *hostState) OwnsSetup(s Setup) bool {
 // Call it before exposing a prepared execution.
 func (s Setup) ValidateCurrent(ctx context.Context) error {
 	if s.setupCall == nil {
-		return frame.ErrInvalid
+		return errNoSetup
 	}
 	return s.instance.validateCurrent(ctx)
 }
 
 func (s Setup) OnActivate(activate func(context.Context) error) error {
-	if s.setupCall == nil || activate == nil {
-		return frame.ErrInvalid
+	if s.setupCall == nil {
+		return errNoSetup
+	}
+	if activate == nil {
+		return errNoCallback
 	}
 	call := s.setupCall
 	call.host.mu.Lock()
@@ -158,10 +163,10 @@ func (s Setup) OnActivate(activate func(context.Context) error) error {
 	call.mu.Lock()
 	defer call.mu.Unlock()
 	if call.sealed || !call.instance.isCurrentLocked() {
-		return frame.ErrClosed
+		return fmt.Errorf("%w: the setup of the unit %s", frame.ErrClosed, call.instance.binding.Source)
 	}
 	if call.activate != nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: OnActivate was already called", frame.ErrInvalid)
 	}
 	call.activate = activate
 	return nil
@@ -178,36 +183,39 @@ func (c *setupCall) finishActivationRegistration() func(context.Context) error {
 
 func (s Setup) Imports(slot string) ([]frame.BoundValue, error) {
 	if s.setupCall == nil {
-		return nil, frame.ErrInvalid
+		return nil, errNoSetup
 	}
 	values, found := s.imports[slot]
 	if !found {
-		return nil, fmt.Errorf("%w: undeclared import slot %s", frame.ErrInvalid, slot)
+		return nil, fmt.Errorf("%w: the unit declares no import %s", frame.ErrInvalid, slot)
 	}
 	return slices.Clone(values), nil
 }
 
 func (s Setup) Import(expected frame.ImportRequirement) (any, bool, error) {
-	if s.setupCall == nil || expected.Contract == (frame.ContractRef{}) {
-		return nil, false, frame.ErrInvalid
+	if s.setupCall == nil {
+		return nil, false, errNoSetup
+	}
+	if expected.Contract == (frame.ContractRef{}) {
+		return nil, false, fmt.Errorf("%w: the contract for the import %s is empty", frame.ErrInvalid, expected.Slot)
 	}
 	declared, exists := s.instance.unit.ImportSlot(expected.Slot)
 	if !exists {
-		return nil, false, fmt.Errorf("%w: undeclared import slot %q", frame.ErrInvalid, expected.Slot)
+		return nil, false, fmt.Errorf("%w: the unit declares no import %s", frame.ErrInvalid, expected.Slot)
 	}
 	if declared.ImportRequirement != expected {
-		return nil, false, frame.ErrContractMismatch
+		return nil, false, fmt.Errorf("%w: the unit declares import %s differently", frame.ErrContractMismatch, expected.Slot)
 	}
 	values := s.imports[expected.Slot]
 	switch {
 	case len(values) == 0 && expected.Optional:
 		return nil, false, nil
 	case len(values) == 0:
-		return nil, false, ErrUnavailable
+		return nil, false, fmt.Errorf("%w: import %s has no provider", ErrUnavailable, expected.Slot)
 	case len(values) != 1 || values[0].Source.Contract != declared.Contract:
-		return nil, false, frame.ErrContractMismatch
+		return nil, false, fmt.Errorf("%w: import %s has other providers than one %s", frame.ErrContractMismatch, expected.Slot, declared.Contract)
 	case values[0].Local:
-		return nil, false, ErrUnavailable
+		return nil, false, fmt.Errorf("%w: import %s is an export of the unit itself, which has no value during setup", ErrUnavailable, expected.Slot)
 	}
 	return values[0].Value, true, nil
 }

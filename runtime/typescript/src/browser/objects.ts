@@ -27,7 +27,7 @@ export class RealmObjects {
   borrow(objectId: string, consumer: Lifetime): RealmObject {
     const object = this.#provided.get(objectId);
     if (!object || object.lifetime.closing)
-      throw new RealmError("stale_binding", "the approved object is no longer provided");
+      throw new RealmError("stale_binding", "the unit that provides a value has ended");
     consumer.dependsOn(object.lifetime);
     return object;
   }

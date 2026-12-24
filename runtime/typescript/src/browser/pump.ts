@@ -1,5 +1,6 @@
 import { observeCallback } from "@frame/sdk";
 import type { LocalPlan } from "../protocol.generated.js";
+import { positiveInteger } from "./error.js";
 import type { Runtime } from "./runtime.js";
 
 export interface PumpOptions {
@@ -20,9 +21,7 @@ export class ControlPump {
   #delivery?: Promise<void>;
 
   constructor(runtime: Runtime, options: PumpOptions) {
-    const { preparationCapacity } = options;
-    if (!Number.isSafeInteger(preparationCapacity) || preparationCapacity < 1)
-      throw new TypeError("preparation capacity must be a positive safe integer");
+    positiveInteger(options.preparationCapacity, "preparationCapacity");
     this.#runtime = runtime;
     this.#options = options;
     runtime.observeOutbox(() => this.#flushProofs(), this.#stopping.signal);

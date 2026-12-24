@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"runtime"
@@ -46,6 +47,8 @@ func main() {
 	case "output":
 		result = strings.Repeat("oversized", 256)
 	case "failure":
+		_ = os.Stderr.Truncate(0)
+		fmt.Fprintln(os.Stderr, "the command fails on request")
 		os.Exit(3)
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {

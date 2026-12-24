@@ -5,19 +5,19 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-var errProtectionIntegrity = errors.New("sqlite: invalid stored execution protection")
+var errProtectionIntegrity = errors.New("sqlite: a stored attempt or Use is damaged")
 
-func corruptProtection(cause error) error {
+func corruptProtection(id string, cause error) error {
 	if cause == nil {
 		return nil
 	}
-	return errors.Join(errProtectionIntegrity, cause)
+	return fmt.Errorf("%w: %.64q: %w", errProtectionIntegrity, id, cause)
 }
 
 type protectedRecord struct {
@@ -37,14 +37,14 @@ func (r *protectedRecord) scan(row rowScanner, extra ...any) error {
 		return err
 	}
 	if value.Hash(r.request).String() != digest {
-		return corruptProtection(errors.New("sqlite: execution protection integrity failure"))
+		return corruptProtection(r.id, errors.New("the request does not have its digest"))
 	}
 	return nil
 }
 
 func recordProtection[T any](ctx context.Context, s *storeAuthority, query, id string, request []byte, decode protectionDecoder[T], insert func(Executor) error) (framehost.CommitState, error) {
-	if len(request) > s.maxRequestBytes {
-		return framehost.NotCommitted, frame.ErrCapacity
+	if err := s.admitSize("the record of an attempt or a Use", request); err != nil {
+		return framehost.NotCommitted, err
 	}
 	return s.protectionTransaction(ctx, func(tx *transactionAccess) error {
 		return recordOnce(func() (bool, error) {

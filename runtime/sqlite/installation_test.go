@@ -54,6 +54,44 @@ func TestReopenedCatalogRequiresRestorationBeforeInstalling(t *testing.T) {
 	testcheck.NoError(t, err)
 }
 
+func TestReopenedStoreNamesEverythingThatNeedsRecovery(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "store.db")
+	store, err := Open(ctx, testConfig(path, framehost.NewAdmission()))
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	testcheck.NoError(t, err)
+	host, err := framehost.New(ctx, framehost.Config{Authority: store})
+	testcheck.NoError(t, err)
+	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "installed", Plugin: plugin})
+	testcheck.NoError(t, err)
+	protectedAttempt(t, store)
+	owner, err := store.Owner("documents")
+	testcheck.NoError(t, err)
+	_, err = owner.Prepare(ctx, []byte("request"))
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, store.Close())
+	admission := framehost.NewAdmission()
+	reopened, err := Open(ctx, testConfig(path, admission))
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { testcheck.Check(t, reopened.Close()) })
+	cause := admission.RecoveryError()
+	testcheck.ErrorIs(t, cause, framehost.ErrRecoveryRequired, "the reopened store")
+	if errors.Is(cause, ErrIndeterminate) {
+		t.Errorf("a reopened store reports a commit with an unknown result: %v", cause)
+	}
+	for _, reason := range []string{
+		"an execution or a Use of an earlier Host still owes its exit",
+		`the prepared submissions of the owner "documents" need Owner.RecoverPrepared`,
+		"the stored installations need Host.Restore",
+	} {
+		if !strings.Contains(cause.Error(), reason) {
+			t.Errorf("the recovery error does not say that %s: %v", reason, cause)
+		}
+	}
+}
+
 func TestInstallationConfigurationUsesTheRawByteLimit(t *testing.T) {
 	ctx := t.Context()
 	const limit = 128
@@ -271,14 +309,15 @@ func TestStoreSchemaIdentityComparesInstalledLayoutAndOwnerGrants(t *testing.T) 
 	const right = `CREATE TABLE right_facts (value TEXT)`
 	a := OwnerSchema{ID: "a", References: references}
 	b := OwnerSchema{ID: "b", References: references}
+	withoutTables := OwnerSchema{ID: "tableless", References: references}
 	a.Statements = []string{left, `INSERT INTO left_facts VALUES('original')`}
 	b.Statements = []string{right}
-	original, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: []OwnerSchema{a, b}})
+	original, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: []OwnerSchema{a, b, withoutTables}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, original.Close())
 
 	a.Statements = []string{formattedLeft, `INSERT INTO left_facts VALUES('new seed')`}
-	reopened, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: []OwnerSchema{b, a}})
+	reopened, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: []OwnerSchema{withoutTables, b, a}})
 	testcheck.ErrorIs(t, err, nil, "layout or bootstrap source changed the schema identity")
 	testcheck.NoError(t, reopened.Read(t.Context(), func(tx Reader) error {
 		var fact string
@@ -297,17 +336,23 @@ func TestStoreSchemaIdentityComparesInstalledLayoutAndOwnerGrants(t *testing.T) 
 	swappedA, swappedB := a, b
 	swappedA.Statements, swappedB.Statements = b.Statements, a.Statements
 	for _, test := range []struct {
-		name   string
-		owners []OwnerSchema
+		name    string
+		owners  []OwnerSchema
+		problem string
 	}{
-		{"changed literal", []OwnerSchema{changed, b}},
-		{"reassigned tables", []OwnerSchema{swappedA, swappedB}},
+		{"changed literal", []OwnerSchema{changed, b, withoutTables}, "another schema"},
+		{"reassigned tables", []OwnerSchema{swappedA, swappedB, withoutTables}, "had other tables"},
+		{"missing owner", []OwnerSchema{a, b}, `it has the owner "tableless"`},
+		{"additional owner", []OwnerSchema{a, b, withoutTables, {ID: "c", References: references}}, `it does not have the owner "c"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store, err := Open(t.Context(), Config{Path: path, Admission: framehost.NewAdmission(), Owners: test.owners})
 			if err == nil {
 				_ = store.Close()
 				t.Fatal("incompatible schema was admitted")
+			}
+			if !errors.Is(err, errIncompatibleSchema) || !strings.Contains(err.Error(), test.problem) {
+				t.Fatalf("Open returned %v; want an incompatible schema because %s", err, test.problem)
 			}
 		})
 	}

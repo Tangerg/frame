@@ -606,7 +606,7 @@ func (d *databaseOwner) isClosing() bool {
 	return d.closing
 }
 
-func requireUnauthorized(t *testing.T, reader Reader, statement string) {
+func requireUnauthorized(t *testing.T, reader Reader, statement string, policy policy) {
 	t.Helper()
 	rows, err := reader.QueryContext(t.Context(), statement)
 	if rows != nil {
@@ -615,8 +615,8 @@ func requireUnauthorized(t *testing.T, reader Reader, statement string) {
 		err = errors.Join(err, rows.Err(), rows.Close())
 	}
 	var denied *modernc.Error
-	if !errors.As(err, &denied) || denied.Code()&primaryResultMask != sqlite3.SQLITE_AUTH {
-		t.Fatalf("statement escaped its authority: %s; error=%v", statement, err)
+	if !errors.As(err, &denied) || denied.Code()&primaryResultMask != sqlite3.SQLITE_AUTH || !strings.Contains(err.Error(), policy.rule()) {
+		t.Fatalf("statement escaped its authority, or the refusal does not say why: %s; error=%v", statement, err)
 	}
 }
 
@@ -638,7 +638,7 @@ func TestReaderCannotPromoteItsOriginalConnection(t *testing.T) {
 			`SAVEPOINT escaped`,
 			`ATTACH DATABASE ':memory:' AS escaped`,
 		} {
-			t.Run(statement, func(t *testing.T) { requireUnauthorized(t, reader, statement) })
+			t.Run(statement, func(t *testing.T) { requireUnauthorized(t, reader, statement, readStatements) })
 		}
 		return nil
 	})
@@ -657,7 +657,7 @@ func TestMutationCannotReplaceConnectionOwnerControl(t *testing.T) {
 			`COMMIT`, `ROLLBACK`, `SAVEPOINT escaped`, `PRAGMA foreign_keys=OFF`,
 			`PRAGMA query_only=''`, `PRAGMA busy_timeout=0`, `ATTACH DATABASE ':memory:' AS escaped`,
 		} {
-			t.Run(statement, func(t *testing.T) { requireUnauthorized(t, executor, statement) })
+			t.Run(statement, func(t *testing.T) { requireUnauthorized(t, executor, statement, schemaWriteSet{}) })
 		}
 		return reject
 	})
@@ -676,8 +676,8 @@ func TestNestedReaderCannotOutliveItsGrantInsideTheOriginalWriter(t *testing.T) 
 		if err := database.RunReadSnapshot(writer, func(reader context.Context) error {
 			access := database.Executor(reader)
 			escaped = access
-			requireUnauthorized(t, access, `PRAGMA query_only=''`)
-			requireUnauthorized(t, access, `INSERT INTO facts VALUES('denied') RETURNING value`)
+			requireUnauthorized(t, access, `PRAGMA query_only=''`, readStatements)
+			requireUnauthorized(t, access, `INSERT INTO facts VALUES('denied') RETURNING value`, readStatements)
 			return nil
 		}); err != nil {
 			return err

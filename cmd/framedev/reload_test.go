@@ -203,7 +203,7 @@ exit 7
 `
 	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
 	witnessed := make(chan struct{})
-	realm, err := startRealm("/bin/sh", script, captured, browser.Credentials{}, func(context.Context) error { close(witnessed); return nil }, io.Discard)
+	realm, err := startRealm("/bin/sh", script, captured, browser.Credentials{}, func() error { close(witnessed); return nil }, io.Discard)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, realm.open(bootstrap{}))
 	for range 2 {
@@ -229,7 +229,7 @@ printf '%s\n' '{"id":2}'
 `
 	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
 	var witnessed atomic.Int32
-	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error {
+	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func() error {
 		witnessed.Add(1)
 		return nil
 	}, io.Discard)
@@ -257,7 +257,7 @@ read -r retry
 exit 7
 `
 	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
-	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error { return nil }, io.Discard)
+	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func() error { return nil }, io.Discard)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, realm.open(bootstrap{}))
 	released, err := realm.close(t.Context())
@@ -288,7 +288,7 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 			code := fmt.Sprintf("read -r bootstrap\nprintf '%%s\\n' '%s'\nexit %d\n", tc.location, tc.exitCode)
 			testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
 			var witnessed atomic.Bool
-			realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func(context.Context) error {
+			realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func() error {
 				witnessed.Store(true)
 				return nil
 			}, io.Discard)

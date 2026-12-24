@@ -9,7 +9,7 @@ import (
 )
 
 func TestWindowsJobExitWaitsForActualDescendants(t *testing.T) {
-	testContainedDescendantExit(t, Config{WindowsJobs: true}, "windows job released")
+	testContainedDescendantExit(t, Config{WindowsJobs: true}, "the process and its job ended")
 }
 
 func observeOriginalChild(t *testing.T, pid int) func() {

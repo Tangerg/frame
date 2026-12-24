@@ -10,7 +10,7 @@ import (
 
 var (
 	ErrInvalid          = errors.New("frame: invalid value")
-	ErrClosed           = errors.New("frame: lifetime closed")
+	ErrClosed           = errors.New("frame: closed")
 	ErrContractMismatch = errors.New("frame: contract mismatch")
 	ErrCapacity         = errors.New("frame: capacity exceeded")
 )
@@ -35,13 +35,13 @@ const (
 
 func ValidateName(kind, value string) error {
 	if !ValidName(value) {
-		return fmt.Errorf("%w: %s", ErrInvalid, kind)
+		return fmt.Errorf("%w: %s %.64q must have 1 to %d bytes of UTF-8 without spaces and control characters", ErrInvalid, kind, value, MaxNameBytes)
 	}
 	return nil
 }
 
-func (id InstallationID) Validate() error { return ValidateName("installation identity", string(id)) }
-func (id UnitID) Validate() error         { return ValidateName("unit identity", string(id)) }
-func (p Profile) Validate() error         { return ValidateName("execution profile", string(p)) }
+func (id InstallationID) Validate() error { return ValidateName("installation ID", string(id)) }
+func (id UnitID) Validate() error         { return ValidateName("unit ID", string(id)) }
+func (p Profile) Validate() error         { return ValidateName("profile", string(p)) }
 func (id InstallationID) String() string  { return string(id) }
 func (id UnitID) String() string          { return string(id) }

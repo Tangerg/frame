@@ -69,17 +69,17 @@ func (wire *wireModel) admit(target reflect.Type) error {
 	switch model.Kind() {
 	case reflect.Slice, reflect.Array:
 		if model.Elem().Kind() == reflect.Uint8 {
-			return fmt.Errorf("value: %s requires an explicit string or array encoding", model)
+			return fmt.Errorf("value: %s could be text or an array of numbers; use []byte or another element type", model)
 		}
 		return wire.admit(model.Elem())
 	case reflect.Map:
 		key := model.Key()
 		if key.Kind() != reflect.String {
-			return fmt.Errorf("value: %s requires string object keys", model)
+			return fmt.Errorf("value: the keys of %s must be strings", model)
 		}
 		if encoderFor(key) != noCodec || decoderFor(key) != noCodec ||
 			reflect.PointerTo(key).Implements(reflect.TypeFor[stringEnumerator]()) {
-			return fmt.Errorf("value: %s requires string keys without custom codecs or enums", model)
+			return fmt.Errorf("value: the keys of %s must be plain strings without a marshaler or an enum", model)
 		}
 		return wire.admit(model.Elem())
 	case reflect.Struct:
@@ -95,7 +95,7 @@ func (wire *wireModel) admit(target reflect.Type) error {
 		reflect.Float32, reflect.Float64:
 		return nil
 	default:
-		return fmt.Errorf("value: unsupported value type %s", model)
+		return fmt.Errorf("value: %s has no JSON form", model)
 	}
 }
 
@@ -141,7 +141,7 @@ func decoderFor(target reflect.Type) codecKind {
 
 func (s *typeShape) addFields(owner reflect.Type, visiting map[reflect.Type]bool, selectors map[string]bool) error {
 	if visiting[owner] {
-		return fmt.Errorf("value: recursive embedding of %s", owner)
+		return fmt.Errorf("value: %s embeds itself", owner)
 	}
 	visiting[owner] = true
 	defer delete(visiting, owner)
@@ -163,7 +163,7 @@ func (s *typeShape) addFields(owner reflect.Type, visiting map[reflect.Type]bool
 			}
 		case name != "":
 			if _, duplicate := s.byName[name]; duplicate || selectors[field.Name] {
-				return fmt.Errorf("value: ambiguous field %s.%s", owner, field.Name)
+				return fmt.Errorf("value: field %s.%s has the same name as another field", owner, field.Name)
 			}
 			selectors[field.Name] = true
 			s.byName[name] = len(s.fields)
@@ -171,7 +171,7 @@ func (s *typeShape) addFields(owner reflect.Type, visiting map[reflect.Type]bool
 		}
 	}
 	if !hasDeclaration {
-		return fmt.Errorf("value: %s has no encoded fields; use an explicit codec or ignore its fields", owner)
+		return fmt.Errorf(`value: %s has no exported fields; give it a marshaler, or tag its fields json:"-"`, owner)
 	}
 	return nil
 }
@@ -180,12 +180,12 @@ func embeddedType(owner reflect.Type, field reflect.StructField) (reflect.Type, 
 	embedded := field.Type
 	if embedded.Kind() == reflect.Pointer {
 		if !field.IsExported() {
-			return nil, fmt.Errorf("value: field %s.%s: embedded pointer must be exported", owner, field.Name)
+			return nil, fmt.Errorf("value: field %s.%s: a pointer to an unexported struct cannot be embedded", owner, field.Name)
 		}
 		embedded = embedded.Elem()
 	}
 	if embedded.Kind() != reflect.Struct || encoderFor(embedded) != noCodec || decoderFor(embedded) != noCodec {
-		return nil, fmt.Errorf("value: field %s.%s: embedding requires a plain struct", owner, field.Name)
+		return nil, fmt.Errorf("value: field %s.%s: only a struct without a marshaler can be embedded", owner, field.Name)
 	}
 	return embedded, nil
 }

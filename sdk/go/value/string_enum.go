@@ -34,7 +34,7 @@ func ProjectStringEnums(raw []byte) ([]StringEnumeration, error) {
 		}
 		members, err := stringEnum(schema, scalarWork[document.graph.paths[pointer]])
 		if err != nil {
-			return nil, fmt.Errorf("portable: string enum %q: %w", pointer, err)
+			return nil, fmt.Errorf("value: the values of the schema at %q: %w", pointer, err)
 		}
 		if members != nil {
 			enumerations = append(enumerations, StringEnumeration{Pointer: pointer, Values: members})
@@ -49,7 +49,7 @@ func stringEnum(schema *jsonschema.Schema, work int) ([]string, error) {
 		return nil, nil
 	}
 	if len(candidates) > 0 && work > PortableLimits().MaxValidationWork {
-		return nil, NewLimitError("schema validation work", PortableLimits().MaxValidationWork)
+		return nil, NewLimitError(validationWork, PortableLimits().MaxValidationWork)
 	}
 	members := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {

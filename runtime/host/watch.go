@@ -38,10 +38,10 @@ func (h *hostState) Watch(ctx context.Context, realm RealmID, points ...frame.Co
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if h.lifetime.IsClosing() {
-			return frame.ErrClosed
+			return errHostClosed
 		}
 		if len(h.catalog.watches) >= h.limits.MaxWatches {
-			return fmt.Errorf("%w: active watches", frame.ErrCapacity)
+			return fmt.Errorf("%w: MaxWatches is %d", frame.ErrCapacity, h.limits.MaxWatches)
 		}
 		var err error
 		snapshot, err = h.snapshotLocked(realm, points)
@@ -113,7 +113,7 @@ func (w Watch) Close() {
 // Otherwise it says why the stream ended.
 func (w Watch) Err() error {
 	if w.subscription == nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the Watch is empty", frame.ErrInvalid)
 	}
 	if w.subscription.host.Load() != nil {
 		return nil

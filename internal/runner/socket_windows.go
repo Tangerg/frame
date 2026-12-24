@@ -51,7 +51,7 @@ func dialControl(ctx context.Context, path string) (net.Conn, error) {
 		return nil, errors.Join(err, connection.Close())
 	}
 	if !owner.Equals(user) {
-		return nil, errors.Join(errors.New("runner: untrusted control pipe owner"), connection.Close())
+		return nil, errors.Join(errors.New("runner: the control pipe belongs to another user"), connection.Close())
 	}
 	return connection, nil
 }

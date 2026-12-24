@@ -52,10 +52,10 @@ func (r *eventRoute) releaseResourcesLocked() {
 
 func (h *hostState) NewEventRoute(ctx context.Context, sourceUse, receiverUse Use, source, receiver frame.ExportRef) (EventRoute, error) {
 	if !h.useDomain.Owns(sourceUse.Lifetime()) || !h.useDomain.Owns(receiverUse.Lifetime()) {
-		return EventRoute{}, frame.ErrInvalid
+		return EventRoute{}, errNoUse
 	}
 	if source.Contract.Kind != frame.EventKind || source.Contract != receiver.Contract {
-		return EventRoute{}, frame.ErrContractMismatch
+		return EventRoute{}, fmt.Errorf("%w: an event route needs two exports of the same event", frame.ErrContractMismatch)
 	}
 	route := &eventRoute{source: source, receiver: receiver, sourceUse: sourceUse.borrow, receiverUse: receiverUse.borrow}
 	err := h.admission.Admit(ctx, func(context.Context) error {
@@ -77,13 +77,13 @@ func (h *hostState) admitRouteLocked(route *eventRoute) error {
 		return err
 	}
 	if route.sourceUse.publication(route.source) == nil || route.receiverUse.publication(route.receiver) == nil {
-		return frame.ErrContractMismatch
+		return fmt.Errorf("%w: an export of the event route is not in its use", frame.ErrContractMismatch)
 	}
 	if route.sourceUse.realm != route.receiverUse.realm && route.source.Contract.Mode == frame.NativeMode {
-		return frame.ErrContractMismatch
+		return fmt.Errorf("%w: the native event %s cannot leave its realm", frame.ErrContractMismatch, route.source.Contract)
 	}
 	if len(h.routes) >= h.limits.MaxEventRoutes {
-		return fmt.Errorf("%w: event routes", frame.ErrCapacity)
+		return fmt.Errorf("%w: MaxEventRoutes is %d", frame.ErrCapacity, h.limits.MaxEventRoutes)
 	}
 	return nil
 }
@@ -123,10 +123,10 @@ func (h *hostState) validateRouteUsesLocked(route *eventRoute) error {
 
 func (h *hostState) liveRouteLocked(token EventRoute) (*eventRoute, error) {
 	if token.route == nil {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: the EventRoute is empty", frame.ErrInvalid)
 	}
 	if _, live := h.routes[token.route]; !live {
-		return nil, frame.ErrClosed
+		return nil, fmt.Errorf("%w: the event route", frame.ErrClosed)
 	}
 	return token.route, h.validateRouteUsesLocked(token.route)
 }
@@ -145,10 +145,10 @@ func (h *hostState) ValidateEventRoute(ctx context.Context, route EventRoute) er
 // It also fails when one of the Uses ended before receive returned.
 func DeliverEvent[T any](ctx context.Context, host Host, route EventRoute, event frame.Event[T], payload T, receive func(context.Context, T) error) error {
 	if !host.Valid() || !route.Valid() || event.Ref() == (frame.ContractRef{}) || receive == nil {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: DeliverEvent needs a Host, an EventRoute, an Event and a callback", frame.ErrInvalid)
 	}
 	if route.Source().Contract != event.Ref() {
-		return frame.ErrContractMismatch
+		return fmt.Errorf("%w: the route carries %s, not %s", frame.ErrContractMismatch, route.Source().Contract, event.Ref())
 	}
 	delivery, err := host.enterRoute(ctx, route, event.Ref(), reflect.TypeFor[T]())
 	if err != nil {
@@ -203,7 +203,7 @@ func (h *hostState) enterRoute(ctx context.Context, token EventRoute, event fram
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if admitted := h.contracts.lookup(event); admitted == nil || admitted.ValueType != payloadType {
-		return nil, frame.ErrContractMismatch
+		return nil, fmt.Errorf("%w: event %s is not registered with payload type %s", frame.ErrContractMismatch, event, payloadType)
 	}
 	route, err := h.liveRouteLocked(token)
 	if err != nil {

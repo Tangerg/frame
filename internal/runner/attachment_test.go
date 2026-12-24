@@ -405,8 +405,8 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 			}
 		}
 	}
-	if identity, err := client.Identity(ctx); err != nil || identity.ID != request.RunnerID {
-		t.Fatalf("child exit closed its runner: %+v %v", identity, err)
+	if identity, err := client.Identity(ctx); err != nil || identity != request.RunnerID {
+		t.Fatalf("child exit closed its runner: %s %v", identity, err)
 	}
 	testcheck.NoError(t, server.Close())
 	for _, method := range attachMethods {

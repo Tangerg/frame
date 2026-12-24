@@ -25,11 +25,11 @@ func connectedService(t *testing.T, implementation frame.Implementation) (frame.
 	delivery := &Deliveries{}
 	left := NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (value.JSON, error) {
 		return delivery.Receive(ctx, raw)
-	})
+	}, silent)
 	var right *Peer
 	right = NewPeer(spec.MaxFrameBytes, func(ctx context.Context, _ string, raw jsontext.Value) (value.JSON, error) {
 		return DispatchCall(ctx, right, bound, raw)
-	})
+	}, silent)
 	startTestPeers(t, left, right)
 	client, err := RemoteService(left, testHandle, contract, delivery)
 	testcheck.NoError(t, err)
@@ -146,7 +146,7 @@ func TestRejectionBeforeHandlerDoesNotClaimAnUnknownEffect(t *testing.T) {
 	}
 	var result value.JSON
 	err = client.Request(t.Context(), spec.Methods.Call, callParams{Handle: testHandle, Member: "undeclared", Input: input}, &result)
-	if err == nil || errors.Is(err, frame.ErrOutcomeUnknown) {
+	if err == nil || errors.Is(err, frame.ErrOutcomeUnknown) || !strings.Contains(err.Error(), "undeclared") {
 		t.Fatalf("framework pre-dispatch rejection: %v", err)
 	}
 }

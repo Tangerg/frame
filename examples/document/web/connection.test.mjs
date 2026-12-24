@@ -337,7 +337,37 @@ test("a failed run shows the task that the server stored", async (t) => {
       selectTask("failing");
       await click("run");
       assert.equal(element("error").textContent, "run failed");
+      assert.equal(element("forget-pages").hidden, true);
       assert.equal(element("status").textContent, "failing: failed — no heading");
+    },
+  );
+});
+
+test("the page offers to forget closed pages when they block the server", async (t) => {
+  let blocked = true;
+  await withApplication(
+    t,
+    (request, next) => {
+      if (request.path === "/api/pages/forget") {
+        blocked = false;
+        return Response.json(null);
+      }
+      if (request.path === "/api/queue" && blocked)
+        return Response.json({ code: "preview_unreleased", error: "a page is gone" }, { status: 503 });
+      return next();
+    },
+    async ({ click, element, requests, credentials }) => {
+      await click("connect");
+      assert.equal(element("forget-pages").hidden, true);
+      await click("queue");
+      assert.equal(element("error").textContent, "a page is gone");
+      assert.equal(element("forget-pages").hidden, false);
+      await click("forget-pages");
+      assert.equal(element("error").textContent, "");
+      assert.equal(element("forget-pages").hidden, true);
+      assert.deepEqual(requests.find(({ path }) => path === "/api/pages/forget").body, { open: credentials.realm });
+      await click("queue");
+      assert.match(element("status").textContent, /: queued$/);
     },
   );
 });

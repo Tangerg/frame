@@ -51,7 +51,7 @@ func run() error {
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(caPEM) {
-		return errors.New("no CA certificate in trust store")
+		return fmt.Errorf("%s has no CA certificate", *ca)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -63,7 +63,7 @@ func run() error {
 		}
 		block, _ := pem.Decode(clientPEM)
 		if block == nil || block.Type != "CERTIFICATE" {
-			return errors.New("authorized client file must contain a certificate")
+			return fmt.Errorf("%s has no certificate", *allowed)
 		}
 		client, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
@@ -77,7 +77,7 @@ func run() error {
 	case "client":
 		return inspect(ctx, *address, remote.ClientTLS{ServerName: *name, RootCAs: roots, Identity: identity}, *label, *input)
 	default:
-		return errors.New("mode must be server or client")
+		return errors.New("-mode is server or client")
 	}
 }
 
@@ -120,7 +120,7 @@ func inspect(ctx context.Context, address string, credentials remote.ClientTLS, 
 		return err
 	}
 	if len(input) > maxTextBytes {
-		return errors.New("input exceeds 64 KiB")
+		return fmt.Errorf("%s has more than %d bytes", path, maxTextBytes)
 	}
 	client, err := remoteauthor.Open(ctx, address, credentials, label)
 	if err != nil {

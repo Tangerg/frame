@@ -113,7 +113,7 @@ func (c *CloseCauses) snapshot() *closeCauseReport {
 
 func (c *CloseCauses) Err() error {
 	if c == nil {
-		return ErrInvalid
+		return fmt.Errorf("%w: the CloseCauses is nil", ErrInvalid)
 	}
 	if report := c.snapshot(); report != nil {
 		return report

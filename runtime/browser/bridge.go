@@ -65,29 +65,32 @@ const (
 )
 
 func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
-	if !config.Host.Valid() || lo.IsNil(config.Source) || config.Remote != nil && lo.IsNil(config.Remote) {
-		return nil, frame.ErrInvalid
+	if !config.Host.Valid() || lo.IsNil(config.Source) {
+		return nil, fmt.Errorf("%w: BridgeConfig needs a Host and a Source", frame.ErrInvalid)
+	}
+	if config.Remote != nil && lo.IsNil(config.Remote) {
+		return nil, fmt.Errorf("%w: BridgeConfig.Remote is a nil pointer", frame.ErrInvalid)
 	}
 	store, ok := config.Host.Durable().(sqlite.Store)
 	if !ok {
-		return nil, fmt.Errorf("%w: browser bridge requires a SQLite host authority", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: a Bridge needs a Host with a SQLite store", frame.ErrInvalid)
 	}
 	var err error
-	if config.MaxRealms, err = frame.ResolveLimit("browser realms", config.MaxRealms, defaultMaxRealms); err != nil {
+	if config.MaxRealms, err = frame.ResolveLimit("MaxRealms", config.MaxRealms, defaultMaxRealms); err != nil {
 		return nil, err
 	}
-	if config.MaxPending, err = frame.ResolveLimit("browser pending executions", config.MaxPending, defaultMaxPending); err != nil {
+	if config.MaxPending, err = frame.ResolveLimit("MaxPending", config.MaxPending, defaultMaxPending); err != nil {
 		return nil, err
 	}
-	if config.MaxMessageBytes, err = frame.ResolveLimit("browser message bytes", config.MaxMessageBytes, defaultMaxMessageBytes); err != nil {
+	if config.MaxMessageBytes, err = frame.ResolveLimit("MaxMessageBytes", config.MaxMessageBytes, defaultMaxMessageBytes); err != nil {
 		return nil, err
 	}
 	for _, point := range config.Points {
 		if err := point.Validate(); err != nil {
-			return nil, fmt.Errorf("browser: configured point: %w", err)
+			return nil, fmt.Errorf("BridgeConfig.Points: %w", err)
 		}
 		if point.Kind != frame.PointKind {
-			return nil, fmt.Errorf("%w: browser configured point requires a point contract", frame.ErrInvalid)
+			return nil, fmt.Errorf("%w: %s in BridgeConfig.Points is not a point", frame.ErrInvalid, point)
 		}
 	}
 	bridge := &Bridge{
@@ -98,7 +101,7 @@ func NewBridge(ctx context.Context, config BridgeConfig) (*Bridge, error) {
 		openings: make(map[string]*realmOpening),
 		sessions: make(map[framehost.RealmID]*realmSession),
 	}
-	if err := bridge.recoverDocuments(ctx); err != nil {
+	if err := bridge.settleDestroyedDocuments(ctx); err != nil {
 		return nil, err
 	}
 	return bridge, nil

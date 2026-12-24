@@ -3,12 +3,13 @@ package frame
 import (
 	"context"
 	"errors"
+	"fmt"
 	"unicode/utf8"
 )
 
 const ConflictCode = "command_conflict"
 
-var ErrConflict = errors.New("frame: command identity conflicts with the original request")
+var ErrConflict = errors.New("frame: the command ID is already used for a different request")
 
 // Refusal is a definite answer that the request was not performed. Transports
 // deliver it unchanged. Every other handler failure leaves the outcome
@@ -26,7 +27,7 @@ func (r *Refusal) Is(target error) bool {
 
 func (r Refusal) Validate() error {
 	if !ValidName(r.Code) || !utf8.ValidString(r.Message) {
-		return errors.New("frame: refusal needs a bounded code and a valid message")
+		return errors.New("frame: a refusal needs a code of 1 to 256 bytes without spaces, and a message in UTF-8")
 	}
 	return nil
 }
@@ -80,5 +81,5 @@ func handlerFailure(err error) error {
 	if refusal, refused := RefusalOf(err); refused {
 		return refusal
 	}
-	return errors.Join(ErrOutcomeUnknown, err)
+	return fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
 }

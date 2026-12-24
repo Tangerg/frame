@@ -1,4 +1,4 @@
-import { RealmError } from "./error.js";
+import { contractText, RealmError } from "./error.js";
 import { captureProtocol } from "../protocol-capture.js";
 import { Point, sameContract } from "@frame/sdk";
 import { parseJSON } from "@frame/sdk/json";
@@ -34,8 +34,8 @@ export function select<M, V>(
 ): Selection {
   const captured = captureProtocol("Snapshot", snapshot);
   if (!captured.reads.some((read) => sameContract(read.point, point.ref)))
-    throw new RealmError("contract_mismatch", "point was not read by this host snapshot");
-  if (!rule) throw new TypeError("selection rule must have an explicit identity");
+    throw new RealmError("contract_mismatch", `the snapshot does not contain the point ${contractText(point.ref)}`);
+  if (!rule) throw new TypeError("the selection rule needs a name");
   const choices = Object.freeze(
     captured.candidates
       .filter((candidate) => sameContract(candidate.source.contract, point.ref))
@@ -47,7 +47,7 @@ export function select<M, V>(
   const seen = new Set<Choice<M>>();
   for (const entry of choose(choices)) {
     if (!choices.includes(entry) || seen.has(entry))
-      throw new RealmError("stale_binding", "selection contains a foreign or repeated candidate");
+      throw new RealmError("stale_binding", `the rule ${rule} chose a member twice or one that it did not receive`);
     seen.add(entry);
     publicationIds.push(entry.candidate.publicationId);
   }

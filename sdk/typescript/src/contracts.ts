@@ -15,7 +15,7 @@ export function validContractRef(ref: Partial<Record<keyof ContractRef, unknown>
 function checked(ref: ContractRef, kind: ContractRef["kind"]): ContractRef {
   const captured = captureContractRef(ref);
   if (!validContractRef(captured) || captured.kind !== kind) {
-    throw new FrameError("contract_mismatch", "invalid published contract reference");
+    throw new FrameError("contract_mismatch", `the reference does not belong to a published ${kind} contract`);
   }
   return captured;
 }

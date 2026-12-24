@@ -2,7 +2,6 @@ package main
 
 import (
 	"embed"
-	json "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,16 +27,16 @@ func runNew(args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 || *destination == "" {
-		return fmt.Errorf("%w: provide --out, --module (domain/path), and a v0 module version", frame.ErrInvalid)
+		return fmt.Errorf("%w: provide --out and --module", frame.ErrInvalid)
 	}
 	if err := module.CheckPath(*projectModule); err != nil {
 		return fmt.Errorf("%w: project module: %w", frame.ErrInvalid, err)
 	}
 	if *projectModule == artifactModule {
-		return fmt.Errorf("%w: the project module must differ from Frame's module", frame.ErrInvalid)
+		return fmt.Errorf("%w: --module must not be the module of Frame", frame.ErrInvalid)
 	}
 	if semver.Canonical(*version) != *version || semver.Major(*version) != "v0" {
-		return fmt.Errorf("%w: Frame requires a canonical v0 module version", frame.ErrInvalid)
+		return fmt.Errorf("%w: --version must be a full v0 version, such as v0.1.0", frame.ErrInvalid)
 	}
 	entries, err := starter.ReadDir(".")
 	if err != nil {
@@ -72,7 +71,7 @@ func runNew(args []string, output io.Writer) error {
 	if err := write("go.mod", moduleFile); err != nil {
 		return err
 	}
-	return json.MarshalWrite(output, struct {
+	return writeJSON(output, struct {
 		Directory    string `json:"directory"`
 		Module       string `json:"module"`
 		FrameVersion string `json:"frameVersion"`

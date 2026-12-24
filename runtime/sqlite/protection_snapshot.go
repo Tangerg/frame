@@ -101,15 +101,15 @@ func (s *storeAuthority) ExecutionDependencies(ctx context.Context) ([]frame.Rel
 	return frame.CompactReleases(dependencies), nil
 }
 
-func requiresProtectionRecovery(ctx context.Context, tx Reader) (bool, error) {
-	var required bool
+func exitsOwed(ctx context.Context, tx Reader) (bool, error) {
+	var owed bool
 	if err := visitRecords(ctx, tx, orderedAttempts, (*protectedRecord).attempt, func(record framehost.AttemptRecord) {
-		required = required || record.State().Pending()
+		owed = owed || record.State().Pending()
 	}); err != nil {
 		return false, err
 	}
 	err := visitRecords(ctx, tx, orderedUses, (*protectedRecord).use, func(record UseRecord) {
-		required = required || !record.Released()
+		owed = owed || !record.Released()
 	})
-	return required, err
+	return owed, err
 }

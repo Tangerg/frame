@@ -103,7 +103,7 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 	defer func() {
 		if prepared == nil {
 			if err == nil {
-				err = fmt.Errorf("%w: binding preparation planning interrupted", ErrUnavailable)
+				err = fmt.Errorf("%w: the preparation was interrupted", ErrUnavailable)
 			}
 			preparation.abandon(err)
 		}
@@ -111,7 +111,7 @@ func (h *hostState) planPreparation(ctx context.Context, realm RealmID, scope pr
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.lifetime.IsClosing() {
-		return nil, frame.ErrClosed
+		return nil, errHostClosed
 	}
 	for _, bound := range binding.Units {
 		instance, isNew, err := preparation.planInstanceLocked(bound)
@@ -170,7 +170,7 @@ func (p *bindingPreparation) checkUseOwner(owner frame.Lifetime) error {
 func (p *bindingPreparation) captureLocked() (*capturedPlan, error) {
 	for _, instance := range p.instances {
 		if !instance.isCurrentLocked() {
-			return nil, ErrStaleBinding
+			return nil, instance.ended()
 		}
 	}
 	plan := newCapturedPlan(planHeader{owner: p.host.domain, realm: p.realm, binding: p.binding}, len(p.binding.Roots))
@@ -222,7 +222,7 @@ func (p *bindingPreparation) planInstanceLocked(bound UnitBinding) (*unitInstanc
 			return original, false, nil
 		}
 		if outcome, _ := original.lifetime.CloseOutcome(); !outcome.Released {
-			return nil, false, fmt.Errorf("%w: original unit has not proved resource release", ErrInUse)
+			return nil, false, fmt.Errorf("%w: the last instance of unit %s has not released its resources", ErrInUse, bound.Source)
 		}
 	}
 	h.nextGeneration++

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 
 	"github.com/Tangerg/frame/runtime/browser"
@@ -23,6 +24,21 @@ type DocumentRef struct {
 	Path     string       `json:"path"`
 	Revision value.Digest `json:"revision"`
 }
+
+func (r DocumentRef) validate() error {
+	if r.Revision.IsZero() {
+		return fmt.Errorf("%w: the reference to the document %q has no digest", frame.ErrInvalid, r.Path)
+	}
+	return validateDocumentPath(r.Path)
+}
+
+func validateDocumentPath(path string) error {
+	if !fs.ValidPath(path) || path == "." {
+		return fmt.Errorf("%w: %q is not the path of a file inside the document directory", frame.ErrInvalid, path)
+	}
+	return nil
+}
+
 type Converted struct {
 	HTML  string `json:"html"`
 	Title string `json:"title"`

@@ -36,7 +36,7 @@ func (b *Bridge) Snapshot(ctx context.Context, token string, points []frame.Cont
 func (b *Bridge) readCatalog(ctx context.Context, realm framehost.RealmID, points []frame.ContractRef) (framehost.Snapshot, error) {
 	for _, point := range points {
 		if !lo.HasKey(b.points, point) {
-			return framehost.Snapshot{}, frame.ErrContractMismatch
+			return framehost.Snapshot{}, tell(frame.ErrContractMismatch, "pages cannot read the point %s; BridgeConfig.Points does not contain it", point)
 		}
 	}
 	return b.config.Host.Snapshot(ctx, realm, points...)
@@ -64,7 +64,7 @@ func (b *Bridge) capture(ctx context.Context, realm framehost.RealmID, request A
 			return framehost.BindingPlan{}, err
 		}
 		if current != read {
-			return framehost.BindingPlan{}, framehost.ErrStaleBinding
+			return framehost.BindingPlan{}, tell(framehost.ErrStaleBinding, "the point %s has changed; read it again and choose again", read.Point)
 		}
 		for _, member := range members {
 			published[member.ID()] = member
@@ -76,7 +76,7 @@ func (b *Bridge) capture(ctx context.Context, realm framehost.RealmID, request A
 		for _, id := range choice.PublicationIDs {
 			member, found := published[id]
 			if !found {
-				return framehost.BindingPlan{}, framehost.ErrStaleBinding
+				return framehost.BindingPlan{}, tell(frame.ErrInvalid, "%.64q is not a member of the points that the request has read", id)
 			}
 			chosen = append(chosen, member)
 		}

@@ -51,11 +51,13 @@ func PortableLimits() PortableProfileLimits {
 	}
 }
 
-var ErrLimit = errors.New("portable: profile limit exceeded")
+var ErrLimit = errors.New("value: limit exceeded")
 
 func NewLimitError(name string, maximum int) error {
-	return fmt.Errorf("%w: %s exceeds %d", ErrLimit, name, maximum)
+	return fmt.Errorf("%w: %s must not exceed %d", ErrLimit, name, maximum)
 }
+
+var errNotOneValue = errors.New("value: there must be exactly one JSON value")
 
 type jsonSize struct {
 	nodes, depth, keys, equality int
@@ -89,7 +91,7 @@ func valueBudget() jsonBudget {
 
 func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 	if len(raw) > budget.maxBytes {
-		return jsonSize{}, NewLimitError("descriptor bytes", budget.maxBytes)
+		return jsonSize{}, NewLimitError("the bytes of a descriptor", budget.maxBytes)
 	}
 	counter := jsonCounter{maxNodes: budget.maxNodes, maxDepth: PortableLimits().MaxJSONDepth}
 	decoder := openDocument(raw)
@@ -110,7 +112,7 @@ func checkJSON(raw []byte, budget jsonBudget) (jsonSize, error) {
 		}
 		if err == io.EOF {
 			if counter.size.nodes == 0 || len(counter.stack) != 0 {
-				return jsonSize{}, errors.New("portable: one complete JSON value is required")
+				return jsonSize{}, errNotOneValue
 			}
 			return counter.size, nil
 		}
@@ -193,15 +195,15 @@ func (c *jsonCounter) enterValue() error {
 		parent.children++
 		parent.key = parent.kind == '{'
 	} else if c.size.nodes > 0 {
-		return errors.New("portable: only one JSON value is permitted")
+		return errNotOneValue
 	}
 	c.size.nodes++
 	if c.size.nodes > c.maxNodes {
-		return NewLimitError("JSON value nodes", c.maxNodes)
+		return NewLimitError("the number of JSON values", c.maxNodes)
 	}
 	depth := len(c.stack) + 1
 	if depth > c.maxDepth {
-		return NewLimitError("JSON depth", c.maxDepth)
+		return NewLimitError("the depth of a JSON value", c.maxDepth)
 	}
 	c.size.depth = max(c.size.depth, depth)
 	c.size.weight++
@@ -211,7 +213,7 @@ func (c *jsonCounter) enterValue() error {
 func checkNumber(number string) error {
 	limits := PortableLimits()
 	if len(number) > limits.MaxNumberBytes {
-		return NewLimitError("number literal bytes", limits.MaxNumberBytes)
+		return NewLimitError("the bytes of a number", limits.MaxNumberBytes)
 	}
 	index := strings.IndexAny(number, "eE")
 	if index == -1 {
@@ -221,7 +223,7 @@ func checkNumber(number string) error {
 	exponent = strings.TrimLeft(exponent, "0")
 	maximum := strconv.Itoa(limits.MaxAbsExponent)
 	if len(exponent) > len(maximum) || len(exponent) == len(maximum) && exponent > maximum {
-		return NewLimitError("absolute number exponent", limits.MaxAbsExponent)
+		return NewLimitError("the exponent of a number", limits.MaxAbsExponent)
 	}
 	return nil
 }
@@ -237,7 +239,7 @@ type descriptorBuffer struct{ bytes.Buffer }
 
 func (b *descriptorBuffer) Write(value []byte) (int, error) {
 	if len(value) > PortableLimits().MaxDescriptorBytes-b.Len() {
-		return 0, NewLimitError("descriptor bytes", PortableLimits().MaxDescriptorBytes)
+		return 0, NewLimitError("the bytes of a descriptor", PortableLimits().MaxDescriptorBytes)
 	}
 	return b.Buffer.Write(value)
 }

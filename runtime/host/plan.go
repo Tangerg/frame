@@ -28,7 +28,7 @@ func (p BindingPlan) Realm() RealmID {
 func (p BindingPlan) declared() (*declaredPlan, error) {
 	declared, ok := p.plan.(*declaredPlan)
 	if !ok {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: only a plan that Host.Plan returned can start units", frame.ErrInvalid)
 	}
 	return declared, nil
 }
@@ -95,7 +95,7 @@ func newCapturedPlan(header planHeader, count int) *capturedPlan {
 func (p *capturedPlan) includeMember(member *catalogMember) error {
 	unit := member.source.UnitRef
 	if id, exists := p.roots[unit]; exists && id != member.instanceID {
-		return fmt.Errorf("%w: multiple executions of %s", ErrAmbiguous, unit)
+		return fmt.Errorf("%w: the plan names two instances of unit %s", ErrAmbiguous, unit)
 	}
 	p.roots[unit] = member.instanceID
 	p.index.bySource[exportKeyOf(member.source)] = len(p.rootPublications)
@@ -115,7 +115,7 @@ func (p BindingPlan) RootInstance() (string, error) {
 			return id, nil
 		}
 	}
-	return "", frame.ErrInvalid
+	return "", fmt.Errorf("%w: the plan does not have exactly one running root unit", frame.ErrInvalid)
 }
 
 // Snapshot is plain data: it does not admit the plan. Before a business record
@@ -123,7 +123,7 @@ func (p BindingPlan) RootInstance() (string, error) {
 func (p BindingPlan) Snapshot() (BindingSnapshot, error) {
 	switch plan := p.plan.(type) {
 	case nil:
-		return BindingSnapshot{}, frame.ErrInvalid
+		return BindingSnapshot{}, errNoPlan
 	case *capturedPlan:
 		if plan.reconstructionError != nil {
 			return BindingSnapshot{}, plan.reconstructionError
@@ -143,12 +143,12 @@ type selectionRule struct {
 // different bindings.
 func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error) {
 	if !snapshot.Valid() {
-		return BindingPlan{}, frame.ErrInvalid
+		return BindingPlan{}, errNoSnapshot
 	}
 	count := 0
 	for _, selection := range selections {
 		if selection.snapshot != snapshot.catalogSnapshot {
-			return BindingPlan{}, frame.ErrInvalid
+			return BindingPlan{}, fmt.Errorf("%w: a selection was made from another Snapshot", frame.ErrInvalid)
 		}
 		count += len(selection.members)
 	}
@@ -172,7 +172,7 @@ func Capture(snapshot Snapshot, selections ...SelectionRef) (BindingPlan, error)
 					units[unit.Source] = unit
 					graph.Units = append(graph.Units, unit)
 				} else if !previous.equal(unit) {
-					return BindingPlan{}, fmt.Errorf("%w: incompatible setup bindings", frame.ErrInvalid)
+					return BindingPlan{}, fmt.Errorf("%w: two selected members use unit %s with different providers or configurations", frame.ErrInvalid, unit.Source)
 				}
 			}
 		}
@@ -203,10 +203,10 @@ func (h *hostState) ValidatePlanUnder(ctx context.Context, plan BindingPlan) (Bi
 
 func (h *hostState) validatePlanLocked(plan admissionPlan) error {
 	if plan == nil || plan.header().owner != h.domain {
-		return ErrStaleBinding
+		return fmt.Errorf("%w: the plan belongs to another Host", ErrStaleBinding)
 	}
 	if h.lifetime.IsClosing() {
-		return frame.ErrClosed
+		return errHostClosed
 	}
 	return plan.validateLocked(h)
 }
@@ -218,7 +218,7 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 			return err
 		}
 		if p.installationGenerations[bound.Source.InstallationID] != installation.scope.Generation() {
-			return fmt.Errorf("%w: installation generation changed for %s", ErrStaleBinding, bound.Source.InstallationID)
+			return fmt.Errorf("%w: installation %s has changed", ErrStaleBinding, bound.Source.InstallationID)
 		}
 		realm, err := h.realmLocked(unit.Declaration, p.realm)
 		if err != nil {
@@ -226,7 +226,7 @@ func (p *declaredPlan) validateLocked(h *hostState) error {
 		}
 		actual := h.resident.current(bound.Source, realm)
 		if actual != nil && !actual.binding.equal(bound) {
-			return fmt.Errorf("%w: unit acquired another setup binding", ErrStaleBinding)
+			return fmt.Errorf("%w: unit %s now runs with other providers or another configuration", ErrStaleBinding, bound.Source)
 		}
 		if prepared := actual != nil && !actual.preparation.pending(); prepared {
 			continue
@@ -253,18 +253,18 @@ func (p *capturedPlan) validateLocked(h *hostState) error {
 	}
 	for ref, revision := range p.catalogReads {
 		if h.catalog.contracts[ref].revision != revision {
-			return ErrStaleBinding
+			return fmt.Errorf("%w: the point %s has changed", ErrStaleBinding, ref)
 		}
 	}
 	for _, id := range p.rootPublications {
 		if h.catalog.live[id] == nil {
-			return ErrStaleBinding
+			return fmt.Errorf("%w: an export of the plan is not published any more", ErrStaleBinding)
 		}
 	}
-	for _, id := range p.roots {
+	for source, id := range p.roots {
 		instance := h.resident.byID[id]
 		if instance == nil {
-			return ErrStaleBinding
+			return fmt.Errorf("%w: the unit %s has ended", ErrStaleBinding, source)
 		}
 		if err := instance.validateServingLocked(); err != nil {
 			return err

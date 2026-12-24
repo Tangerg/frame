@@ -29,19 +29,19 @@ func (c Channel) Close() error {
 func CaptureIdentity(identity tls.Certificate) (tls.Certificate, error) {
 	signer, ok := identity.PrivateKey.(crypto.Signer)
 	if len(identity.Certificate) == 0 || !ok || lo.IsNil(signer) {
-		return tls.Certificate{}, fmt.Errorf("%w: remote identity requires a certificate and signer", frame.ErrInvalid)
+		return tls.Certificate{}, fmt.Errorf("%w: the TLS identity needs a certificate and a private key that can sign", frame.ErrInvalid)
 	}
 	identity.Certificate = lo.Map(identity.Certificate, cloneBytes)
 	leaf, err := x509.ParseCertificate(identity.Certificate[0])
 	if err != nil {
-		return tls.Certificate{}, fmt.Errorf("%w: remote certificate: %w", frame.ErrInvalid, err)
+		return tls.Certificate{}, fmt.Errorf("%w: the certificate of the TLS identity: %w", frame.ErrInvalid, err)
 	}
 	public, err := x509.MarshalPKIXPublicKey(signer.Public())
 	if err != nil {
-		return tls.Certificate{}, fmt.Errorf("%w: remote public key: %w", frame.ErrInvalid, err)
+		return tls.Certificate{}, fmt.Errorf("%w: the private key of the TLS identity: %w", frame.ErrInvalid, err)
 	}
 	if !bytes.Equal(public, leaf.RawSubjectPublicKeyInfo) {
-		return tls.Certificate{}, fmt.Errorf("%w: remote certificate does not match its signer", frame.ErrInvalid)
+		return tls.Certificate{}, fmt.Errorf("%w: the certificate and the private key of the TLS identity do not belong together", frame.ErrInvalid)
 	}
 	identity.Leaf = leaf
 	identity.SupportedSignatureAlgorithms = slices.Clone(identity.SupportedSignatureAlgorithms)

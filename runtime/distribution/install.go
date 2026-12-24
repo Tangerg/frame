@@ -27,9 +27,6 @@ type Installation struct {
 // source again. The Host must share the Store's Admission. The Lease may be
 // closed while Install runs.
 func (l Lease) Install(ctx context.Context, host framehost.Host, config Installation) (record framehost.InstallationRecord, err error) {
-	if l.claim == nil || !host.Valid() {
-		return record, frame.ErrInvalid
-	}
 	if err := config.ID.Validate(); err != nil {
 		return record, err
 	}
@@ -39,11 +36,11 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 	}
 	defer func() { err = errors.Join(err, pin.Close()) }()
 	store, source := pin.claim.store, pin.claim.source
-	if host.Admission() != store.admission {
-		return record, frame.ErrInvalid
+	if !host.Valid() || host.Admission() != store.admission {
+		return record, fmt.Errorf("%w: the Host does not share the Admission of the Store", frame.ErrInvalid)
 	}
 	if source == nil {
-		return record, fmt.Errorf("%w: installation requires original import provenance", ErrUntrusted)
+		return record, fmt.Errorf("%w: a Lease from Acquire has no source to judge; import the release again", ErrUntrusted)
 	}
 	release := pin.Snapshot()
 	definition := frame.Definition{Revision: release.Digest}
@@ -51,7 +48,7 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 	for _, entry := range release.Manifest.Units {
 		unit, e := entry.executableUnit(host, reference, config.Native)
 		if e != nil {
-			return record, fmt.Errorf("distribution: unit %q: %w", entry.ID, e)
+			return record, fmt.Errorf("unit %s: %w", entry.ID, e)
 		}
 		definition.Units = append(definition.Units, unit)
 	}
@@ -60,7 +57,7 @@ func (l Lease) Install(ctx context.Context, host framehost.Host, config Installa
 		return record, err
 	}
 	if err := store.checkTrust(ctx, *source, release); err != nil {
-		return record, errors.Join(ErrUntrusted, err)
+		return record, err
 	}
 	return host.Install(ctx, framehost.InstallationConfig{ID: config.ID, Plugin: plugin, Configuration: config.Configuration, Enabled: config.Enabled})
 }
@@ -69,7 +66,7 @@ func (u Unit) executableUnit(host framehost.Host, reference frame.ReleaseRef, na
 	unit := frame.Unit{Declaration: u.Declaration()}
 	if u.Profile == frame.NativeGo {
 		if native == nil {
-			return frame.Unit{}, framehost.ErrUnavailable
+			return frame.Unit{}, fmt.Errorf("%w: the application must supply its code through Installation.Native", framehost.ErrUnavailable)
 		}
 		fn, err := native(u.ID)
 		if err != nil {
@@ -80,14 +77,14 @@ func (u Unit) executableUnit(host framehost.Host, reference frame.ReleaseRef, na
 	}
 	driver, ok := host.Driver(u.Profile)
 	if !ok {
-		return frame.Unit{}, fmt.Errorf("%w: unsupported profile %s", framehost.ErrUnavailable, u.Profile)
+		return frame.Unit{}, fmt.Errorf("%w: the Host has no driver for the profile %s", framehost.ErrUnavailable, u.Profile)
 	}
 	if validator, ok := driver.(ArchiveDriver); ok {
 		return unit, validator.ValidateArchiveUnit(reference, u.snapshot())
 	}
 	standard, err := u.profileShape()
 	if !standard {
-		return frame.Unit{}, fmt.Errorf("%w: profile %s lacks an archive validator", framehost.ErrUnavailable, u.Profile)
+		return frame.Unit{}, fmt.Errorf("%w: the driver of the profile %s does not implement ArchiveDriver", framehost.ErrUnavailable, u.Profile)
 	}
 	return unit, err
 }

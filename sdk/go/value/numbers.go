@@ -111,18 +111,21 @@ func integerBits(model reflect.Type, raw string) (uint64, error) {
 	if reflect.Zero(model).CanInt() {
 		signed, err := strconv.ParseInt(integer, 10, model.Bits())
 		if err != nil {
-			return 0, fmt.Errorf("value: integer is outside %s: %w", model, err)
+			return 0, fmt.Errorf("value: the integer does not fit %s: %w", model, err)
 		}
 		return uint64(signed), nil
 	}
 	unsigned, err := strconv.ParseUint(integer, 10, model.Bits())
 	if err != nil {
-		return 0, fmt.Errorf("value: integer is outside %s: %w", model, err)
+		return 0, fmt.Errorf("value: the integer does not fit %s: %w", model, err)
 	}
 	return unsigned, nil
 }
 
-var maxIntegerDigits = len(strconv.FormatUint(math.MaxUint64, 10))
+var (
+	maxIntegerDigits    = len(strconv.FormatUint(math.MaxUint64, 10))
+	errNoMachineInteger = errors.New("value: the number is not an integer of at most 64 bits")
+)
 
 func integerDecimal(raw string) (string, error) {
 	if !strings.ContainsAny(raw, ".eE") && raw != "-0" {
@@ -141,19 +144,19 @@ func integerDecimal(raw string) (string, error) {
 	}
 	significant := strings.TrimRight(digits, "0")
 	if len(significant) > maxIntegerDigits {
-		return "", errors.New("value: integer exceeds machine precision")
+		return "", errNoMachineInteger
 	}
 	var exponent int64
 	if exponentText != "" {
 		var err error
 		exponent, err = strconv.ParseInt(exponentText, 10, 64)
 		if err != nil {
-			return "", errors.New("value: exponent cannot produce a machine integer")
+			return "", errNoMachineInteger
 		}
 	}
 	integerExponent := int64(len(fraction) - (len(digits) - len(significant)))
 	if exponent < integerExponent || uint64(exponent)-uint64(integerExponent) > uint64(maxIntegerDigits-len(significant)) {
-		return "", errors.New("value: integer is fractional or exceeds machine precision")
+		return "", errNoMachineInteger
 	}
 	integer := significant + strings.Repeat("0", int(uint64(exponent)-uint64(integerExponent)))
 	if negative {

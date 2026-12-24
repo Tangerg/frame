@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"io/fs"
+	"fmt"
 	"math"
 	"strings"
 
@@ -32,72 +32,63 @@ func readArchive(ctx context.Context, name string, expected *value.Digest, limit
 	}
 	archive := releaseArchive{digest: digest, files: make([]*zip.File, 0, len(reader.File))}
 	paths := pathInventory{}
-	remaining := uint64(limits.MaxExpandedBytes)
+	budget := budget{limits: limits}
 	for _, entry := range reader.File {
 		name := strings.TrimSuffix(entry.Name, "/")
-		mode := entry.Mode()
-		kind := fileEntry
-		switch mode.Type() {
-		case fs.ModeDir:
-			kind = directoryEntry
-		case 0:
-			if mode&specialFileModes != 0 {
-				return releaseArchive{}, frame.ErrInvalid
+		if entry.Mode().IsDir() {
+			if err := paths.admitBounded(name, directoryEntry, limits.MaxEntries); err != nil {
+				return releaseArchive{}, err
 			}
-		default:
-			return releaseArchive{}, frame.ErrInvalid
-		}
-		if err := paths.admitBounded(name, kind, limits.MaxEntries); err != nil {
-			return releaseArchive{}, err
-		}
-		if kind == directoryEntry {
 			continue
 		}
-		size := entry.UncompressedSize64
-		if size > remaining || !limits.admitsCompressionRatio(size, entry.CompressedSize64) {
-			return releaseArchive{}, frame.ErrCapacity
+		if err := admitFile(name, entry.Mode()); err != nil {
+			return releaseArchive{}, err
 		}
-		remaining -= size
+		if err := paths.admitBounded(name, fileEntry, limits.MaxEntries); err != nil {
+			return releaseArchive{}, err
+		}
+		size := entry.UncompressedSize64
+		if err := budget.admit(name, size); err != nil {
+			return releaseArchive{}, err
+		}
+		if !limits.admitsCompressionRatio(size, entry.CompressedSize64) {
+			return releaseArchive{}, fmt.Errorf("%w: the archive makes %q more than %d times smaller", frame.ErrCapacity, name, limits.MaxCompressionRatio)
+		}
 		if isReleaseMetadata(name) {
-			if size > uint64(limits.MaxManifestBytes) {
-				return releaseArchive{}, frame.ErrCapacity
-			}
 			archive.manifest = entry
 		}
 		archive.files = append(archive.files, entry)
 	}
 	if archive.manifest == nil {
-		return releaseArchive{}, errors.Join(ErrIntegrity, fs.ErrNotExist)
+		return releaseArchive{}, fmt.Errorf("%w: the archive has no %s", ErrIntegrity, ManifestName)
 	}
 	return archive, nil
 }
 
 func captureArchive(ctx context.Context, fileName string, limit int64, expected *value.Digest) (_ []byte, _ value.Digest, err error) {
-	var pin value.Digest
-	if expected != nil {
-		pin = *expected
-		if pin.Validate() != nil {
-			return nil, value.Digest{}, frame.ErrInvalid
-		}
-	}
 	file, info, err := localfile.OpenRegular(fileName)
 	if err != nil {
 		return nil, value.Digest{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	if info.Size() > limit {
-		return nil, value.Digest{}, frame.ErrCapacity
+		return nil, value.Digest{}, archiveTooLarge(limit)
 	}
 	data, err := readBounded(ctx, file, info.Size(), limit)
 	if err != nil {
 		return nil, value.Digest{}, err
 	}
 	digest := value.Hash(data)
-	if expected != nil && digest != pin {
-		return nil, value.Digest{}, ErrIntegrity
+	if expected != nil && digest != *expected {
+		return nil, value.Digest{}, fmt.Errorf("%w: the archive has the digest %s, not %s", ErrIntegrity, digest, *expected)
 	}
 	return data, digest, nil
 }
+
+var (
+	errNotArchive       = fmt.Errorf("%w: the file is not a ZIP archive, or it has a comment, several parts or the ZIP64 format", frame.ErrInvalid)
+	errDamagedDirectory = fmt.Errorf("%w: the list of files in the archive is damaged", frame.ErrInvalid)
+)
 
 // zip.NewReader allocates an object for every entry, so the entries are counted
 // first.
@@ -111,29 +102,27 @@ func (l Limits) openArchive(data []byte) (*zip.Reader, error) {
 	}
 	endSize := binary.Size(end)
 	if len(data) < endSize {
-		return nil, frame.ErrInvalid
+		return nil, errNotArchive
 	}
 	endOffset := len(data) - endSize
-	if _, err := binary.Decode(data[endOffset:], binary.LittleEndian, &end); err != nil {
-		return nil, errors.Join(frame.ErrInvalid, err)
-	}
-	if end.Signature != endSignature || end.CommentBytes != 0 || end.Disk != 0 || end.DirectoryDisk != 0 || end.Entries != end.DiskEntries || end.Entries == math.MaxUint16 || end.Offset == math.MaxUint32 || end.Size == math.MaxUint32 || uint64(end.Offset)+uint64(end.Size) != uint64(endOffset) {
-		return nil, frame.ErrInvalid
+	_, err := binary.Decode(data[endOffset:], binary.LittleEndian, &end)
+	if err != nil || end.Signature != endSignature || end.CommentBytes != 0 || end.Disk != 0 || end.DirectoryDisk != 0 || end.Entries != end.DiskEntries || end.Entries == math.MaxUint16 || end.Offset == math.MaxUint32 || end.Size == math.MaxUint32 || uint64(end.Offset)+uint64(end.Size) != uint64(endOffset) {
+		return nil, errNotArchive
 	}
 	if int(end.Entries) > l.MaxEntries {
-		return nil, frame.ErrCapacity
+		return nil, tooManyEntries(l.MaxEntries)
 	}
-	if err := l.checkDirectory(data[end.Offset:endOffset], int(end.Entries)); err != nil {
+	if err := checkDirectory(data[end.Offset:endOffset], int(end.Entries)); err != nil {
 		return nil, err
 	}
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, errors.Join(frame.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	return reader, nil
 }
 
-func (l Limits) checkDirectory(directory []byte, expected int) error {
+func checkDirectory(directory []byte, entries int) error {
 	const headerSignature = 0x02014b50
 	var header struct {
 		Signature                                uint32
@@ -143,32 +132,19 @@ func (l Limits) checkDirectory(directory []byte, expected int) error {
 		Disk, InternalAttributes                 uint16
 		ExternalAttributes, LocalHeaderOffset    uint32
 	}
-	count := 0
-	for len(directory) != 0 {
-		if count == l.MaxEntries {
-			return frame.ErrCapacity
-		}
+	for range entries {
 		fixed, err := binary.Decode(directory, binary.LittleEndian, &header)
 		if err != nil || header.Signature != headerSignature {
-			return frame.ErrInvalid
+			return errDamagedDirectory
 		}
 		width := fixed + int(header.NameBytes) + int(header.ExtraBytes) + int(header.CommentBytes)
 		if width > len(directory) {
-			return frame.ErrInvalid
+			return errDamagedDirectory
 		}
 		directory = directory[width:]
-		count++
 	}
-	if count != expected {
-		return frame.ErrInvalid
+	if len(directory) != 0 {
+		return errDamagedDirectory
 	}
 	return nil
-}
-
-func (l Limits) admitsCompressionRatio(expanded, compressed uint64) bool {
-	if compressed == 0 {
-		return expanded == 0
-	}
-	whole, remainder := expanded/compressed, expanded%compressed
-	return whole < l.MaxCompressionRatio || whole == l.MaxCompressionRatio && remainder == 0
 }

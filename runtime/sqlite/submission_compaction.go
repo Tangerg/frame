@@ -1,6 +1,9 @@
 package sqlite
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 func (o Owner) Compact(ctx context.Context, through uint64) error {
 	if err := o.validate(); err != nil {
@@ -31,7 +34,7 @@ func (o Owner) compactIn(ctx context.Context, tx Executor, requestedThrough *uin
 		return 0, err
 	}
 	if requestedThrough != nil && (*requestedThrough < ledger.compacted || *requestedThrough > ledger.issued) {
-		return 0, ErrUnknownSubmission
+		return 0, fmt.Errorf("%w: %d is not between %d and %d", ErrUnknownSubmission, *requestedThrough, ledger.compacted, ledger.issued)
 	}
 	var unheldThrough uint64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(sequence)-1,?) FROM frame_evidence_references WHERE owner_id=?`, ledger.issued, o.id).Scan(&unheldThrough); err != nil {
@@ -40,7 +43,7 @@ func (o Owner) compactIn(ctx context.Context, tx Executor, requestedThrough *uin
 	through := min(ledger.settledThrough, unheldThrough)
 	if requestedThrough != nil {
 		if *requestedThrough > through {
-			return 0, ErrUnsettled
+			return 0, fmt.Errorf("%w: only submissions up to %d can be dropped, not %d", ErrUnsettled, through, *requestedThrough)
 		}
 		through = *requestedThrough
 	}

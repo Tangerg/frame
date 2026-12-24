@@ -6,6 +6,8 @@ import (
 	"embed"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -91,7 +93,7 @@ func previewDefinition(release distribution.Release) (*frame.Plugin, error) {
 	units := make([]frame.Unit, 0, len(release.Manifest.Units))
 	for _, unit := range release.Manifest.Units {
 		if len(unit.Imports) != 0 {
-			return nil, errors.New("document: built-in preview has no imports")
+			return nil, errors.New("document: the preview must not have imports")
 		}
 		units = append(units, frame.Unit{Declaration: unit.Declaration()})
 	}
@@ -107,12 +109,9 @@ func (s moduleSource) Module(ctx context.Context, binding framehost.UnitBinding)
 	}
 	unit, found := release.Manifest.Unit(binding.Source.UnitID)
 	if !found || unit.Profile != frame.BrowserJS || unit.Module == nil {
-		return browser.Artifact{}, framehost.ErrUnavailable
+		return browser.Artifact{}, fmt.Errorf("%w: the release %s has no browser module for the unit %s", framehost.ErrUnavailable, release.Digest, binding.Source.UnitID)
 	}
-	artifact, found := release.Manifest.Artifact(unit.Module.Entry)
-	if !found {
-		return browser.Artifact{}, framehost.ErrUnavailable
-	}
+	artifact, _ := release.Manifest.Artifact(unit.Module.Entry)
 	location := url.URL{Path: artifactPathPrefix + release.Digest.String() + "/" + artifact.Path}
 	return browser.Artifact{Path: location.String(), Digest: artifact.Digest}, nil
 }
@@ -121,7 +120,7 @@ func (a App) artifact(ctx context.Context, path string) ([]byte, string, error) 
 	release, name, found := strings.Cut(path, "/")
 	preview, err := a.previewInstallation()
 	if !found || err != nil || release != preview.Release.String() {
-		return nil, "", framehost.ErrUnavailable
+		return nil, "", fmt.Errorf("document: no installed release contains %s: %w", path, fs.ErrNotExist)
 	}
 	lease, err := a.content.Acquire(ctx, preview.Release)
 	if err != nil {

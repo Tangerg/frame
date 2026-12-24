@@ -4,7 +4,6 @@ import (
 	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
-	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -16,7 +15,7 @@ import (
 func DecodeValue(raw jsontext.Value, dst any, path string) error {
 	destination := reflect.ValueOf(dst)
 	if !destination.IsValid() || destination.Kind() != reflect.Pointer || destination.IsNil() {
-		return fmt.Errorf("%s: destination must be a non-nil pointer", path)
+		return fmt.Errorf("%s: the destination must be a pointer that is not nil", path)
 	}
 	target := destination.Type().Elem()
 	wire, err := admitTypes(target)
@@ -65,7 +64,7 @@ func (wire *wireModel) validateDocument(raw jsontext.Value, target reflect.Type)
 		return nil
 	}
 	if err == nil {
-		return errors.New("one complete JSON value is required")
+		return errNotOneValue
 	}
 	return err
 }
@@ -135,7 +134,7 @@ func (v *shapeValidator) validate(shape typeShape) error {
 		}
 		if shape.enum != nil {
 			if _, declared := shape.enum[token.String()]; !declared {
-				return v.refuse("is not a declared enum value")
+				return v.refuse("must be one of " + strings.Join(shape.members(), ", "))
 			}
 		}
 	case reflect.Bool:
@@ -177,7 +176,7 @@ func (v *shapeValidator) object(shape typeShape) error {
 		}
 		index, declared := shape.byName[name.String()]
 		if !declared {
-			return v.refuse("is not a declared field")
+			return v.refuse("is not known")
 		}
 		present[index] = true
 		if err := v.validate(v.shapes[shape.fields[index].Type]); err != nil {
@@ -186,7 +185,7 @@ func (v *shapeValidator) object(shape typeShape) error {
 	}
 	for index, field := range shape.fields {
 		if !present[index] && !field.Optional {
-			return &ShapeError{JSONPointer: v.decoder.StackPointer().AppendToken(field.Name), Detail: "is required"}
+			return &ShapeError{JSONPointer: v.decoder.StackPointer().AppendToken(field.Name), Detail: "is missing"}
 		}
 	}
 	return nil

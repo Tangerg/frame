@@ -149,7 +149,7 @@ test(
       after = events.length;
       const clientPath = join(author, "src", "client.ts");
       const client = await readFile(clientPath, "utf8");
-      const adjusted = client.replace("sample document returned HTTP", "sample document request returned HTTP");
+      const adjusted = client.replace("call prepare before query", "call prepare before the query");
       assert.notEqual(adjusted, client);
       await save(clientPath, adjusted);
       const clientReload = await terminal("callable", after);
@@ -232,7 +232,7 @@ test(
       );
       command("query");
       await until(
-        () => events.slice(after).find((event) => event.kind === "error" && event.error.includes("not callable")),
+        () => events.slice(after).find((event) => event.kind === "error" && event.error.includes("not ready yet")),
         () => diagnostics() + "\n" + JSON.stringify(events.slice(after)),
       );
 
@@ -268,7 +268,7 @@ test(
       after = events.length;
       command("query");
       await until(
-        () => events.slice(after).some((event) => event.error?.includes("query already in progress")),
+        () => events.slice(after).some((event) => event.error?.includes("another query is still running")),
         diagnostics,
       );
       after = events.length;
@@ -378,7 +378,7 @@ test(
     after = events.length;
     host.stdin.write("query\n");
     const invalid = await next(after, ({ kind }) => kind === "error");
-    assert.match(invalid.error, /image has no PNG header/);
+    assert.match(invalid.error, /the image is not a PNG file/);
     host.stdin.write("quit\n");
     const [code] = await exited;
     assert.equal(code, 0, diagnostics());

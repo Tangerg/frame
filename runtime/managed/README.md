@@ -23,11 +23,21 @@ the [Frame protocol](../../sdk/go/process/WIRE.md) on its standard streams. Anot
    failed can be repeated.
 
 `Config.Source` returns the `Program` of an approved unit. Put secrets only in
-`Env`: other local users can read the arguments of a process. Its standard error
-is discarded, unless `OpenLocal` was given a file for it.
+`Env`: other local users can read the arguments of a process.
 
 Write a plugin with `process.ServeStdio` in Go or with
 [`@frame/sdk/node`](../../sdk/typescript/src/node/README.md).
+
+## Diagnostics
+
+Both SDKs write the errors of a unit to its standard error. The Host learns only
+that the outcome of its call is unknown. A failure of a service that the plugin
+imports is in the `Log` of the Host.
+
+The standard error of a process goes to the file given to `OpenLocal` or
+`NewDaemon`, or to the standard error of a runner that you start yourself. Give
+`NewDaemon` a file, not a pipe: the processes can outlive the Host, and most
+programs end when they write to a pipe without a reader.
 
 ## Exit
 

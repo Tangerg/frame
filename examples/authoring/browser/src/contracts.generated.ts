@@ -2,93 +2,112 @@
 
 import { captureJSONInput, stringifyJSON } from "@frame/sdk/json";
 
-import { validDigest as matchesWireDigest } from "@frame/sdk";
+export interface HTTPInputs {
+  readonly activate: ActivationRequest;
+  readonly sealRealm: Record<string, never>;
+  readonly activity: void;
+}
 
-import { isJSONNumber, isJSONInteger, compareJSONNumbers } from "@frame/sdk/json";
+export interface HTTPOutputs {
+  readonly activate: ExitScope;
+  readonly sealRealm: void;
+  readonly activity: ActivityView;
+}
 
-function wireInteger(value: unknown, minimum: bigint, maximum: bigint): boolean {
+import { validDigest } from "@frame/sdk";
+
+import { compareJSONNumbers, isJSONInteger, isJSONNumber } from "@frame/sdk/json";
+
+type WireCheck = (value: unknown) => true | string;
+
+function wireInteger(value: unknown, minimum: bigint, maximum: bigint): true | string {
   return (
-    isJSONNumber(value) &&
-    isJSONInteger(value) &&
-    compareJSONNumbers(value, minimum) >= 0 &&
-    compareJSONNumbers(value, maximum) <= 0
+    (isJSONNumber(value) &&
+      isJSONInteger(value) &&
+      compareJSONNumbers(value, minimum) >= 0 &&
+      compareJSONNumbers(value, maximum) <= 0) ||
+    " is not an integer from " + minimum + " to " + maximum
   );
 }
 
-function wireObject<T>(
-  fields: readonly [name: string, matches: (member: unknown) => boolean, optional?: "optional"][],
-): (value: unknown) => value is T {
+function wireObject(fields: readonly [name: string, check: WireCheck, optional?: "optional"][]): WireCheck {
   const names = new Set(fields.map(([name]) => name));
-  return (value: unknown): value is T => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-    if (!Object.keys(value).every((name) => names.has(name))) return false;
+  return (value) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return " is not an object";
+    const unknown = Object.keys(value).find((name) => !names.has(name));
+    if (unknown !== undefined) return "/" + unknown + " is not known";
     const record = value as Record<string, unknown>;
-    return fields.every(([name, matches, optional]) =>
-      Object.hasOwn(record, name) ? matches(record[name]) : optional === "optional",
-    );
+    for (const [name, check, optional] of fields) {
+      const member = Object.hasOwn(record, name) ? record[name] : undefined;
+      const result = member !== undefined ? check(member) : optional === "optional" || " is missing";
+      if (result !== true) return "/" + name + result;
+    }
+    return true;
   };
 }
 
-const matchesWireActivationRequest: (value: unknown) => value is ActivationRequest = wireObject([
-  ["unit", (member) => matchesWireUnitID(member)],
-]);
+const ActivationRequestCheck = wireObject([["unit", (member) => UnitIDCheck(member)]]);
 
-const matchesWireActivityView: (value: unknown) => value is ActivityView = wireObject([
+const ActivityViewCheck = wireObject([
   ["started", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
   ["cancelled", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
 ]);
 
-const matchesWireBootstrap: (value: unknown) => value is Bootstrap = wireObject([
-  ["origin", (member) => typeof member === "string"],
-  ["credentials", (member) => matchesWireCredentials(member)],
+const BootstrapCheck = wireObject([
+  ["origin", (member) => typeof member === "string" || " is not a string"],
+  ["credentials", (member) => CredentialsCheck(member)],
 ]);
 
-const matchesWireConverted: (value: unknown) => value is Converted = wireObject([
-  ["html", (member) => typeof member === "string"],
-  ["title", (member) => typeof member === "string"],
+const ConvertedCheck = wireObject([
+  ["html", (member) => typeof member === "string" || " is not a string"],
+  ["title", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireConverterMetadata: (value: unknown) => value is ConverterMetadata = wireObject([
-  ["format", (member) => typeof member === "string"],
+const ConverterMetadataCheck = wireObject([
+  ["format", (member) => typeof member === "string" || " is not a string"],
   ["priority", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
 ]);
 
-const matchesWireCredentials: (value: unknown) => value is Credentials = wireObject([
+const CredentialsCheck = wireObject([
   ["maxMessageBytes", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
-  ["realm", (member) => matchesWireRealmID(member)],
-  ["token", (member) => typeof member === "string"],
-  ["resumeToken", (member) => typeof member === "string"],
+  ["realm", (member) => RealmIDCheck(member)],
+  ["token", (member) => typeof member === "string" || " is not a string"],
+  ["resumeToken", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireDiagnostic: (value: unknown) => value is Diagnostic = wireObject([
-  ["rule", (member) => typeof member === "string"],
-  ["message", (member) => typeof member === "string"],
+const DiagnosticCheck = wireObject([
+  ["rule", (member) => typeof member === "string" || " is not a string"],
+  ["message", (member) => typeof member === "string" || " is not a string"],
 ]);
 
-const matchesWireDocumentRef: (value: unknown) => value is DocumentRef = wireObject([
-  ["path", (member) => typeof member === "string"],
-  ["revision", (member) => matchesWireDigest(member)],
-]);
-
-const matchesWireExitScope: (value: unknown) => value is ExitScope = wireObject([
-  ["executionId", (member) => typeof member === "string"],
-  ["useId", (member) => typeof member === "string", "optional"],
-]);
-
-function matchesWireRealmID(value: unknown): value is RealmID {
-  return typeof value === "string";
+function DigestCheck(value: unknown): true | string {
+  return validDigest(value) || " is not a digest";
 }
 
-const matchesWireSourceConfiguration: (value: unknown) => value is SourceConfiguration = wireObject([
-  ["assetBase", (member) => typeof member === "string"],
+const DocumentRefCheck = wireObject([
+  ["path", (member) => typeof member === "string" || " is not a string"],
+  ["revision", (member) => DigestCheck(member)],
 ]);
 
-function matchesWireUnitID(value: unknown): value is UnitID {
-  return typeof value === "string";
+const ExitScopeCheck = wireObject([
+  ["executionId", (member) => typeof member === "string" || " is not a string"],
+  ["useId", (member) => typeof member === "string" || " is not a string", "optional"],
+]);
+
+function RealmIDCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
 }
 
-const matchesWireValidatorMetadata: (value: unknown) => value is ValidatorMetadata = wireObject([
-  ["name", (member) => typeof member === "string"],
+const SourceConfigurationCheck = wireObject([
+  ["assetBase", (member) => typeof member === "string" || " is not a string"],
+]);
+
+function UnitIDCheck(value: unknown): true | string {
+  return typeof value === "string" || " is not a string";
+}
+
+const ValidatorMetadataCheck = wireObject([
+  ["name", (member) => typeof member === "string" || " is not a string"],
   ["order", (member) => wireInteger(member, -9223372036854775808n, 9223372036854775807n)],
 ]);
 
@@ -97,42 +116,39 @@ const httpOperations = {
     method: "POST",
     path: "/activate",
     status: 200,
-    accepts: matchesWireActivationRequest,
-    returns: matchesWireExitScope,
+    accepts: (value: unknown) => ActivationRequestCheck(value),
+    returns: (value: unknown) => ExitScopeCheck(value),
   },
   ["sealRealm"]: {
     method: "POST",
     path: "/realm/seal",
     status: 204,
-    accepts: (value: unknown): value is Record<string, never> => wireObject([])(value),
+    accepts: (value: unknown) => wireObject([])(value),
     returns: undefined,
   },
-  ["activity"]: { method: "GET", path: "/activity", status: 200, accepts: undefined, returns: matchesWireActivityView },
+  ["activity"]: {
+    method: "GET",
+    path: "/activity",
+    status: 200,
+    accepts: undefined,
+    returns: (value: unknown) => ActivityViewCheck(value),
+  },
 } as const;
 
-type HTTPMessage<Matcher> = Matcher extends (value: unknown) => value is infer T ? T : void;
-export type HTTPInputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["accepts"]>;
-};
-export type HTTPOutputs = {
-  readonly [K in keyof typeof httpOperations]: HTTPMessage<(typeof httpOperations)[K]["returns"]>;
-};
-
-function prepareHTTPInput(matches: ((value: unknown) => boolean) | undefined, input: unknown): unknown {
-  const captured = matches ? captureJSONInput(input) : input;
-  if (matches ? !matches(captured) : captured !== undefined) throw new TypeError("invalid application request");
-  return captured;
-}
-
-function decodeHTTPResult(matches: ((value: unknown) => boolean) | undefined, value: unknown): unknown {
-  if (matches ? !matches(value) : value !== null) throw new TypeError("invalid application response");
-  return matches ? value : undefined;
+function checkHTTPMessage(
+  message: string,
+  check: WireCheck | undefined,
+  value: unknown,
+  empty: null | undefined,
+): void {
+  const result = check ? check(value) : value === empty || " is not " + empty;
+  if (result !== true) throw new TypeError(message + result);
 }
 
 export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoInfer<HTTPInputs[K]>) {
-  if (!Object.hasOwn(httpOperations, operation)) throw new TypeError("unknown application operation");
   const contract = httpOperations[operation];
-  const captured = prepareHTTPInput(contract.accepts, input);
+  const captured: unknown = contract.accepts === undefined ? input : captureJSONInput(input);
+  checkHTTPMessage(operation + " request", contract.accepts, captured, undefined);
   const method: string = contract.method;
   let path: string = contract.path;
   if (method === "GET" && captured !== undefined) {
@@ -144,33 +160,50 @@ export function httpRequest<K extends keyof HTTPInputs>(operation: K, input: NoI
     path,
     status: contract.status as (typeof httpOperations)[K]["status"],
     body: method === "POST" && captured !== undefined ? stringifyJSON(captured) : undefined,
-    decode: (value: unknown): HTTPOutputs[K] => decodeHTTPResult(contract.returns, value) as HTTPOutputs[K],
+    decode: (value: unknown): HTTPOutputs[K] => {
+      checkHTTPMessage(operation + " response", contract.returns, value, null);
+      return (contract.returns === undefined ? undefined : value) as HTTPOutputs[K];
+    },
   };
 }
 
-const wireValues = {
-  ["ActivationRequest"]: matchesWireActivationRequest,
-  ["ActivityView"]: matchesWireActivityView,
-  ["Bootstrap"]: matchesWireBootstrap,
-  ["Converted"]: matchesWireConverted,
-  ["ConverterMetadata"]: matchesWireConverterMetadata,
-  ["Credentials"]: matchesWireCredentials,
-  ["Diagnostic"]: matchesWireDiagnostic,
-  ["Digest"]: matchesWireDigest,
-  ["DocumentRef"]: matchesWireDocumentRef,
-  ["ExitScope"]: matchesWireExitScope,
-  ["RealmID"]: matchesWireRealmID,
-  ["SourceConfiguration"]: matchesWireSourceConfiguration,
-  ["UnitID"]: matchesWireUnitID,
-  ["ValidatorMetadata"]: matchesWireValidatorMetadata,
-} as const;
+export interface WireValues {
+  readonly ActivationRequest: ActivationRequest;
+  readonly ActivityView: ActivityView;
+  readonly Bootstrap: Bootstrap;
+  readonly Converted: Converted;
+  readonly ConverterMetadata: ConverterMetadata;
+  readonly Credentials: Credentials;
+  readonly Diagnostic: Diagnostic;
+  readonly Digest: import("@frame/sdk").Digest;
+  readonly DocumentRef: DocumentRef;
+  readonly ExitScope: ExitScope;
+  readonly RealmID: RealmID;
+  readonly SourceConfiguration: SourceConfiguration;
+  readonly UnitID: UnitID;
+  readonly ValidatorMetadata: ValidatorMetadata;
+}
 
-export type WireValues = {
-  [K in keyof typeof wireValues]: (typeof wireValues)[K] extends (value: unknown) => value is infer T ? T : never;
+const wireChecks: Readonly<Record<keyof WireValues, WireCheck>> = {
+  ["ActivationRequest"]: ActivationRequestCheck,
+  ["ActivityView"]: ActivityViewCheck,
+  ["Bootstrap"]: BootstrapCheck,
+  ["Converted"]: ConvertedCheck,
+  ["ConverterMetadata"]: ConverterMetadataCheck,
+  ["Credentials"]: CredentialsCheck,
+  ["Diagnostic"]: DiagnosticCheck,
+  ["Digest"]: DigestCheck,
+  ["DocumentRef"]: DocumentRefCheck,
+  ["ExitScope"]: ExitScopeCheck,
+  ["RealmID"]: RealmIDCheck,
+  ["SourceConfiguration"]: SourceConfigurationCheck,
+  ["UnitID"]: UnitIDCheck,
+  ["ValidatorMetadata"]: ValidatorMetadataCheck,
 };
 
 export function decodeWireValue<K extends keyof WireValues>(name: K, value: unknown): WireValues[K] {
-  if (!Object.hasOwn(wireValues, name) || !wireValues[name](value)) throw new TypeError("invalid application value");
+  const result = wireChecks[name](value);
+  if (result !== true) throw new TypeError(name + result);
   return value as WireValues[K];
 }
 

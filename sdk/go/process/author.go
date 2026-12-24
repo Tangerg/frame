@@ -2,10 +2,13 @@
 package process
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"sync"
@@ -22,6 +25,10 @@ type Unit struct {
 	Imports map[string]frame.Capability
 	Exports map[string]frame.Capability
 	Prepare func(context.Context, Setup) (Prepared, error)
+	// Log receives the errors and panics of this unit's code. The Host learns
+	// only that the outcome of its request is unknown. With a nil Log, Serve
+	// discards them and ServeStdio writes them to standard error.
+	Log *slog.Logger
 }
 
 type Import struct {
@@ -58,7 +65,7 @@ func (s *server) transition(ctx context.Context, before, after duplex.Phase) err
 		return duplex.AdmissionError(frame.ErrClosed)
 	}
 	if s.state != before {
-		return &wire.Problem{Code: spec.Errors.Invalid, Message: "invalid lifecycle transition"}
+		return &wire.Problem{Code: spec.Errors.Invalid, Message: "hello, prepare and activate are accepted once and in this order"}
 	}
 	s.state = after
 	return nil
@@ -93,7 +100,7 @@ func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) 
 	case spec.Methods.Close:
 		return s.close(ctx, raw)
 	default:
-		return value.JSON{}, &wire.Problem{Code: spec.Errors.Invalid, Message: "unknown operation"}
+		return value.JSON{}, &wire.Problem{Code: spec.Errors.Invalid, Message: fmt.Sprintf("there is no method %.64q", method)}
 	}
 }
 
@@ -127,7 +134,7 @@ func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(c
 		err = s.transition(ctx, stage.Running, stage.Complete)
 	}
 	if err != nil {
-		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
+		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return duplex.Acknowledged, nil
 }
@@ -151,7 +158,7 @@ func (s *server) call(ctx context.Context, raw jsontext.Value) (value.JSON, erro
 	ready := s.state == startup.Activate.Complete
 	s.mu.Unlock()
 	if !ready {
-		return value.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "instance is not active"}
+		return value.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "the unit is not active"}
 	}
 	work, err := s.life.Enter(ctx)
 	if err != nil {
@@ -166,7 +173,7 @@ func (s *server) close(ctx context.Context, raw jsontext.Value) (value.JSON, err
 		return value.JSON{}, err
 	}
 	if _, err := s.life.Close(ctx); err != nil {
-		return value.JSON{}, errors.Join(frame.ErrOutcomeUnknown, err)
+		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return duplex.Acknowledged, nil
 }
@@ -194,13 +201,13 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (value.JSON, e
 			return err
 		}
 		if len(p.Exports) != len(s.unit.Exports) {
-			return duplex.Mismatch()
+			return fmt.Errorf("%w: unit %s declares %d exports, but Prepare returned %d", frame.ErrContractMismatch, s.unit.ID, len(s.unit.Exports), len(p.Exports))
 		}
 		bound := make(map[string]frame.Service, len(p.Exports))
 		for name, contract := range s.unit.Exports {
 			svc := p.Exports[name]
 			if !svc.Implements(contract) {
-				return duplex.Mismatch()
+				return fmt.Errorf("%w: Prepare returned no service with contract %s for export %q", frame.ErrContractMismatch, contract.Reference(), name)
 			}
 			bound[name] = svc
 		}
@@ -213,13 +220,19 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (value.JSON, e
 }
 
 func (u Unit) validate() error {
-	if u.ID.Validate() != nil || u.Prepare == nil {
-		return frame.ErrInvalid
+	if err := u.ID.Validate(); err != nil {
+		return err
 	}
-	for _, set := range []map[string]frame.Capability{u.Imports, u.Exports} {
-		for name, contract := range set {
+	if u.Prepare == nil {
+		return fmt.Errorf("%w: unit %s has no Prepare function", frame.ErrInvalid, u.ID)
+	}
+	for _, set := range []struct {
+		kind      string
+		contracts map[string]frame.Capability
+	}{{"import", u.Imports}, {"export", u.Exports}} {
+		for name, contract := range set.contracts {
 			if !frame.ValidName(name) || !contract.Valid() {
-				return frame.ErrInvalid
+				return fmt.Errorf("%w: %s %.64q of unit %s needs a valid name and a capability", frame.ErrInvalid, set.kind, name, u.ID)
 			}
 		}
 	}
@@ -238,7 +251,9 @@ func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
 		return errors.Join(err, channel.Close())
 	}
 	s := &server{unit: unit, life: frame.NewLifetime(ctx)}
-	s.peer = duplex.NewPeer(spec.MaxFrameBytes, s.handle)
+	causes := s.life.ObserveCloseCauses()
+	log := cmp.Or(unit.Log, slog.New(slog.DiscardHandler))
+	s.peer = duplex.NewPeer(spec.MaxFrameBytes, s.handle, log.With("unit", unit.ID))
 	if err := s.peer.Attach(channel); err != nil {
 		_, cleanupErr := s.life.Close(context.Background())
 		return errors.Join(err, cleanupErr)
@@ -253,7 +268,7 @@ func Serve(ctx context.Context, channel io.ReadWriteCloser, unit Unit) error {
 	if errors.Is(cause, io.EOF) {
 		cause = nil
 	}
-	return errors.Join(cause, closeErr, cleanupErr)
+	return errors.Join(cause, closeErr, causes.Join(cleanupErr))
 }
 
 type stdio struct{}
@@ -263,5 +278,8 @@ func (stdio) Write(b []byte) (int, error) { return os.Stdout.Write(b) }
 func (stdio) Close() error                { return errors.Join(os.Stdin.Close(), os.Stdout.Close()) }
 
 func ServeStdio(ctx context.Context, unit Unit) error {
+	if unit.Log == nil {
+		unit.Log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
 	return Serve(ctx, stdio{}, unit)
 }

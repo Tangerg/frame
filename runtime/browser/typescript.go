@@ -68,9 +68,6 @@ func newTypeScriptEmitter(roots []reflect.Type) (*typeScriptEmitter, error) {
 }
 
 func (e *typeScriptEmitter) writeProtocol(identity string) error {
-	if err := e.ReserveValues("control protocol", "PROTOCOL", "CONTROL_ERROR_CODES", "CONTROL_REFUSAL_CODES", "CONTROL_MUTATIONS"); err != nil {
-		return err
-	}
 	fmt.Fprintf(e, "export const PROTOCOL = %s as const;\n\n", tsliteral.String(identity))
 	if err := e.writeMethodMap("ControlInputs", func(method controlMethod) reflect.Type { return method.input.goType }); err != nil {
 		return err
@@ -99,13 +96,20 @@ func (e *typeScriptEmitter) writeProtocol(identity string) error {
 }
 
 func (e *typeScriptEmitter) writeMethodMap(name string, message func(controlMethod) reflect.Type) error {
+	return writeMessageMap(e, name, controlMethods, func(method controlMethod) (string, reflect.Type) {
+		return method.name, message(method)
+	})
+}
+
+func writeMessageMap[T any](e *typeScriptEmitter, name string, members []T, message func(T) (string, reflect.Type)) error {
 	fmt.Fprintf(e, "export interface %s {\n", name)
-	for _, method := range controlMethods {
-		spelling, err := e.renderMessage(message(method))
+	for _, member := range members {
+		key, model := message(member)
+		spelling, err := e.renderMessage(model)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(method.name), spelling)
+		fmt.Fprintf(e, "  readonly %s: %s;\n", tsliteral.PropertyKey(key), spelling)
 	}
 	e.WriteString("}\n\n")
 	return nil

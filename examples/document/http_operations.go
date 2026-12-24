@@ -49,6 +49,11 @@ type RealmRequest struct {
 	Token string `json:"token"`
 }
 
+// ForgetPagesRequest names the Realm of the page that asks, if it has one.
+type ForgetPagesRequest struct {
+	Open framehost.RealmID `json:"open,omitzero"`
+}
+
 type applicationOperation struct {
 	contract browser.HTTPOperation
 	execute  func(App, http.ResponseWriter, *http.Request) (any, error)
@@ -57,7 +62,7 @@ type applicationOperation struct {
 func (o applicationOperation) serve(a App, writer http.ResponseWriter, request *http.Request) {
 	output, err := o.execute(a, writer, request)
 	if err != nil {
-		writeFailure(writer, output, err)
+		a.writeFailure(writer, request, output, err)
 		return
 	}
 	writeResponse(writer, o.contract.SuccessStatus, output)
@@ -108,6 +113,9 @@ func applicationOperations() []applicationOperation {
 		}),
 		applicationAcknowledgement("recover", "/api/recover", func(a App, ctx context.Context, _ struct{}) error {
 			return a.Recover(ctx)
+		}),
+		applicationAcknowledgement("forgetPages", "/api/pages/forget", func(a App, ctx context.Context, input ForgetPagesRequest) error {
+			return a.ForgetPages(ctx, input.Open)
 		}),
 	}
 }

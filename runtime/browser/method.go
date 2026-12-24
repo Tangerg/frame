@@ -62,12 +62,12 @@ var controlMethods = []controlMethod{
 
 func (b *Bridge) dispatch(ctx context.Context, token string, request HTTPEnvelope) (any, error) {
 	if request.Protocol != Protocol {
-		return nil, mismatch("this Host speaks another control protocol")
+		return nil, tell(frame.ErrContractMismatch, "the Host speaks another control protocol; the page needs the Runtime of the same release")
 	}
 	for _, method := range controlMethods {
 		if method.name == request.Method {
 			return method.handle(b, ctx, token, request)
 		}
 	}
-	return nil, frame.ErrInvalid
+	return nil, tell(frame.ErrInvalid, "there is no control method %.64q", request.Method)
 }

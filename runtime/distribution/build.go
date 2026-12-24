@@ -6,6 +6,7 @@ import (
 	"context"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
+	"github.com/Tangerg/frame/sdk/go/value"
 )
 
 // ReadSourceManifest reads the manifest of a source tree. It may leave out the
@@ -26,7 +28,7 @@ func ReadSourceManifest(path string, maxBytes int64) (Manifest, error) {
 	}
 	var manifest Manifest
 	if err := json.Unmarshal(data, &manifest, json.RejectUnknownMembers(true)); err != nil {
-		return Manifest{}, errors.Join(frame.ErrInvalid, err)
+		return Manifest{}, fmt.Errorf("%w: %s: %w", frame.ErrInvalid, path, err)
 	}
 	return manifest, nil
 }
@@ -35,8 +37,7 @@ func ReadSourceManifest(path string, maxBytes int64) (Manifest, error) {
 type Package struct {
 	release Release
 	files   map[string]archiveFile
-	total   int64
-	limits  Limits
+	budget  budget
 }
 
 func (p Package) Release() Release { return p.release.snapshot() }
@@ -64,7 +65,7 @@ func Capture(ctx context.Context, source string, manifest Manifest, limits Limit
 	}
 	defer input.Close()
 	manifest.Artifacts = slices.Clone(manifest.Artifacts)
-	contents := Package{files: make(map[string]archiveFile), limits: limits}
+	contents := Package{files: make(map[string]archiveFile), budget: budget{limits: limits}}
 	if err := contents.readArtifacts(ctx, input, manifest.Artifacts); err != nil {
 		return Package{}, err
 	}
@@ -102,32 +103,37 @@ type archiveFile struct {
 
 func (c *Package) readArtifacts(ctx context.Context, input *os.Root, artifacts []Artifact) error {
 	paths := reservedMetadataPaths()
-	if len(artifacts)+len(paths) > c.limits.MaxEntries {
-		return frame.ErrCapacity
-	}
 	for i, artifact := range artifacts {
-		if err := paths.admitBounded(artifact.Path, fileEntry, c.limits.MaxEntries); err != nil {
+		if err := paths.admitBounded(artifact.Path, fileEntry, c.budget.limits.MaxEntries); err != nil {
 			return err
 		}
-		var data []byte
-		content, err := captureArtifact(ctx, input, artifact.Path, c.limits.MaxExpandedBytes-c.total, &data)
+		data, err := c.readArtifact(ctx, input, artifact.Path)
 		if err != nil {
 			return err
 		}
-		c.total += content.size
-		artifacts[i].Digest = content.digest
-		artifacts[i].Size = content.size
+		artifacts[i].Digest = value.Hash(data)
+		artifacts[i].Size = int64(len(data))
 		c.files[artifact.Path] = archiveFile{data: data, mode: artifact.fileMode(unsealedTree)}
 	}
 	return nil
 }
 
-func (c *Package) addManifest(data []byte) error {
-	size := int64(len(data))
-	if size > c.limits.MaxManifestBytes || size > c.limits.MaxExpandedBytes-c.total {
-		return frame.ErrCapacity
+func (c *Package) readArtifact(ctx context.Context, input *os.Root, name string) (_ []byte, err error) {
+	file, info, err := openArtifact(input, name)
+	if err != nil {
+		return nil, err
 	}
-	c.total += size
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if err := c.budget.admit(name, uint64(info.Size())); err != nil {
+		return nil, err
+	}
+	return readBounded(ctx, file, info.Size(), info.Size())
+}
+
+func (c *Package) addManifest(data []byte) error {
+	if err := c.budget.admit(ManifestName, uint64(len(data))); err != nil {
+		return err
+	}
 	c.files[ManifestName] = archiveFile{data: data, mode: privateFileMode}
 	return nil
 }
@@ -140,35 +146,36 @@ func (c *Package) writeArchive(ctx context.Context, output io.Writer) (err error
 			err = errors.Join(err, frame.ContextError(ctx))
 		}
 	}()
-	archive := zip.NewWriter(&limitedWriter{writer: output, remaining: c.limits.MaxArchiveBytes})
+	archive := zip.NewWriter(&limitedWriter{writer: output, limit: c.budget.limits.MaxArchiveBytes})
 	for _, name := range slices.Sorted(maps.Keys(c.files)) {
 		if err := frame.ContextError(ctx); err != nil {
-			return errors.Join(err, archive.Close())
+			return err
 		}
 		file := c.files[name]
 		header := &zip.FileHeader{Name: name, Method: zip.Store, Modified: zipEpoch}
 		header.SetMode(file.mode)
 		writer, err := archive.CreateHeader(header)
 		if err != nil {
-			return errors.Join(err, archive.Close())
+			return err
 		}
 		if _, err := writer.Write(file.data); err != nil {
-			return errors.Join(err, archive.Close())
+			return err
 		}
 	}
 	return archive.Close()
 }
 
 type limitedWriter struct {
-	writer    io.Writer
-	remaining int64
+	writer  io.Writer
+	limit   int64
+	written int64
 }
 
 func (w *limitedWriter) Write(data []byte) (int, error) {
-	if int64(len(data)) > w.remaining {
-		return 0, frame.ErrCapacity
+	if int64(len(data)) > w.limit-w.written {
+		return 0, archiveTooLarge(w.limit)
 	}
 	n, err := w.writer.Write(data)
-	w.remaining -= int64(n)
+	w.written += int64(n)
 	return n, err
 }

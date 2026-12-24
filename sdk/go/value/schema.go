@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -89,10 +90,26 @@ func (d *schemaDocument) schemaAt(pointer jsontext.Pointer) (*jsonschema.Schema,
 		return d.root, nil
 	}
 	schema, err := d.compiler.Compile(location)
+	if invalid, ok := errors.AsType[*jsonschema.SchemaValidationError](err); ok {
+		err = invalid.Err
+	}
 	if err != nil {
-		return nil, fmt.Errorf("portable: compile schema: %v", err)
+		return nil, fmt.Errorf("value: the schema is not valid: %s", mismatchText(err))
 	}
 	return schema, nil
+}
+
+// The schema library starts the text of a mismatch with a line about the schema
+// and lists each place in a line of its own.
+func mismatchText(err error) string {
+	_, places, found := strings.Cut(err.Error(), "\n")
+	if !found {
+		return err.Error()
+	}
+	lines := lo.Map(strings.Split(places, "\n"), func(line string, _ int) string {
+		return strings.TrimPrefix(strings.TrimLeft(line, " "), "- ")
+	})
+	return strings.Join(lines, "; ")
 }
 
 func newSchemaCompiler(document any, patterns map[string]*regexp.Regexp) (*jsonschema.Compiler, error) {
@@ -102,7 +119,7 @@ func newSchemaCompiler(document any, patterns map[string]*regexp.Regexp) (*jsons
 		if expression := patterns[pattern]; expression != nil {
 			return expression, nil
 		}
-		return nil, fmt.Errorf("portable: pattern %q was not admitted", pattern)
+		return nil, fmt.Errorf("value: the pattern %q was not checked", pattern)
 	})
 	compiler.DefaultDraft(jsonschema.Draft2020)
 	compiler.AssertFormat()
@@ -110,7 +127,7 @@ func newSchemaCompiler(document any, patterns map[string]*regexp.Regexp) (*jsons
 		compiler.RegisterFormat(&jsonschema.Format{Name: predicate.name, Validate: predicate.validate})
 	}
 	if err := compiler.AddResource(schemaResourceURL, document); err != nil {
-		return nil, fmt.Errorf("portable: schema resource: %w", err)
+		return nil, fmt.Errorf("value: the schema cannot be loaded: %w", err)
 	}
 	return compiler, nil
 }
@@ -161,18 +178,18 @@ func (d *schemaDocument) directMatch() func(jsontext.Value) bool {
 
 func (s Schema) validate(raw []byte) error {
 	if s.compiled == nil || len(s.work) == 0 {
-		return errors.New("portable: schema is not admitted")
+		return errors.New("value: the schema is empty; use AdmitSchema")
 	}
 	size, err := checkJSON(raw, valueBudget())
 	if err != nil {
 		return err
 	}
 	if s.unique && size.equality > PortableLimits().MaxEqualityWork {
-		return NewLimitError("schema equality work", PortableLimits().MaxEqualityWork)
+		return NewLimitError(equalityWork, PortableLimits().MaxEqualityWork)
 	}
 	maximum := PortableLimits().MaxValidationWork
 	if s.work[size.depth] > maximum/(size.nodes+size.keys) {
-		return NewLimitError("schema validation work", maximum)
+		return NewLimitError(validationWork, maximum)
 	}
 	if s.accept != nil && s.accept(raw) {
 		return nil
@@ -183,6 +200,11 @@ func (s Schema) validate(raw []byte) error {
 	}
 	return s.compiled.Validate(value)
 }
+
+const (
+	equalityWork   = "the work to compare values"
+	validationWork = "the work to validate a value"
+)
 
 type schemaMismatch string
 
@@ -198,7 +220,7 @@ func (s Schema) ValidateJSON(document JSON) error {
 func (s Schema) Validate(raw []byte) error {
 	err := s.validate(raw)
 	if rejectedBySchema(err) {
-		return schemaMismatch(err.Error())
+		return schemaMismatch(mismatchText(err))
 	}
 	return err
 }
@@ -262,7 +284,7 @@ func (g *schemaGraph) visit(value any, path jsontext.Pointer) (int, error) {
 	}
 	object, ok := value.(map[string]any)
 	if !ok {
-		return 0, errors.New("portable: schema must be an object or boolean")
+		return 0, errors.New("value: a schema must be an object or a boolean")
 	}
 	kind, _ := object[KeywordType].(string)
 	g.nodes[index].stringOnly = kind == string(SchemaTypeString)
@@ -278,7 +300,7 @@ func (g *schemaGraph) visit(value any, path jsontext.Pointer) (int, error) {
 func (g *schemaGraph) visitKeyword(index int, key string, field any, path jsontext.Pointer) error {
 	keyword, supported := LookupSchemaKeyword(key)
 	if !supported {
-		return fmt.Errorf("portable: unsupported schema keyword %q", key)
+		return fmt.Errorf("value: the schema keyword %q is not supported", key)
 	}
 	switch keyword.Children {
 	case SchemaChildrenMap:
@@ -286,7 +308,7 @@ func (g *schemaGraph) visitKeyword(index int, key string, field any, path jsonte
 	case SchemaChildrenSchema:
 		return g.visitChild(index, field, path, keyword.Edge)
 	case SchemaChildrenArray:
-		return g.visitComposition(index, field, path, keyword.Edge)
+		return g.visitComposition(index, key, field, path, keyword.Edge)
 	}
 	if keyword.Value == SchemaValueSize {
 		return g.sizeConstraint(key, field)
@@ -296,12 +318,12 @@ func (g *schemaGraph) visitKeyword(index int, key string, field any, path jsonte
 		return g.reference(index, field)
 	case KeywordSchema:
 		if field != SchemaDialect {
-			return errors.New("portable: unsupported schema dialect")
+			return fmt.Errorf("value: $schema must be %s", SchemaDialect)
 		}
 	case KeywordPattern:
 		pattern, ok := field.(string)
 		if !ok {
-			return errors.New("portable: schema pattern must be a string")
+			return errors.New("value: pattern must be a string")
 		}
 		return g.admitPattern(pattern)
 	case KeywordFormat:
@@ -329,13 +351,10 @@ func (g *schemaGraph) admitPattern(pattern string) error {
 }
 
 func (g *schemaGraph) sizeConstraint(key string, field any) error {
-	number, ok := field.(json.Number)
-	if !ok {
-		return fmt.Errorf("portable: %s must be a nonnegative integer", key)
-	}
+	number, _ := field.(json.Number)
 	size, ok := new(big.Rat).SetString(number.String())
 	if !ok || !size.IsInt() || size.Sign() < 0 || !size.Num().IsInt64() || size.Num().Int64() > g.limits.MaxSizeConstraint {
-		return fmt.Errorf("portable: %s must be an integer between 0 and %d", key, g.limits.MaxSizeConstraint)
+		return fmt.Errorf("value: %s must be an integer from 0 to %d", key, g.limits.MaxSizeConstraint)
 	}
 	return nil
 }
@@ -354,10 +373,10 @@ func (g *schemaGraph) visitChild(index int, field any, path jsontext.Pointer, ed
 	return nil
 }
 
-func (g *schemaGraph) visitComposition(index int, field any, path jsontext.Pointer, edge SchemaEdge) error {
+func (g *schemaGraph) visitComposition(index int, key string, field any, path jsontext.Pointer, edge SchemaEdge) error {
 	children, ok := field.([]any)
 	if !ok || len(children) == 0 {
-		return errors.New("portable: schema composition requires a nonempty array")
+		return fmt.Errorf("value: %s must be an array with at least one schema", key)
 	}
 	for n, child := range children {
 		if err := g.visitChild(index, child, path.AppendToken(strconv.Itoa(n)), edge); err != nil {
@@ -370,11 +389,11 @@ func (g *schemaGraph) visitComposition(index int, field any, path jsontext.Point
 func (g *schemaGraph) enum(index int, field any) error {
 	values, ok := field.([]any)
 	if !ok || len(values) == 0 {
-		return errors.New("portable: enum requires a nonempty array")
+		return errors.New("value: enum must be an array with at least one value")
 	}
 	weight := equalityWeight(field) - 1
 	if equalityCost(0, len(values)-1, weight) > g.limits.MaxEqualityWork {
-		return NewLimitError("schema equality work", g.limits.MaxEqualityWork)
+		return NewLimitError(equalityWork, g.limits.MaxEqualityWork)
 	}
 	g.nodes[index].local += int(weight)
 	return nil
@@ -384,15 +403,15 @@ func (g *schemaGraph) enum(index int, field any) error {
 // document may not contain it.
 func ParseSchemaReference(ref string) (jsontext.Pointer, error) {
 	if ref != "#" && !strings.HasPrefix(ref, "#/") {
-		return "", errors.New("portable: schema references must be local JSON pointers")
+		return "", errors.New(`value: $ref must be "#" or start with "#/"`)
 	}
 	path, err := url.PathUnescape(ref[1:])
 	if err != nil {
-		return "", fmt.Errorf("portable: schema reference: %w", err)
+		return "", fmt.Errorf("value: $ref %q: %w", ref, err)
 	}
 	pointer := jsontext.Pointer(path)
 	if !pointer.IsValid() {
-		return "", fmt.Errorf("portable: invalid schema reference %q", ref)
+		return "", fmt.Errorf("value: $ref %q is not a valid JSON pointer", ref)
 	}
 	return pointer, nil
 }
@@ -405,7 +424,7 @@ func (g *schemaGraph) reference(index int, field any) error {
 	}
 	g.references = append(g.references, schemaReference{source: index, path: decoded})
 	if len(g.references) > g.limits.MaxReferences {
-		return NewLimitError("schema references", g.limits.MaxReferences)
+		return NewLimitError("the number of $ref", g.limits.MaxReferences)
 	}
 	return nil
 }
@@ -413,7 +432,7 @@ func (g *schemaGraph) reference(index int, field any) error {
 func (g *schemaGraph) visitMap(index int, key string, field any, path jsontext.Pointer, edge SchemaEdge) error {
 	children, ok := field.(map[string]any)
 	if !ok {
-		return errors.New("portable: schema map must be an object")
+		return fmt.Errorf("value: %s must be an object whose members are schemas", key)
 	}
 	for name, child := range children {
 		if key == KeywordPatternProperties {
@@ -432,7 +451,7 @@ func (g *schemaGraph) resolveReferences() error {
 	for _, ref := range g.references {
 		target, ok := g.paths[ref.path]
 		if !ok {
-			return errors.New("portable: unresolved schema reference")
+			return fmt.Errorf("value: $ref \"#%s\" points to no schema", ref.path)
 		}
 		g.nodes[ref.source].same = append(g.nodes[ref.source].same, target)
 	}
@@ -447,7 +466,7 @@ func (g *schemaGraph) expansionOrder() ([]int, error) {
 	var expand func(int) error
 	expand = func(index int) error {
 		if state[index] == schemaVisiting {
-			return errors.New("portable: schema reference or composition cycle does not consume instance depth")
+			return errors.New("value: the schema refers to itself without going deeper into the value")
 		}
 		if state[index] == schemaVisited {
 			return nil
@@ -461,10 +480,10 @@ func (g *schemaGraph) expansionOrder() ([]int, error) {
 			expansion[index] += expansion[child]
 			depths[index] = max(depths[index], 1+depths[child])
 			if expansion[index] > g.limits.MaxReferenceWork {
-				return NewLimitError("same-value schema expansion", g.limits.MaxReferenceWork)
+				return NewLimitError("the number of schemas for one value", g.limits.MaxReferenceWork)
 			}
 			if depths[index] > g.limits.MaxReferenceDepth {
-				return NewLimitError("same-value schema depth", g.limits.MaxReferenceDepth)
+				return NewLimitError("the depth of schemas for one value", g.limits.MaxReferenceDepth)
 			}
 		}
 		state[index] = schemaVisited

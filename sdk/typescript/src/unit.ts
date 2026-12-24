@@ -49,24 +49,25 @@ export function defineUnit<const R extends Imports, const P extends Exports>(
   const declaredImports = { ...definition.imports };
   const exports = Object.freeze({ ...definition.exports });
   const setup = definition.setup;
-  identity(id, "unit id");
-  if (typeof setup !== "function") throw new TypeError("unit setup must be a function");
+  identity(id, "the ID of a unit");
+  if (typeof setup !== "function") throw new TypeError(`setup of unit ${id} must be a function`);
   const imports: Record<string, CapturedSlot<Imports[string]>> = Object.create(null);
   for (const [name, declared] of Object.entries(declaredImports)) {
-    identity(name, "unit slot");
+    identity(name, `the name of an import of unit ${id}`);
     if (declared instanceof Service) {
       imports[name] = Object.freeze({ contract: declared, optional: false });
       continue;
     }
     const contract = declared.contract;
     const optional = declared.optional;
-    if (!(contract instanceof Service) || optional !== true) throw new TypeError("unit import must declare a service");
+    if (!(contract instanceof Service) || optional !== true)
+      throw new TypeError(`import ${name} of unit ${id} must be a Service or optional(Service)`);
     imports[name] = Object.freeze({ contract, optional });
   }
   for (const [name, contract] of Object.entries(exports)) {
-    identity(name, "unit slot");
+    identity(name, `the name of an export of unit ${id}`);
     if (!(contract instanceof Service) && !(contract instanceof Point) && !(contract instanceof Event))
-      throw new TypeError("unit export must declare a native contract");
+      throw new TypeError(`export ${name} of unit ${id} must be a Service, a Point or an Event`);
   }
   return Object.freeze({
     id,

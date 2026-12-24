@@ -41,7 +41,7 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
     (value) => decodeWireValue("ValidatorMetadata", value),
   );
   if (conversion.publicationIds.length !== 1 || validation.publicationIds.length === 0)
-    throw new Error("the author composition requires both Points");
+    throw new Error(`activate a converter for ${markdownFormat} and a validator first`);
   return Object.freeze([conversion, validation]);
 }
 
@@ -49,7 +49,7 @@ function convert(use: Use, received: DocumentRef): Promise<Acquired<RenderedDocu
   return use.lifetime.run(async () => {
     const reference = decodeWireValue("DocumentRef", received);
     const converter = use.objects.find((object) => sameContract(object.contract, converters.ref));
-    if (!converter) throw new Error("the approved Use has no Converter");
+    if (!converter) throw new Error("the Use has no converter");
     const converted = await use.with(converter, converters, (convert, signal) => convert(reference, signal));
     const document = Object.freeze(decodeWireValue("Converted", { ...converted }));
     const diagnostics: Diagnostic[] = [];

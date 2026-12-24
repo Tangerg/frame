@@ -5,12 +5,18 @@ export function assertJSONUnicode(value: string, kind: "member" | "string", offs
   }
 }
 
+export function notJSON(value: unknown, kind = "value"): TypeError {
+  const subject = value === null || typeof value === "number" ? String(value) : `a value of type ${typeof value}`;
+  return new TypeError(`${subject} is not a JSON ${kind}`);
+}
+
 export function isSafeJSONNumber(value: number): boolean {
   return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value));
 }
 
 export function jsonNumber(value: number): number {
-  if (!isSafeJSONNumber(value)) throw new TypeError("unsafe JSON number; use bigint or ExactNumber");
+  if (!isSafeJSONNumber(value))
+    throw new TypeError(`the number ${value} is not exact in JSON; use a bigint or an ExactNumber`);
   return value === 0 ? 0 : value;
 }
 
@@ -30,6 +36,6 @@ export function isJSONObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function jsonRecordEntries(value: object): [string, unknown][] {
-  if (!isJSONObject(value)) throw new TypeError("JSON object must be a plain record");
+  if (!isJSONObject(value)) throw new TypeError("a JSON object must be a plain object, not an instance of a class");
   return Object.entries(value);
 }

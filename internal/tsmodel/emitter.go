@@ -22,13 +22,8 @@ const (
 type Emitter struct {
 	strings.Builder
 	Types                 map[string]Declaration
-	valueNames            map[string]string
+	usedHelpers           map[string]bool
 	sdkModule, jsonModule string
-	needsNumberChecks     bool
-	needsIntegerChecks    bool
-	needsObjectChecks     bool
-	needsArrayChecks      bool
-	needsMapChecks        bool
 	acceptZeroDigest      bool
 }
 
@@ -40,36 +35,18 @@ type Declaration struct {
 
 func New(roots ...reflect.Type) (*Emitter, error) {
 	emitter := &Emitter{
-		Types: make(map[string]Declaration), valueNames: make(map[string]string),
+		Types: make(map[string]Declaration), usedHelpers: make(map[string]bool),
 		sdkModule: "@frame/sdk", jsonModule: "@frame/sdk/json",
 	}
 	for _, root := range roots {
 		if err := framevalue.ValidateType(root); err != nil {
-			return nil, fmt.Errorf("typescript projection: invalid wire type: %w", err)
+			return nil, fmt.Errorf("typescript: %w", err)
 		}
 		if err := emitter.collect(root); err != nil {
 			return nil, err
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(emitter.Types)) {
-		declaration := emitter.Types[name]
-		if declaration.Enum != nil {
-			if err := emitter.ReserveValues("enum "+name, name+EnumValuesSuffix); err != nil {
-				return nil, err
-			}
-		}
-	}
 	return emitter, nil
-}
-
-func (e *Emitter) ReserveValues(owner string, names ...string) error {
-	for _, name := range names {
-		if previous, exists := e.valueNames[name]; exists {
-			return fmt.Errorf("typescript projection: value %s is shared by %s and %s", name, previous, owner)
-		}
-		e.valueNames[name] = owner
-	}
-	return nil
 }
 
 func (e *Emitter) collect(t reflect.Type) error {
@@ -82,17 +59,17 @@ func (e *Emitter) collect(t reflect.Type) error {
 	name := TypeName(t)
 	if existing, found := e.Types[name]; found && t.PkgPath() != "" {
 		if existing.Source != t {
-			return fmt.Errorf("typescript projection: generated name %s is shared by %s and %s", name, existing.Source, t)
+			return fmt.Errorf("typescript: %s and %s would both become the type %s", existing.Source, t, name)
 		}
 		return nil
 	}
 	encoding, err := framevalue.EncodingOf(t)
 	if err != nil {
-		return fmt.Errorf("typescript projection: %w", err)
+		return fmt.Errorf("typescript: %w", err)
 	}
 	model := encoding.Model
 	if t == model && t.Name() != "" && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
-		return fmt.Errorf("typescript projection: unsupported named collection %s", t)
+		return fmt.Errorf("typescript: %s is a named slice, array or map; use the unnamed type", t)
 	}
 	if t.PkgPath() != "" {
 		e.Types[name] = Declaration{Source: t, Encoding: encoding}
@@ -121,8 +98,8 @@ func TypeName(t reflect.Type) string {
 		}, name)
 		name = strings.TrimRight(name, "_")
 	}
-	// TypeScript reads these names as keywords or operators in a type, even
-	// where it accepts their declaration.
+	// TypeScript refuses the declaration or the use of a type with one of these
+	// names.
 	switch name {
 	case "any", "as", "await", "bigint", "boolean", "break", "case", "catch", "class", "const", "continue",
 		"debugger", "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "function",
@@ -173,7 +150,7 @@ func (e *Emitter) renderModel(t reflect.Type) (string, error) {
 		}
 		return "readonly " + element + "[]", err
 	default:
-		return "", fmt.Errorf("typescript projection: unsupported protocol type %s", t)
+		return "", fmt.Errorf("typescript: the type %s has no TypeScript form", t)
 	}
 }
 

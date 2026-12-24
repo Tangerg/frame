@@ -48,19 +48,19 @@ func parseFieldTag(field reflect.StructField) (string, wireTagOptions, error) {
 	options := wireTagOptions{embedded: field.Anonymous && name == ""}
 	if !field.IsExported() && !options.embedded {
 		if tagged {
-			return "", wireTagOptions{}, errors.New("unexported field must be ignored")
+			return "", wireTagOptions{}, errors.New(`an unexported field can only have the tag json:"-"`)
 		}
 		return "", wireTagOptions{}, nil
 	}
 	if !utf8.ValidString(name) || strings.ContainsAny(name, "\\'\"`") {
-		return "", wireTagOptions{}, fmt.Errorf("invalid JSON field name %q", name)
+		return "", wireTagOptions{}, fmt.Errorf("%q cannot be the name of a JSON member", name)
 	}
 	if hasOptions {
 		if err := options.parseOmission(rest); err != nil {
 			return "", wireTagOptions{}, err
 		}
 		if options.embedded {
-			return "", wireTagOptions{}, errors.New("embedded field cannot declare omission options")
+			return "", wireTagOptions{}, errors.New("an embedded field cannot be omitempty or omitzero")
 		}
 	}
 	if err := checkSchemaFieldShape(field); err != nil {
@@ -72,7 +72,7 @@ func parseFieldTag(field reflect.StructField) (string, wireTagOptions, error) {
 			return "", wireTagOptions{}, err
 		}
 		if encoding.model.Kind() == reflect.Interface {
-			return "", wireTagOptions{}, errors.New("omitzero cannot preserve null in a pointer or interface field")
+			return "", wireTagOptions{}, errors.New("omitzero would also omit the value null; use omitempty, or a type that is no pointer and no interface")
 		}
 	}
 	if options.embedded {
@@ -89,18 +89,18 @@ const nullableSchemaOption = "nullable"
 func checkSchemaFieldShape(field reflect.StructField) error {
 	raw := field.Tag.Get("jsonschema")
 	if first, _, _ := strings.Cut(raw, ","); first == "-" {
-		return errors.New("schema cannot omit an encoded field")
+		return errors.New(`a member of the JSON cannot have the tag jsonschema:"-"`)
 	}
 	continued := false
 	for tag := range strings.SplitSeq(raw, ",") {
 		if !continued && tag == nullableSchemaOption {
-			return errors.New("schema nullability must come from the encoding model")
+			return errors.New("the jsonschema tag cannot set nullable, which follows from the type of the field")
 		}
 		name, _, hasValue := strings.Cut(tag, "=")
 		if hasValue && !continued {
 			switch name {
 			case "type", "oneof_ref", "anyof_ref", "oneof_type", "anyof_type":
-				return fmt.Errorf("schema option %q cannot redefine a typed field", name)
+				return fmt.Errorf("the jsonschema tag cannot set %s, which follows from the type of the field", name)
 			}
 		}
 		continued = strings.HasSuffix(tag, "\\")
@@ -117,12 +117,12 @@ func (options *wireTagOptions) parseOmission(raw string) error {
 		case omitZeroOption:
 			duplicate, options.omitZero = options.omitZero, true
 		case "":
-			return errors.New("empty field option")
+			return errors.New("the json tag has an empty option")
 		default:
-			return fmt.Errorf("unsupported field option %q", option)
+			return fmt.Errorf("the json tag has the option %q, which is not supported", option)
 		}
 		if duplicate {
-			return fmt.Errorf("duplicate field option %q", option)
+			return fmt.Errorf("the json tag has the option %q twice", option)
 		}
 	}
 	return nil

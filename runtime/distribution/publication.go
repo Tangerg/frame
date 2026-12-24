@@ -3,6 +3,7 @@ package distribution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 
@@ -15,7 +16,7 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 		return Lease{}, err
 	}
 	if err := s.checkTrust(ctx, source, release); err != nil {
-		return Lease{}, errors.Join(ErrUntrusted, err)
+		return Lease{}, err
 	}
 	if inspect != nil {
 		if err := inspect(ctx, release.snapshot(), staged.root.FS()); err != nil {
@@ -48,9 +49,8 @@ func (s *storeAuthority) publishHeld(ctx context.Context, staged *staging, sourc
 }
 
 func (s *storeAuthority) publishStaged(staged *staging, destination string) error {
-	info, err := s.root.Lstat(staged.name)
-	if err != nil || !os.SameFile(staged.identity, info) {
-		return errors.Join(ErrIntegrity, err)
+	if _, err := s.observe(staged.name, staged.identity); err != nil {
+		return err
 	}
 	if err := s.renameRelease(staged.name, destination); err != nil {
 		return err
@@ -59,27 +59,28 @@ func (s *storeAuthority) publishStaged(staged *staging, destination string) erro
 }
 
 func (s *storeAuthority) resealCached(ctx context.Context, release Release, original fs.FileInfo) (err error) {
-	if original.Mode()&specialFileModes != 0 || !modesMatch(original.Mode(), sealedDirectoryMode) && !modesMatch(original.Mode(), privateDirectoryMode) {
-		return ErrIntegrity
+	name := release.Digest.String()
+	if !modesMatch(original.Mode(), sealedDirectoryMode) && !modesMatch(original.Mode(), privateDirectoryMode) {
+		return permissionsChanged(name)
 	}
-	root, err := s.openDirectory(release.Digest.String(), original)
+	root, err := s.openDirectory(name, original)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	if err := sealReleaseContents(ctx, root, release.Manifest, s.limits.MaxEntries); err != nil {
-		return errors.Join(ErrIntegrity, err)
+		return err
 	}
 	if err := sealEntry(root, ".", original, sealedDirectoryMode); err != nil {
 		return err
 	}
-	verified, err := validateTree(ctx, root, s.limits, sealedTree)
-	if err != nil || verified.Digest != release.Digest {
-		return errors.Join(ErrIntegrity, err)
-	}
-	return nil
+	_, err = s.validateRelease(ctx, root, release.Digest)
+	return err
 }
 
 func (s *storeAuthority) checkTrust(ctx context.Context, source Source, release Release) error {
-	return s.trust(ctx, source, release.snapshot())
+	if err := s.trust(ctx, source, release.snapshot()); err != nil {
+		return fmt.Errorf("%w: %w", ErrUntrusted, err)
+	}
+	return nil
 }

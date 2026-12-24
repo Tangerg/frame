@@ -28,7 +28,7 @@ export function openPublication<M, V>(
 ): Publication {
   const metadataJson = canonicalJSON(metadata);
   const command = commands.take();
-  const lifetime = execution.lifetime.branch(`publication:${name}`);
+  const lifetime = execution.lifetime.branch(`publication ${name}`);
   onRelease(lifetime, () => commands.release(command));
   const object = objects.provide(name, point.ref, value, lifetime);
   const request: PublicationRequest = {

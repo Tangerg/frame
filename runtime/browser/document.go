@@ -2,51 +2,30 @@ package browser
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// Document is the right to declare one browser document destroyed. It belongs
-// to the application that created the document. Only Credentials may reach
-// the document itself.
-type Document struct {
-	bridge *Bridge
-	realm  framehost.RealmID
-}
-
-// OpenDocument opens a new Realm for one document. The caller must be able to
-// tell when the document is gone without asking its JavaScript.
-func (b *Bridge) OpenDocument(ctx context.Context) (Credentials, *Document, error) {
-	credentials, err := b.OpenRealm(ctx, rand.Text(), rand.Text()+rand.Text())
-	if err != nil {
-		return Credentials{}, nil, err
-	}
-	return credentials, &Document{bridge: b, realm: credentials.Realm}, nil
-}
-
-// Destroyed settles everything that the document ran. Call it only when the
-// document is gone: a closed connection or a missing heartbeat does not prove
-// that.
-func (d *Document) Destroyed(ctx context.Context) error {
-	if err := frame.ContextError(ctx); err != nil {
+// DocumentDestroyed settles everything that the document of a Realm ran, also
+// under an earlier Host. Only the application can know that a document is gone:
+// a closed connection or a missing heartbeat does not prove it.
+func (b *Bridge) DocumentDestroyed(ctx context.Context, realm framehost.RealmID) error {
+	entries := b.fenceSession(b.sessionForRealm(realm))
+	if err := b.store.MarkRealmDestroyed(ctx, realm); err != nil {
 		return err
 	}
-	b := d.bridge
-	entries := b.fenceSession(b.sessionForRealm(d.realm))
-	if err := b.store.MarkRealmDestroyed(ctx, d.realm); err != nil {
-		return err
-	}
-	var failures []error
+	failures := []error{b.settleDestroyedDocuments(ctx)}
 	for _, entry := range entries {
 		failures = append(failures, b.exitExecution(ctx, entry, destroyedProof(entry.attempt)))
 	}
 	return errors.Join(failures...)
 }
 
-func (b *Bridge) recoverDocuments(ctx context.Context) error {
+// settleDestroyedDocuments settles what destroyed documents still owe to earlier
+// Hosts.
+func (b *Bridge) settleDestroyedDocuments(ctx context.Context) error {
 	attempts, err := b.store.DestroyedRealmAttempts(ctx)
 	if err != nil {
 		return err

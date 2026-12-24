@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -66,7 +67,7 @@ func run() error {
 		return writeContracts(*generate, contracts)
 	}
 	if *state == "" || *packagePath == "" {
-		return errors.New("authorhost: state and package are required")
+		return errors.New("authorhost: the options -state and -package are necessary")
 	}
 	author, err := browserauthor.ReadArtifact(context.Background(), *packagePath)
 	if err != nil {
@@ -85,7 +86,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 		return err
 	}
 	defer func() { returned = errors.Join(returned, store.Close()) }()
-	host, err := framehost.New(context.Background(), framehost.Config{Authority: store})
+	host, err := framehost.New(context.Background(), framehost.Config{Authority: store, Log: slog.New(slog.NewTextHandler(os.Stderr, nil))})
 	if err != nil {
 		return err
 	}

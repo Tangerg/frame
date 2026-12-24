@@ -3,71 +3,69 @@ package distribution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 
 	"github.com/Tangerg/frame/internal/boundedio"
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
 )
 
-type artifactCapture struct {
-	digest value.Digest
-	size   int64
-	mode   fs.FileMode
+func admitFile(name string, mode fs.FileMode) error {
+	if !mode.IsRegular() {
+		return fmt.Errorf("%w: %q is not a regular file", frame.ErrInvalid, name)
+	}
+	if mode&specialFileModes != 0 {
+		return fmt.Errorf("%w: %q has a setuid, setgid or sticky bit", frame.ErrInvalid, name)
+	}
+	return nil
 }
 
-func captureArtifact(ctx context.Context, root *os.Root, name string, limit int64, contents *[]byte) (_ artifactCapture, err error) {
-	file, info, err := openArtifact(root, name, limit)
-	if err != nil {
-		return artifactCapture{}, err
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	if contents == nil {
-		return measureArtifact(ctx, file, info.Mode(), limit)
-	}
-	data, err := readBounded(ctx, file, info.Size(), limit)
-	if err != nil {
-		return artifactCapture{}, err
-	}
-	*contents = data
-	return artifactCapture{digest: value.Hash(data), size: int64(len(data)), mode: info.Mode()}, nil
-}
-
-func measureArtifact(ctx context.Context, input io.Reader, mode fs.FileMode, limit int64) (artifactCapture, error) {
-	digest := value.NewDigester()
-	size, err := copyBounded(ctx, io.Discard, io.TeeReader(input, digest), limit)
-	if err != nil {
-		return artifactCapture{}, err
-	}
-	return artifactCapture{digest: digest.Digest(), size: size, mode: mode}, nil
-}
-
-func openArtifact(root *os.Root, name string, limit int64) (*os.File, fs.FileInfo, error) {
+// os.Root follows a link that stays inside it, so openArtifact looks at every
+// part of the path.
+func openArtifact(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
 	for i := range len(name) {
 		if name[i] != '/' {
 			continue
 		}
-		if parent, err := root.Lstat(name[:i]); err != nil || !parent.IsDir() {
-			return nil, nil, errors.Join(ErrIntegrity, err)
+		parent, err := root.Lstat(name[:i])
+		if err != nil {
+			return nil, nil, err
+		}
+		if !parent.IsDir() {
+			return nil, nil, fmt.Errorf("%w: %q is not a directory", frame.ErrInvalid, name[:i])
 		}
 	}
 	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil, errors.Join(ErrIntegrity, err)
-	}
-	file, opened, err := openObserved(root, name, info)
 	if err != nil {
 		return nil, nil, err
 	}
-	if opened.Size() > limit {
-		return nil, nil, errors.Join(ErrIntegrity, file.Close())
+	if err := admitFile(name, info.Mode()); err != nil {
+		return nil, nil, err
 	}
-	if opened.Mode()&specialFileModes != 0 {
-		return nil, nil, errors.Join(frame.ErrInvalid, file.Close())
+	return openObserved(root, name, info)
+}
+
+// openObserved refuses what has replaced the observed file or directory.
+func openObserved(root *os.Root, name string, observed fs.FileInfo) (*os.File, fs.FileInfo, error) {
+	file, opened, err := localfile.OpenEntryIn(root, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !unchanged(observed, opened) {
+		return nil, nil, errors.Join(replaced(name), file.Close())
 	}
 	return file, opened, nil
+}
+
+func unchanged(before, after fs.FileInfo) bool {
+	return os.SameFile(before, after) && before.Mode() == after.Mode()
+}
+
+func replaced(name string) error {
+	return fmt.Errorf("%w: something has changed or replaced %q", ErrIntegrity, name)
 }
 
 type contextReader struct {

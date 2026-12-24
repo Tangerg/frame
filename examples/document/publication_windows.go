@@ -2,18 +2,15 @@ package document
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/windows"
 )
 
-// NTFS has no directory flush, so the rename itself writes through.
+// Windows documents a flush for files and volumes, not for directories, so the
+// rename itself writes through.
 func (s *PublicationStore) publish(from, to string) error {
-	if !filepath.IsLocal(from) || !filepath.IsLocal(to) || filepath.Base(from) != from || filepath.Base(to) != to {
-		return fs.ErrInvalid
-	}
 	source, err := windows.UTF16PtrFromString(filepath.Join(s.root.Name(), from))
 	if err != nil {
 		return err

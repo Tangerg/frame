@@ -35,6 +35,9 @@ callback of the unit runs, prepares the unit for this connection alone and
 returns after every handler has finished. The application owns the listener, the
 number of connections and the renewal of certificates.
 
+The client learns only that the outcome of a failed call is unknown. Set the `Log` of
+the unit to get the cause.
+
 The end of a connection does not prove that the remote program has stopped.
 
 The [text inspection example](../../examples/authoring/remote/README.md) contains

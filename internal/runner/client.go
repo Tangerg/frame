@@ -15,7 +15,9 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-var ErrNotDispatched = errors.New("runner: request was not dispatched")
+var ErrNotDispatched = errors.New("runner: the request was not sent")
+
+var errForeignAnswer = fmt.Errorf("%w: the runner answered for another attempt", ErrUnknown)
 
 type Client struct {
 	socket        string
@@ -32,19 +34,20 @@ func NewClient(socket string) (*Client, error) {
 func validateSocketPath(socket string) error {
 	limit := socketPathLimit()
 	if limit == 0 {
-		return fmt.Errorf("%w: runner control transport is unsupported on this platform", frame.ErrInvalid)
+		return fmt.Errorf("%w: the runner does not support this platform", frame.ErrInvalid)
 	}
 	if !filepath.IsAbs(socket) || strings.ContainsRune(socket, '\x00') {
-		return fmt.Errorf("%w: runner socket path must be absolute and contain no NUL", frame.ErrInvalid)
+		return fmt.Errorf("%w: the socket path %q must be absolute and without NUL", frame.ErrInvalid, socket)
 	}
 	if len(socket) > limit {
-		return fmt.Errorf("%w: runner socket path exceeds the platform limit of %d bytes", frame.ErrInvalid, limit)
+		return fmt.Errorf("%w: the socket path %s has %d bytes; this platform allows %d", frame.ErrInvalid, socket, len(socket), limit)
 	}
 	return nil
 }
 
-func (c *Client) Identity(ctx context.Context) (Identity, error) {
-	return identityMethod.call(ctx, c, noParameters{})
+func (c *Client) Identity(ctx context.Context) (string, error) {
+	id, err := identityMethod.call(ctx, c, noParameters{})
+	return string(id), err
 }
 
 func (c *Client) Fence(ctx context.Context, epoch uint64) error {
@@ -72,14 +75,14 @@ func (c *Client) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 func (c *Client) ProveAbsent(ctx context.Context, request AttemptRef) (AbsenceProof, error) {
 	proof, err := proveAbsentMethod.call(ctx, c, request)
 	if err == nil && proof.AttemptRef != request {
-		return AbsenceProof{}, ErrUnknown
+		return AbsenceProof{}, errForeignAnswer
 	}
 	return proof, err
 }
 
 func (ref AttemptRef) observation(observed Observation, err error) (Observation, error) {
 	if observed != (Observation{}) && observed.AttemptRef != ref {
-		return Observation{}, ErrUnknown
+		return Observation{}, errForeignAnswer
 	}
 	return observed, err
 }

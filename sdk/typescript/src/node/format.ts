@@ -151,7 +151,7 @@ const predicates: Record<Format, (text: string) => boolean> = {
 
 export function compileFormat(name: unknown): (value: unknown) => boolean {
   const key = formats.find((key) => profile.formats[key] === name);
-  if (key === undefined) throw new Error("portable: unsupported schema format");
+  if (key === undefined) throw new Error(`the schema format ${JSON.stringify(name)} is not supported`);
   const accepts = predicates[key];
   return (value) => typeof value !== "string" || accepts(value);
 }

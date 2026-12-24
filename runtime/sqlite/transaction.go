@@ -125,15 +125,15 @@ func (d *databaseOwner) transact(ctx context.Context, mode transactionMode, appl
 func runScoped(ctx context.Context, connection *sql.Conn, mode transactionMode, apply func(*transactionAccess) error) (err error) {
 	scope := &connectionScope{connection: connection}
 	defer func() { err = concludeCallback(recover(), err, scope.seal()) }()
-	if err := scope.authorize(transactionStatements.authorize); err != nil {
+	if err := scope.authorize(transactionStatements); err != nil {
 		return err
 	}
-	access := newTransactionAccess(scope)
-	body := func() error { return access.run(func() error { return apply(access) }) }
+	run := func(access *transactionAccess) error { return access.run(func() error { return apply(access) }) }
 	if mode == readTransaction {
-		return access.read(ctx, func(*connectionScope) error { return body() })
+		access := newTransactionAccess(scope, readStatements)
+		return access.read(ctx, func(*connectionScope) error { return run(access) })
 	}
-	return body()
+	return run(newTransactionAccess(scope, transactionStatements))
 }
 
 const primaryResultMask = 0xff

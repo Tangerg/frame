@@ -25,7 +25,7 @@ export async function developmentWorkspace(t, prefix, stopSignal) {
   const work = await directory;
   async function start(binary, args, cwd = work) {
     t.signal.throwIfAborted();
-    if (host) throw new Error("development workspace already owns a host");
+    if (host) throw new Error("start can only be called once");
     host = spawn(binary, args, { cwd, stdio: "pipe" });
     exited = new Promise((resolve) => {
       host.once("close", (code, signal) => resolve([code, signal]));

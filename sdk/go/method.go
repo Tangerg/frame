@@ -2,7 +2,6 @@ package frame
 
 import (
 	"encoding/json/jsontext"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -80,24 +79,24 @@ func (descriptor MethodDescriptor) compile(schemas methodSchemas) (Method, error
 	descriptor = descriptor.clone()
 	input, err := schemas.admit(descriptor.Input)
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: %s input contract: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: input schema of method %s: %w", descriptor.Name, err)
 	}
 	nullable, err := input.Matches([]byte(framevalue.Null))
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: %s input null check: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: input schema of method %s: %w", descriptor.Name, err)
 	}
 	if nullable {
-		return Method{}, errors.New("frame: method input must exclude null")
+		return Method{}, fmt.Errorf("frame: the input schema of method %s must not allow null", descriptor.Name)
 	}
 	output, err := schemas.admit(descriptor.Output)
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: %s output contract: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: output schema of method %s: %w", descriptor.Name, err)
 	}
 	var stream framevalue.Schema
 	if len(descriptor.Stream) != 0 {
 		stream, err = schemas.admit(descriptor.Stream)
 		if err != nil {
-			return Method{}, fmt.Errorf("frame: %s stream contract: %w", descriptor.Name, err)
+			return Method{}, fmt.Errorf("frame: stream schema of method %s: %w", descriptor.Name, err)
 		}
 	}
 	description := descriptor.Description
@@ -119,18 +118,23 @@ func (m Method) descriptorWithProse() MethodDescriptor {
 }
 
 func (descriptor MethodDescriptor) checkHeader() error {
-	if !ValidName(descriptor.Name) || (descriptor.Target != "" && !ValidName(descriptor.Target)) {
-		return errors.New("frame: method name and declared target must be bounded tokens")
+	if err := ValidateName("method name", descriptor.Name); err != nil {
+		return err
+	}
+	if descriptor.Target != "" {
+		if err := ValidateName("method target", descriptor.Target); err != nil {
+			return err
+		}
 	}
 	if !slices.Contains(descriptor.Kind.JSONSchemaEnum(), string(descriptor.Kind)) {
-		return errors.New("frame: method kind must be query or command")
+		return fmt.Errorf("%w: method %s has the kind %.64q; use %s or %s", ErrInvalid, descriptor.Name, descriptor.Kind, Query, Command)
 	}
 	return nil
 }
 
 func (descriptor MethodDescriptor) checkRawFields() error {
 	if len(descriptor.Description) > framevalue.PortableLimits().MaxDescriptorBytes {
-		return framevalue.NewLimitError("method description bytes", framevalue.PortableLimits().MaxDescriptorBytes)
+		return framevalue.NewLimitError("the bytes of a description", framevalue.PortableLimits().MaxDescriptorBytes)
 	}
 	for _, raw := range []jsontext.Value{descriptor.Input, descriptor.Output, descriptor.Stream} {
 		if len(raw) != 0 {
@@ -156,7 +160,7 @@ func (m Method) Streaming() bool { return len(m.descriptor.Stream) != 0 }
 
 func (m Method) ValidateChunk(chunk framevalue.JSON) error {
 	if !m.Streaming() {
-		return errors.New("frame: method does not support streaming")
+		return fmt.Errorf("frame: method %s does not stream", m.Name())
 	}
 	return m.stream.ValidateJSON(chunk)
 }
@@ -175,7 +179,7 @@ func NewMethod[Input, Output any](config MethodConfig) (Method, error) {
 func NewStreamingMethod[Input, Chunk, Output any](config MethodConfig) (Method, error) {
 	chunk, err := framevalue.SchemaFor[Chunk]()
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: %s stream codec: %w", config.Name, err)
+		return Method{}, fmt.Errorf("frame: chunk type of method %s: %w", config.Name, err)
 	}
 	return deriveMethod[Input, Output](config, chunk)
 }
@@ -183,11 +187,11 @@ func NewStreamingMethod[Input, Chunk, Output any](config MethodConfig) (Method, 
 func deriveMethod[Input, Output any](config MethodConfig, chunk jsontext.Value) (Method, error) {
 	input, err := framevalue.SchemaFor[Input]()
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: %s input codec: %w", config.Name, err)
+		return Method{}, fmt.Errorf("frame: input type of method %s: %w", config.Name, err)
 	}
 	output, err := framevalue.SchemaFor[Output]()
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: %s output codec: %w", config.Name, err)
+		return Method{}, fmt.Errorf("frame: output type of method %s: %w", config.Name, err)
 	}
 	return AdmitMethod(MethodDescriptor{Name: config.Name, Kind: config.Kind, Target: config.Target, Description: config.Description, Input: input, Output: output, Stream: chunk})
 }

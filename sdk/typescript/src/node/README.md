@@ -86,11 +86,15 @@ The caller receives the same code and message. Every other failure is a
 
 `code` tells the reason, for example `cancelled` or `capacity`.
 
+The caller never gets the error of your code. `serve` writes it with `console.error`,
+or passes it to the `log` function of its options. This also applies to a `setup` or
+`onActivate` that fails.
+
 ## Check and identify data
 
 `compileSchema(schema)` returns a function that checks a value and returns a copy.
-It throws `SchemaMismatch` if the value does not fit. A schema can use the
-[keywords that Frame supports](../../../go/value/README.md).
+If the value does not fit, it throws a `SchemaMismatch` that names the wrong place. A
+schema can use the [keywords that Frame supports](../../../go/value/README.md).
 Large numbers stay exact; `projectNumbers` from `@frame/sdk/json` turns the copy
 into plain numbers.
 

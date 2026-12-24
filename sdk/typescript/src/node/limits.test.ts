@@ -41,7 +41,7 @@ describe("Go-owned portable profile budgets", () => {
     expect(accepted).toMatchObject({ label: "first" });
     expect(Object.isFrozen(accepted)).toBe(true);
     expect(() => captureDescriptor({ ...request, label: "x".repeat(PORTABLE_LIMITS.maxDescriptorBytes) })).toThrow(
-      /descriptor bytes/,
+      /bytes of a descriptor/,
     );
   });
 
@@ -56,7 +56,7 @@ describe("Go-owned portable profile budgets", () => {
     output.default = Array(PORTABLE_LIMITS.maxDescriptorNodes - nodesOutsideDefault).fill(0);
     expect(() => new Capability(descriptor)).not.toThrow();
     output.default.push(0);
-    expect(() => new Capability(descriptor)).toThrow(/JSON value nodes/);
+    expect(() => new Capability(descriptor)).toThrow(/number of JSON values/);
 
     const number = new ExactNumber("1.0000000000000001");
     const withNumber = { ...descriptor.methods[0], description: "", output: { const: number } };
@@ -65,7 +65,7 @@ describe("Go-owned portable profile budgets", () => {
     withNumber.description = "x".repeat(remaining);
     expect(() => new Capability(sized)).not.toThrow();
     withNumber.description += "x";
-    expect(() => new Capability(sized)).toThrow(/descriptor bytes/);
+    expect(() => new Capability(sized)).toThrow(/bytes of a descriptor/);
 
     const cycle: Record<string, unknown> = {};
     cycle.default = cycle;
@@ -80,7 +80,7 @@ describe("Go-owned portable profile budgets", () => {
     };
     expect(() => new Capability(descriptor)).not.toThrow();
     descriptor.methods.push(method("over/capacity"));
-    expect(() => new Capability(descriptor)).toThrow(/capability methods/);
+    expect(() => new Capability(descriptor)).toThrow(/number of methods/);
     expect(Object.isFrozen(PORTABLE_LIMITS)).toBe(true);
   });
 
@@ -94,14 +94,14 @@ describe("Go-owned portable profile budgets", () => {
     ])
       expect(() => compileSchema(source)).toThrow();
     expect(() => compileSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth - 1))).not.toThrow();
-    expect(() => compileSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth))).toThrow(/profile limit/);
-    expect(() => compileSchema(referenceChain(14, true))).toThrow(/profile limit/);
+    expect(() => compileSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth))).toThrow(/depth of schemas/);
+    expect(() => compileSchema(referenceChain(14, true))).toThrow(/number of schemas/);
     expect(() =>
       compileSchema({
         $defs: { value: true },
         allOf: Array.from({ length: PORTABLE_LIMITS.maxReferences + 1 }, () => ({ $ref: "#/$defs/value" })),
       }),
-    ).toThrow(/schema references/);
+    ).toThrow(/number of \$ref/);
   });
 
   it("propagates validation limits when checking that method input excludes null", () => {
@@ -109,8 +109,8 @@ describe("Go-owned portable profile budgets", () => {
     const literal = "x".repeat(PORTABLE_LIMITS.maxValidationWork / 2 ** (depth - 1));
     const input = referenceChain(depth, true, { const: literal });
     const validate = compileSchema(input);
-    expect(() => validate(null)).toThrow(/validation work/);
-    expect(() => admittedMethod({ ...method(), input })).toThrow(/validation work/);
+    expect(() => validate(null)).toThrow(/work to validate/);
+    expect(() => admittedMethod({ ...method(), input })).toThrow(/work to validate/);
   });
 
   it("bounds structural recursion for query input, output, and stream identically", () => {
@@ -119,14 +119,14 @@ describe("Go-owned portable profile budgets", () => {
     for (const validate of [contract.admitInput, contract.admitOutput, contract.admitChunk!]) {
       expect(() => validate(nestedObject(3))).not.toThrow();
       expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth))).not.toThrow();
-      expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth + 1))).toThrow(/JSON depth/);
+      expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth + 1))).toThrow(/depth of a JSON value/);
     }
     const branching = compileSchema({
       type: "object",
       allOf: [{ properties: { next: { $ref: "#" } } }, { properties: { next: { $ref: "#" } } }],
     });
     expect(() => branching(nestedObject(4))).not.toThrow();
-    expect(() => branching(nestedObject(40))).toThrow(/validation work/);
+    expect(() => branching(nestedObject(40))).toThrow(/work to validate/);
   });
 
   it("allows the full value depth through a full chain of local references", () => {
@@ -134,8 +134,8 @@ describe("Go-owned portable profile budgets", () => {
     schema.$defs.d0 = { type: "object", properties: { next: { $ref: schema.$ref } }, additionalProperties: false };
     const validate = compileSchema(schema);
     expect(validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth))).toEqual(nestedObject(PORTABLE_LIMITS.maxJSONDepth));
-    expect(() => validate({ next: { next: false } })).toThrow(/does not satisfy/);
-    expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth + 1))).toThrow(/JSON depth/);
+    expect(() => validate({ next: { next: false } })).toThrow('/next/next does not satisfy "type": "object"');
+    expect(() => validate(nestedObject(PORTABLE_LIMITS.maxJSONDepth + 1))).toThrow(/depth of a JSON value/);
   });
 
   it("uses exact wire literals for divisibility and array-size constraints", () => {
@@ -175,11 +175,11 @@ describe("Go-owned portable profile budgets", () => {
       "9".repeat(PORTABLE_LIMITS.maxNumberBytes + 1),
     ]) {
       const number = new ExactNumber(raw);
-      expect(() => contract.admitInput({ revision: number })).toThrow(/profile limit/);
-      expect(() => contract.admitOutput(number)).toThrow(/profile limit/);
-      expect(() => contract.admitChunk!(number)).toThrow(/profile limit/);
+      expect(() => contract.admitInput({ revision: number })).toThrow(/of a number must not exceed/);
+      expect(() => contract.admitOutput(number)).toThrow(/of a number must not exceed/);
+      expect(() => contract.admitChunk!(number)).toThrow(/of a number must not exceed/);
       for (const source of [{ minimum: number }, { maximum: number }, { const: number }, { enum: [number] }])
-        expect(() => compileSchema(source)).toThrow(/profile limit/);
+        expect(() => compileSchema(source)).toThrow(/of a number must not exceed/);
     }
   });
 
@@ -251,18 +251,18 @@ describe("Go-owned portable profile budgets", () => {
     const values = ["a" + large, "b" + large, "c" + large, "d" + large];
     const source = { enum: values };
     expect(JSON.stringify(source).length).toBeLessThan(PORTABLE_LIMITS.maxDescriptorBytes);
-    expect(() => compileSchema(source)).toThrow(/equality work/);
+    expect(() => compileSchema(source)).toThrow(/work to compare values/);
     const repeated = { enum: Array(3).fill(large) };
     expect(() => compileSchema(repeated)).not.toThrow();
     repeated.enum.push(large);
-    expect(() => compileSchema(repeated)).toThrow(/equality work/);
+    expect(() => compileSchema(repeated)).toThrow(/work to compare values/);
     const unique = compileSchema({ type: "array", uniqueItems: true });
     const ordinary = compileSchema({ type: "array" });
     const keys = values.map((_, index) => ({ [index + large]: index }));
     const numbers = Array.from({ length: 64 }, () => new ExactNumber("9".repeat(512)));
     for (const value of [values, keys, numbers]) {
       expect(() => ordinary(value)).not.toThrow();
-      expect(() => unique(value)).toThrow(/equality work/);
+      expect(() => unique(value)).toThrow(/work to compare values/);
     }
     expect(() => unique([1, 2, 3])).not.toThrow();
     expect(() => unique([1, 1])).toThrow(/does not satisfy/);

@@ -82,11 +82,11 @@ type execution struct {
 
 func New(config Config) (*Driver, error) {
 	if !config.Host.Valid() || config.Supervisor == nil || lo.IsNil(config.Source) || config.CloseTimeout <= 0 {
-		return nil, fmt.Errorf("%w: process driver requires a host, supervisor, source and a close timeout", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: a process driver needs a Host, a Supervisor, a Source and a positive CloseTimeout", frame.ErrInvalid)
 	}
 	store, ok := config.Host.Durable().(AttemptStore)
 	if !ok {
-		return nil, fmt.Errorf("%w: host authority does not store managed attempts", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the durable authority of the Host does not store attempts of processes; use one that does, such as sqlite.Store", frame.ErrInvalid)
 	}
 	if err := wire.ValidateFrameLimit(config.MaxFrameBytes); err != nil {
 		return nil, err
@@ -94,14 +94,14 @@ func New(config Config) (*Driver, error) {
 	if config.Protocol == nil {
 		config.Protocol = transport.Stdio{}
 	} else if lo.IsNil(config.Protocol) {
-		return nil, fmt.Errorf("%w: nil process protocol", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: Protocol is a nil pointer", frame.ErrInvalid)
 	}
 	name := config.Protocol.Profile()
 	if err := name.Validate(); err != nil {
 		return nil, err
 	}
 	if name == frame.NativeGo {
-		return nil, fmt.Errorf("%w: reserved native profile", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: the profile %s is reserved for units inside the Host", frame.ErrInvalid, name)
 	}
 	return &Driver{config: config, store: store, profile: name, creating: make(chan struct{}, 1), live: make(map[string]*execution)}, nil
 }
@@ -115,7 +115,7 @@ const (
 
 func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
 	if !d.config.Host.OwnsSetup(setup) {
-		return nil, framehost.ErrFenced
+		return nil, fmt.Errorf("%w: the Setup belongs to another Host than the driver", framehost.ErrFenced)
 	}
 	if err := setup.Unit().RequirePortable(); err != nil {
 		return nil, err
@@ -308,12 +308,12 @@ func (d *Driver) Reconcile(ctx context.Context, id string) error {
 	e := d.live[id]
 	d.mu.Unlock()
 	if e == nil {
-		return framehost.ErrUnavailable
+		return fmt.Errorf("%w: attempt %s is settled or belongs to another driver", framehost.ErrUnavailable, id)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.cleanedUp {
-		return fmt.Errorf("%w: process reconciliation requires completed local cleanup", frame.ErrInvalid)
+		return fmt.Errorf("%w: attempt %s is not closed yet", frame.ErrInvalid, id)
 	}
 	if err := e.settle(ctx); err != nil {
 		return err

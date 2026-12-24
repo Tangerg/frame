@@ -16,12 +16,12 @@ func environmentKey(name string) string { return strings.ToLower(name) }
 // Go copies the runner's own SystemRoot into a child that is given none.
 func requirePlatformEnvironment(names map[string]bool) error {
 	if !names[systemRootKey] {
-		return fmt.Errorf("%w: runner requires an explicit SystemRoot on Windows", frame.ErrInvalid)
+		return fmt.Errorf("%w: on Windows the environment of a process must contain SystemRoot", frame.ErrInvalid)
 	}
 	return nil
 }
 
-// Windows recognizes a program by its extension.
+// On Windows os/exec starts only files with an extension from PATHEXT.
 func executableName(name string) string {
 	if filepath.Ext(name) == "" {
 		return name + ".exe"

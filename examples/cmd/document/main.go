@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/signal"
@@ -76,14 +77,14 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("document: unexpected positional arguments")
+		return fmt.Errorf("document: takes only options, not the argument %q", flags.Arg(0))
 	}
 	selected := command(*mode)
 	var task func(document.App) (document.Task, error)
 	switch selected {
 	case commandGenerate:
 		if *projection == "" {
-			return errors.New("document: generate requires -out")
+			return errors.New("document: the command generate needs -out")
 		}
 		return generateAPI(*projection)
 	case commandServe:
@@ -103,7 +104,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		}
 	case commandRun, commandStatus:
 		if *id == "" {
-			return fmt.Errorf("document: %s requires -task", selected)
+			return fmt.Errorf("document: the command %s needs -task", selected)
 		}
 		task = func(app document.App) (document.Task, error) {
 			if selected == commandRun {
@@ -135,7 +136,10 @@ func withApplication(ctx context.Context, state, directory, publications string,
 	if err := os.MkdirAll(state, privateDirectoryMode); err != nil {
 		return err
 	}
-	config := document.Config{Database: filepath.Join(state, "document.db"), ContentDirectory: filepath.Join(state, "content"), DocumentsDirectory: directory}
+	config := document.Config{
+		Database: filepath.Join(state, "document.db"), ContentDirectory: filepath.Join(state, "content"), DocumentsDirectory: directory,
+		Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
+	}
 	if publications != "" {
 		publisher, err := document.OpenPublicationStore(publications)
 		if err != nil {

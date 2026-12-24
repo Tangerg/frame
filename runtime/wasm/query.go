@@ -13,7 +13,7 @@ import (
 
 type guestExecution func(context.Context, []byte) (value.JSON, error)
 
-var errGuestOutputLimit = fmt.Errorf("%w: wasm output bytes", frame.ErrCapacity)
+var errGuestOutputLimit = fmt.Errorf("%w: the output of the guest exceeds OutputBytes", frame.ErrCapacity)
 
 func (execute guestExecution) transport(limit uint32, timeout time.Duration) frame.Transport {
 	return frame.Transport{MaxInputBytes: limit, Call: func(ctx context.Context, invocation frame.Invocation, _ frame.Send[value.JSON]) (value.JSON, error) {

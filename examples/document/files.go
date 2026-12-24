@@ -3,8 +3,8 @@ package document
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"strings"
 
@@ -21,7 +21,7 @@ type FileReader struct {
 
 func AcquireFileReader(setup frame.Setup, directory string, maxBytes int64) (FileReader, error) {
 	if maxBytes <= 0 {
-		return FileReader{}, frame.ErrInvalid
+		return FileReader{}, fmt.Errorf("%w: the size limit of a document is %d bytes; use a positive value", frame.ErrInvalid, maxBytes)
 	}
 	root, _, err := frame.AcquireResource(setup, "document files", func(context.Context) (*os.Root, error) {
 		return openDirectory(directory)
@@ -41,8 +41,8 @@ func (r FileReader) Reference(ctx context.Context, path string) (DocumentRef, er
 }
 
 func (r FileReader) Read(ctx context.Context, reference DocumentRef) (string, error) {
-	if err := reference.Revision.Validate(); err != nil {
-		return "", errors.New("document: a document reference needs a digest")
+	if err := reference.validate(); err != nil {
+		return "", err
 	}
 	var text strings.Builder
 	revision, err := r.capture(ctx, reference.Path, &text)
@@ -56,8 +56,8 @@ func (r FileReader) Read(ctx context.Context, reference DocumentRef) (string, er
 }
 
 func (r FileReader) capture(ctx context.Context, path string, text *strings.Builder) (_ value.Digest, err error) {
-	if r.root == nil || !fs.ValidPath(path) || path == "." {
-		return value.Digest{}, frame.ErrInvalid
+	if err := validateDocumentPath(path); err != nil {
+		return value.Digest{}, err
 	}
 	if err := frame.ContextError(ctx); err != nil {
 		return value.Digest{}, err

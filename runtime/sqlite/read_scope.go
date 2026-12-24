@@ -17,9 +17,13 @@ type connectionScope struct {
 	sealed      bool
 }
 
-func (s *connectionScope) authorize(policy modernc.AuthorizerFn) error {
-	return s.connection.Raw(func(connection any) error {
-		return connection.(modernc.AuthorizerRegisterer).RegisterAuthorizer(policy)
+func (s *connectionScope) authorize(policy policy) error {
+	return registerAuthorizer(s.connection, policy.authorize)
+}
+
+func registerAuthorizer(connection *sql.Conn, authorize modernc.AuthorizerFn) error {
+	return connection.Raw(func(connection any) error {
+		return connection.(modernc.AuthorizerRegisterer).RegisterAuthorizer(authorize)
 	})
 }
 
@@ -36,7 +40,7 @@ func (s *connectionScope) acquireRead(ctx context.Context) error {
 		s.readers++
 		return nil
 	}
-	if err := s.authorize(readStatements.authorize); err != nil {
+	if err := s.authorize(readStatements); err != nil {
 		return err
 	}
 	s.readers = 1
@@ -51,13 +55,13 @@ func (s *connectionScope) releaseRead() error {
 	if s.readers != 0 {
 		return nil
 	}
-	err := s.authorize(transactionStatements.authorize)
+	err := s.authorize(transactionStatements)
 	close(s.readersDone)
 	return err
 }
 
-func (s *connectionScope) restrict(policy modernc.AuthorizerFn, apply func() error) (err error) {
-	defer func() { err = concludeCallback(recover(), err, s.authorize(transactionStatements.authorize)) }()
+func (s *connectionScope) restrict(policy policy, apply func() error) (err error) {
+	defer func() { err = concludeCallback(recover(), err, s.authorize(transactionStatements)) }()
 	if err := s.authorize(policy); err != nil {
 		return err
 	}
@@ -72,5 +76,5 @@ func (s *connectionScope) seal() error {
 	if readersDone != nil {
 		<-readersDone
 	}
-	return s.authorize(nil)
+	return registerAuthorizer(s.connection, nil)
 }

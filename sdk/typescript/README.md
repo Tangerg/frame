@@ -71,8 +71,16 @@ await connection.with((connection, signal) => connection.send(message, signal));
 | `branch` | A part that can close earlier than the rest. |
 | `dependsOn` | Another lifetime that must not finish closing before this one. |
 
-`close()` aborts the signal, waits for all work and then runs the cleanups. If a
-cleanup fails, the outcome is `unconfirmed`, and the providers of this lifetime
+`close()` aborts the signal and waits for all work. Then it closes the acquired
+resources and the branches, all at the same time, and at last it runs the cleanups.
+If one resource needs another, acquire each in its own `branch` and let the first
+branch `dependsOn` the second.
+
+`close()` does not throw when something fails, but returns an outcome.
+`closeFailure(outcome)` turns that into an error that names each failure, or into
+`undefined`.
+
+If a cleanup fails, the outcome is `unconfirmed`, and the providers of this lifetime
 stay open. The code that knows when the resource is gone then calls
 `confirmReleased` on its `Cleanup`. `wait()` waits until everything is released. The
 signal of `close` and `wait` ends only the waiting.

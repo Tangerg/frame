@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
@@ -17,7 +18,7 @@ func (b *Bridge) Route(ctx context.Context, token string, scope ExitScope, sourc
 	}
 	_, use, _ := b.liveScope(session, scope)
 	if use == nil {
-		return RouteGrant{}, framehost.ErrStaleBinding
+		return RouteGrant{}, fmt.Errorf("%w: a route needs a Use that runs", framehost.ErrStaleBinding)
 	}
 	if err := b.config.Host.ValidateUse(ctx, use.held); err != nil {
 		return RouteGrant{}, err
@@ -25,7 +26,7 @@ func (b *Bridge) Route(ctx context.Context, token string, scope ExitScope, sourc
 	event, members := source.Contract, use.held.Sources()
 	if event.Kind != frame.EventKind || event.Mode != frame.NativeMode || receiver.Contract != event ||
 		!slices.Contains(members, source) || !slices.Contains(members, receiver) {
-		return RouteGrant{}, frame.ErrContractMismatch
+		return RouteGrant{}, fmt.Errorf("%w: a route needs a native event, and its source and receiver must both be in the Use", frame.ErrContractMismatch)
 	}
 	return RouteGrant{Contract: event, Use: scope}, nil
 }

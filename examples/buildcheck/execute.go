@@ -84,7 +84,7 @@ func (c *continuation) around(source SourceRevision, wrapper Around, cancel cont
 		}
 		if original == nil {
 			if err == nil {
-				err = errors.New("buildcheck: around contract requires one continuation")
+				err = errors.New("buildcheck: an Around must call next once")
 			}
 			return
 		}
@@ -100,7 +100,7 @@ func (c *continuation) call(ctx context.Context) (_ Report, err error) {
 	next := c.next
 	if next == nil {
 		c.mu.Unlock()
-		return Report{}, errors.New("buildcheck: continuation is once-only within its original call")
+		return Report{}, errors.New("buildcheck: next can be called once, and only until its Around returns")
 	}
 	original := make(chan error, 1)
 	c.original, c.next = original, nil

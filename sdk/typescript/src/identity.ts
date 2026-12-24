@@ -1,6 +1,7 @@
 import { DIGEST_PATTERN, MAX_NAME_BYTES } from "./author.generated.js";
 
 const digestPattern = new RegExp(DIGEST_PATTERN);
+export const NAME_RULE = `must have 1 to ${MAX_NAME_BYTES} bytes of UTF-8 without spaces and control characters`;
 
 export function validName(value: unknown): value is string {
   return (
@@ -17,6 +18,6 @@ export function validDigest(value: unknown): value is string {
 }
 
 export function identity(value: string, label: string): string {
-  if (!validName(value)) throw new TypeError(`${label} must be a nonempty bounded UTF-8 token`);
+  if (!validName(value)) throw new TypeError(`${label} ${NAME_RULE}`);
   return value;
 }

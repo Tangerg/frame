@@ -18,7 +18,7 @@ func (b *Bridge) plannedUnit(ctx context.Context, setup framehost.Setup) (Planne
 		return PlannedUnit{}, err
 	}
 	if module.Path == "" || module.Digest.Validate() != nil {
-		return PlannedUnit{}, frame.ErrInvalid
+		return PlannedUnit{}, fmt.Errorf("%w: BridgeConfig.Source gave no path or no digest for the module of %s", frame.ErrInvalid, binding.Source)
 	}
 	configuration, err := b.publicConfiguration(ctx, setup)
 	if err != nil {
@@ -53,7 +53,7 @@ func (b *Bridge) publicConfiguration(ctx context.Context, setup framehost.Setup)
 		return emptyConfiguration, nil
 	}
 	if _, err := framevalue.ParseJSON(configuration); err != nil {
-		return "", err
+		return "", fmt.Errorf("the result of BridgeConfig.PublicConfiguration: %w", err)
 	}
 	return string(configuration), nil
 }
@@ -68,13 +68,16 @@ func (b *Bridge) plannedImport(ctx context.Context, setup framehost.Setup, decla
 		return Import{Slot: declaration.Slot, Absent: &declaration.Contract}, nil
 	case 1:
 	default:
-		return Import{}, fmt.Errorf("%w: browser import slot requires one exact value", frame.ErrContractMismatch)
+		return Import{}, fmt.Errorf("%w: the import %q has %d providers; a browser unit can use one", frame.ErrContractMismatch, declaration.Slot, len(values))
 	}
 	if object, ok := values[0].Value.(Object); ok {
 		return Import{Slot: declaration.Slot, Local: object.ID}, nil
 	}
-	if declaration.Contract.Mode != frame.PortableMode || b.config.Remote == nil {
-		return Import{}, frame.ErrContractMismatch
+	if declaration.Contract.Mode != frame.PortableMode {
+		return Import{}, fmt.Errorf("%w: the import %q is native, but its provider runs outside the page", frame.ErrContractMismatch, declaration.Slot)
+	}
+	if b.config.Remote == nil {
+		return Import{}, fmt.Errorf("%w: the import %q needs BridgeConfig.Remote, because its provider runs outside the page", frame.ErrContractMismatch, declaration.Slot)
 	}
 	token, err := b.config.Remote.Import(ctx, setup, values[0])
 	if err != nil {

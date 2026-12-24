@@ -37,7 +37,7 @@ func (e ExportValue) Validate() error {
 		return err
 	}
 	if e.Contract.Kind != EventKind && lo.IsNil(e.Value) {
-		return fmt.Errorf("%w: nil implementation for %s", ErrContractMismatch, e.Name)
+		return fmt.Errorf("%w: the value of export %s is nil", ErrContractMismatch, e.Name)
 	}
 	return nil
 }
@@ -78,14 +78,14 @@ func Define(definition Definition) (*Plugin, error) {
 			return nil, err
 		}
 		if seen[unit.Declaration.ID] {
-			return nil, fmt.Errorf("%w: duplicate unit", ErrInvalid)
+			return nil, fmt.Errorf("%w: the plugin has two units with the ID %s", ErrInvalid, unit.Declaration.ID)
 		}
 		seen[unit.Declaration.ID] = true
 		if unit.Declaration.Profile == NativeGo && unit.Setup == nil {
-			return nil, fmt.Errorf("%w: native unit requires setup", ErrInvalid)
+			return nil, fmt.Errorf("%w: unit %s runs in the Host, so it needs a Setup function", ErrInvalid, unit.Declaration.ID)
 		}
 		if unit.Declaration.Profile != NativeGo && unit.Setup != nil {
-			return nil, fmt.Errorf("%w: non-native unit cannot supply native setup", ErrInvalid)
+			return nil, fmt.Errorf("%w: unit %s cannot have a Setup function, because the driver of the profile %s prepares it", ErrInvalid, unit.Declaration.ID, unit.Declaration.Profile)
 		}
 		plugin.units[i].Declaration = unit.Declaration.Clone()
 	}

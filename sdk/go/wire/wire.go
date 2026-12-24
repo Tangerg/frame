@@ -66,7 +66,7 @@ func Current() Specification { return wire }
 
 func ValidateFrameLimit(maxFrameBytes int) error {
 	if maxFrameBytes <= 0 || maxFrameBytes > wire.MaxFrameBytes {
-		return fmt.Errorf("%w: process frame limit must be between 1 and %d bytes", frame.ErrInvalid, wire.MaxFrameBytes)
+		return fmt.Errorf("%w: MaxFrameBytes is %d; it must be between 1 and %d", frame.ErrInvalid, maxFrameBytes, wire.MaxFrameBytes)
 	}
 	return nil
 }

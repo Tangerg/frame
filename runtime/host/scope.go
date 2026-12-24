@@ -111,7 +111,7 @@ func (a *admissionState) checkScopeCapacity(keys ...scopeKey) error {
 		}
 	}
 	if len(a.scopes)+len(missing) > a.limits.MaxScopes {
-		return fmt.Errorf("%w: scopes", frame.ErrCapacity)
+		return fmt.Errorf("%w: MaxScopes is %d", frame.ErrCapacity, a.limits.MaxScopes)
 	}
 	return nil
 }
@@ -121,7 +121,7 @@ func (a *admissionState) openScope(key scopeKey) (ScopeGrant, error) {
 	defer a.mu.Unlock()
 	state, exists := a.scopes[key]
 	if !exists && len(a.scopes) >= a.limits.MaxScopes {
-		return ScopeGrant{}, fmt.Errorf("%w: scopes", frame.ErrCapacity)
+		return ScopeGrant{}, fmt.Errorf("%w: MaxScopes is %d", frame.ErrCapacity, a.limits.MaxScopes)
 	}
 	if !exists || !state.generation.open() {
 		state = a.nextGenerationLocked(key, state)
@@ -135,7 +135,7 @@ func (a *admissionState) restoreScope(key scopeKey, admitted *scopeState) (Scope
 	state, exists := a.scopes[key]
 	if !exists || admitted != nil && state == admitted {
 		if !exists && len(a.scopes) >= a.limits.MaxScopes {
-			return ScopeGrant{}, fmt.Errorf("%w: scopes", frame.ErrCapacity)
+			return ScopeGrant{}, fmt.Errorf("%w: MaxScopes is %d", frame.ErrCapacity, a.limits.MaxScopes)
 		}
 		state = a.nextGenerationLocked(key, state)
 	}
@@ -179,8 +179,13 @@ func (a *admissionState) Scope(id ScopeID) (ScopeObservation, bool) {
 }
 
 func (a *admissionState) ValidateScope(grant ScopeGrant) error {
-	if !grant.Valid() || grant.owner != a || !grant.open() {
-		return ErrFenced
+	switch {
+	case !grant.Valid():
+		return fmt.Errorf("%w: the ScopeGrant is empty", ErrFenced)
+	case grant.owner != a:
+		return fmt.Errorf("%w: the ScopeGrant for %s belongs to another Admission", ErrFenced, grant.ID())
+	case !grant.open():
+		return fmt.Errorf("%w: %s", ErrFenced, grant.ID())
 	}
 	return nil
 }

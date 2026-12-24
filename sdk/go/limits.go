@@ -14,7 +14,7 @@ func ResolveLimit[N Bound](name string, value, fallback N) (N, error) {
 		return fallback, nil
 	}
 	if value < 1 {
-		return 0, fmt.Errorf("%w: %s limit", ErrInvalid, name)
+		return 0, fmt.Errorf("%w: %s is %v; use a positive value, or zero for the default", ErrInvalid, name, value)
 	}
 	return value, nil
 }

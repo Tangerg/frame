@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/value"
@@ -15,25 +17,33 @@ import (
 
 const wasiEntry = "_start"
 
+type wasiGuest struct{ stderr *os.File }
+
 type wasiCommand struct {
 	runtime     wazero.Runtime
 	module      wazero.CompiledModule
+	config      wazero.ModuleConfig
 	outputBytes uint32
 }
 
-func bindWASI(ctx context.Context, runtime wazero.Runtime, compiled wazero.CompiledModule, outputBytes uint32) (guestExecution, error) {
+func (g wasiGuest) bind(ctx context.Context, runtime wazero.Runtime, compiled wazero.CompiledModule, outputBytes uint32) (guestExecution, error) {
 	if !signatureMatches(compiled.ExportedFunctions()[wasiEntry], nil) {
-		return nil, fmt.Errorf("%w: wasi command requires a nullary _start export with no results", frame.ErrContractMismatch)
+		return nil, fmt.Errorf("%w: a WASI command must export %s without parameters and results", frame.ErrContractMismatch, wasiEntry)
 	}
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
 		return nil, err
 	}
-	return (wasiCommand{runtime, compiled, outputBytes}).execute, nil
+	config := isolatedGuest()
+	if g.stderr != nil {
+		// With the file itself, the guest could also truncate it.
+		config = config.WithStderr(struct{ io.Writer }{g.stderr})
+	}
+	return (wasiCommand{runtime, compiled, config, outputBytes}).execute, nil
 }
 
 func (w wasiCommand) execute(ctx context.Context, input []byte) (_ value.JSON, err error) {
 	output := limitedOutput{maximum: w.outputBytes}
-	config := isolatedGuest().WithStdin(bytes.NewReader(input)).WithStdout(&output)
+	config := w.config.WithStdin(bytes.NewReader(input)).WithStdout(&output)
 	instance, err := w.runtime.InstantiateModule(ctx, w.module, config)
 	if err != nil {
 		return value.JSON{}, err

@@ -41,7 +41,7 @@ describe("admitted schema reference graph", () => {
 
   it.each(["id", "$id"])("refuses schema %s outside the local reference dialect", (keyword) => {
     expect(() => compileSchema({ [keyword]: "https://frame.invalid/schema", type: "string" })).toThrow(
-      /unsupported schema keyword/,
+      /schema keyword .* is not supported/,
     );
   });
 
@@ -70,4 +70,22 @@ describe("admitted schema reference graph", () => {
     expect(() => validate({ count: 1, next: { count: "2" } })).toThrow(SchemaMismatch);
     expect(() => validate({ count: 1, extra: true })).toThrow(SchemaMismatch);
   });
+});
+
+it.each([
+  [
+    "inside allOf",
+    { allOf: [{ properties: { count: { type: "integer" } } }] },
+    { count: "2" },
+    /^\/count does not satisfy "type": "integer"$/,
+  ],
+  ["against a closed object", { additionalProperties: false }, { extra: 1 }, /^\/extra is not allowed$/],
+  [
+    "with the start of a long operand",
+    { enum: ["x".repeat(1000)] },
+    "y",
+    /^the value does not satisfy "enum": \["x{98}$/,
+  ],
+])("names the place and the broken rule %s", (_name, schema, value, message) => {
+  expect(() => compileSchema(schema)(value)).toThrow(message);
 });

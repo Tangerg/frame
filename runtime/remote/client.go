@@ -19,7 +19,7 @@ type ClientTLS struct {
 
 func (c ClientTLS) capture() (*tls.Config, error) {
 	if c.ServerName == "" || c.RootCAs == nil {
-		return nil, fmt.Errorf("%w: remote client requires a server name and trust store", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: ClientTLS needs a ServerName and RootCAs", frame.ErrInvalid)
 	}
 	identity, err := mtls.CaptureIdentity(c.Identity)
 	if err != nil {

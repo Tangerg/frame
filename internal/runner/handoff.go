@@ -1,9 +1,11 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -30,10 +32,10 @@ func (o Observation) ExitReceipt() (ExitReceipt, error) {
 }
 
 func (receipt ExitReceipt) Validate() error {
-	if (receipt.State != Exited && receipt.State != NotCreated) || receipt.AttemptRef.Validate() != nil || !frame.ValidName(receipt.ProofID) {
-		return frame.ErrInvalid
+	if receipt.State != Exited && receipt.State != NotCreated {
+		return fmt.Errorf("%w: the exit receipt of the attempt %s has the state %q", frame.ErrInvalid, receipt.AttemptID, receipt.State)
 	}
-	return nil
+	return cmp.Or(receipt.AttemptRef.Validate(), frame.ValidateName("proof ID", receipt.ProofID))
 }
 func (receipt ExitReceipt) matches(o Observation) bool {
 	return o.AttemptRef == receipt.AttemptRef && o.State == receipt.State && o.ProofID == receipt.ProofID
@@ -58,10 +60,10 @@ func (s *Server) originalAttempt(ref AttemptRef) (storedAttempt, error) {
 		return storedAttempt{}, err
 	}
 	if !exists {
-		return storedAttempt{}, ErrNotFound
+		return storedAttempt{}, fmt.Errorf("%w %s", ErrNotFound, ref.AttemptID)
 	}
 	if item.Observation.AttemptRef != ref {
-		return storedAttempt{}, ErrFenced
+		return storedAttempt{}, fmt.Errorf("%w: attempt %s belongs to another epoch or runner", ErrFenced, ref.AttemptID)
 	}
 	return item, nil
 }
@@ -79,7 +81,7 @@ func (s *Server) readReceipt(id string) (storedAttempt, bool, error) {
 		return storedAttempt{}, false, err
 	}
 	if _, err := item.Observation.ExitReceipt(); err != nil || item.Observation.AttemptID != id || item.RequestDigest.Validate() != nil {
-		return storedAttempt{}, false, ErrConflict
+		return storedAttempt{}, false, fmt.Errorf("%w: the stored receipt of attempt %s is damaged", ErrConflict, id)
 	}
 	return item, true, nil
 }
@@ -93,13 +95,14 @@ func (s *Server) restoreReceipts() error {
 		if !found {
 			continue
 		}
+		contradiction := fmt.Errorf("%w: the journal contradicts the receipt of attempt %s", ErrConflict, id)
 		if receipt.RequestDigest != outstanding.RequestDigest || receipt.Observation.AttemptRef != outstanding.Observation.AttemptRef {
-			return ErrConflict
+			return contradiction
 		}
 		if outstanding.Observation.State == Exited {
 			proof, err := receipt.Observation.ExitReceipt()
 			if err != nil || !proof.matches(outstanding.Observation) {
-				return ErrConflict
+				return contradiction
 			}
 		}
 		delete(s.journal.Attempts, id)
@@ -117,20 +120,20 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shutdown.Started() {
-		return ErrFenced
+		return s.fenced(receipt.Epoch)
 	}
 	item, found, err := s.lookupAttempt(receipt.AttemptID)
 	if err != nil {
 		return err
 	}
 	if !found {
-		return ErrNotFound
+		return fmt.Errorf("%w %s", ErrNotFound, receipt.AttemptID)
 	}
 	if item.uncommitted {
-		return ErrUnknown
+		return fmt.Errorf("%w: the end of attempt %s is not stored", ErrUnknown, receipt.AttemptID)
 	}
 	if !receipt.matches(item.Observation) {
-		return ErrConflict
+		return fmt.Errorf("%w: attempt %s ended with a different receipt", ErrConflict, receipt.AttemptID)
 	}
 	if _, outstanding := s.journal.Attempts[receipt.AttemptID]; !outstanding {
 		return nil
@@ -158,7 +161,7 @@ func publishReceiptDirectory(root *os.Root) (err error) {
 	info, err := root.Lstat(receiptDirectory)
 	if err == nil {
 		if !info.IsDir() {
-			return errors.New("runner: exit receipts require an original directory")
+			return fmt.Errorf("runner: %s in the state directory is not a directory", receiptDirectory)
 		}
 		return nil
 	}

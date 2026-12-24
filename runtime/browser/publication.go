@@ -3,7 +3,6 @@ package browser
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
@@ -24,7 +23,7 @@ func (b *Bridge) Ready(ctx context.Context, token string, report ReadyReport) er
 	}
 	entry, _, live := b.liveScope(session, ExitScope{ExecutionID: report.ExecutionID})
 	if !live {
-		return framehost.ErrStaleBinding
+		return errNotRunning
 	}
 	b.mu.Lock()
 	accepted, err := entry.reportedLocked(digest)
@@ -54,25 +53,25 @@ func (e *browserExecution) reportedLocked(digest framevalue.Digest) (accepted bo
 	case e.reportDigest == digest:
 		return true, nil
 	case !e.reportDigest.IsZero():
-		return false, frame.ErrConflict
+		return false, tell(frame.ErrConflict, "the execution has already reported other exports")
 	case !e.serves():
-		return false, framehost.ErrStaleBinding
+		return false, errNotRunning
 	}
 	return false, nil
 }
 
-const undeclaredExports = mismatch("prepared exports differ from the approved declarations")
+var errOtherExports = tell(frame.ErrContractMismatch, "the reported exports are not the exports that the unit declares")
 
 func (b *Bridge) preparedExports(declared []frame.ExportDeclaration, objects []PreparedObject) ([]frame.ExportValue, error) {
 	if len(objects) != len(declared) {
-		return nil, undeclaredExports
+		return nil, errOtherExports
 	}
 	prepared := lo.KeyBy(objects, func(object PreparedObject) string { return object.Export })
 	exports := make([]frame.ExportValue, 0, len(declared))
 	for _, declaration := range declared {
 		object, found := prepared[declaration.Name]
 		if !found {
-			return nil, undeclaredExports
+			return nil, errOtherExports
 		}
 		export, err := b.exportObject(declaration, object.ObjectID, object.MetadataJSON)
 		if err != nil {
@@ -89,14 +88,14 @@ func (b *Bridge) exportObject(declaration frame.ExportDeclaration, objectID, met
 		return frame.ExportValue{}, err
 	}
 	if (declaration.Contract.Kind == frame.PointKind) != (metadataJSON != "") {
-		return frame.ExportValue{}, mismatch("point exports, and no others, carry metadata")
+		return frame.ExportValue{}, tell(frame.ErrContractMismatch, "the export %q: a member of a point needs metadata, and nothing else can have it", declaration.Name)
 	}
 	if metadataJSON == "" {
 		return export, nil
 	}
 	metadata, err := b.config.Host.PrepareMetadata(declaration.Contract, []byte(metadataJSON))
 	if err != nil {
-		return frame.ExportValue{}, fmt.Errorf("%w: %w", mismatch("invalid point metadata"), err)
+		return frame.ExportValue{}, tell(frame.ErrContractMismatch, "the export %q: %v", declaration.Name, err)
 	}
 	export.Metadata = metadata
 	return export, nil
@@ -105,7 +104,7 @@ func (b *Bridge) exportObject(declaration frame.ExportDeclaration, objectID, met
 func (b *Bridge) Publish(ctx context.Context, token string, request PublicationRequest) error {
 	_, err := b.perform(ctx, token, request.Command, request, func(ctx context.Context, session *realmSession) (creation, error) {
 		if _, _, live := b.liveScope(session, ExitScope{ExecutionID: request.ExecutionID}); !live {
-			return nil, framehost.ErrStaleBinding
+			return nil, errNotRunning
 		}
 		export, err := b.exportObject(request.Export, request.ObjectID, request.MetadataJSON)
 		if err != nil {

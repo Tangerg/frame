@@ -24,7 +24,7 @@ func (e Engine) Source() Source       { return e.source }
 
 func New(ctx context.Context, source Source) (_ Engine, err error) {
 	if source.sourceState == nil {
-		return Engine{}, errors.New("buildcheck: source is required")
+		return Engine{}, errors.New("buildcheck: the Source is empty; NewSource returns one")
 	}
 	contracts, err := NewContracts()
 	if err != nil {

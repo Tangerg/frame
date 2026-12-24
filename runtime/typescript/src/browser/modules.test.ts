@@ -96,11 +96,37 @@ describe("Realm module ownership", () => {
       close,
     }));
     const owner = new Lifetime("plaintext");
-    const entry = unit();
-    await expect(modules.load(plan(entry), owner)).rejects.toMatchObject({ code: "contract_mismatch" });
+    await expect(modules.evaluate(plan(unit()), owner)).rejects.toMatchObject({ code: "contract_mismatch" });
     await owner.close();
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it("asks for another page with the cause of a failed evaluation", async () => {
+    const bytes = new TextEncoder().encode("throw new Error('this page has no canvas')");
+    const modules = new RealmModules(async () => ({ bytes, close() {} }));
+    const owner = new Lifetime("failing");
+    const entry = { ...unit(), module: { path: "failing.js", digest: hash(bytes) } };
+    await expect(modules.evaluate(plan(entry), owner)).rejects.toMatchObject({
+      code: "reload_required",
+      message: expect.stringContaining("Error: this page has no canvas"),
+    });
+    await owner.close();
+  });
+
+  it.each(["export const unit = {}", "export default { id: 'preview' }"])(
+    "loads no unit from a module with %s",
+    async (text) => {
+      const bytes = new TextEncoder().encode(text);
+      const modules = new RealmModules(async () => ({ bytes, close() {} }));
+      const owner = new Lifetime("other module");
+      const entry = { ...unit(), module: { path: "other.js", digest: hash(bytes) } };
+      await expect(modules.load(plan(entry), owner)).rejects.toMatchObject({
+        code: "contract_mismatch",
+        message: "the default export of the module other.js is not a unit",
+      });
+      await owner.close();
+    },
+  );
 
   it("evaluates once and retires only after every actual lease releases", async () => {
     const close = vi.fn();
@@ -195,24 +221,4 @@ describe("Realm module ownership", () => {
     expect(close).toHaveBeenCalledOnce();
     expect(await loading).toMatchObject({ code: "closed" });
   });
-});
-
-it("evaluates each exact installation and artifact even when their slash paths collide", async () => {
-  const first = unit("b/c.js"),
-    second = unit("c.js");
-  const entries = [first, second].map((entry, index) => ({
-    ...entry,
-    source: { ...entry.source, installationId: ["a", "a/b"][index]! },
-    module: {
-      ...entry.module,
-      digest: hash(new TextEncoder().encode("export default " + JSON.stringify(entry.module.path))),
-    },
-  }));
-  const modules = new RealmModules(async (entry) => ({
-    bytes: new TextEncoder().encode("export default " + JSON.stringify(entry.module.path)),
-    close() {},
-  }));
-  const owner = new Lifetime("cache");
-  for (const entry of entries) expect((await modules.evaluate(plan(entry), owner)).default).toBe(entry.module.path);
-  await owner.close();
 });

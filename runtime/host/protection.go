@@ -29,18 +29,18 @@ func (a UseApproval) clone() UseApproval {
 }
 
 func (a UseApproval) Validate() error {
-	if err := frame.ValidateName("use identity", a.ID); err != nil {
+	if err := frame.ValidateName("use ID", a.ID); err != nil {
 		return err
 	}
 	if a.ParentID != "" {
-		if err := frame.ValidateName("parent use identity", a.ParentID); err != nil {
+		if err := frame.ValidateName("parent use ID", a.ParentID); err != nil {
 			return err
 		}
 		if a.ParentID == a.ID {
-			return fmt.Errorf("%w: use cannot be its own parent", frame.ErrInvalid)
+			return fmt.Errorf("%w: a use cannot be its own parent", frame.ErrInvalid)
 		}
 	}
-	if err := frame.ValidateName("execution identity", a.ExecutionID); err != nil {
+	if err := frame.ValidateName("execution ID", a.ExecutionID); err != nil {
 		return err
 	}
 	if err := a.Realm.Validate(); err != nil {
@@ -50,15 +50,15 @@ func (a UseApproval) Validate() error {
 		return err
 	}
 	if a.ScopeGeneration == 0 || a.Epoch == 0 {
-		return fmt.Errorf("%w: use authority generation", frame.ErrInvalid)
+		return fmt.Errorf("%w: a use approval needs the generation of its scope and an epoch", frame.ErrInvalid)
 	}
 	instances := make(map[string]struct{}, len(a.Instances))
 	for _, id := range a.Instances {
-		if err := frame.ValidateName("instance identity", id); err != nil {
+		if err := frame.ValidateName("instance ID", id); err != nil {
 			return err
 		}
 		if _, duplicate := instances[id]; duplicate {
-			return fmt.Errorf("%w: duplicate use instance", frame.ErrInvalid)
+			return fmt.Errorf("%w: the use approval lists instance %s twice", frame.ErrInvalid, id)
 		}
 		instances[id] = struct{}{}
 	}

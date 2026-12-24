@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net"
 
 	"github.com/Tangerg/frame/internal/boundedio"
@@ -28,8 +29,9 @@ type controlMethod[P controlParameters, R controlResult] struct {
 }
 
 var (
-	identityMethod = requestMethod("identity", func(s *Server, ctx context.Context, _ noParameters) (Identity, error) {
-		return s.Identity(ctx)
+	identityMethod = requestMethod("identity", func(s *Server, ctx context.Context, _ noParameters) (runnerID, error) {
+		id, err := s.Identity(ctx)
+		return runnerID(id), err
 	})
 	fenceMethod = acknowledgement("fence", func(s *Server, ctx context.Context, request fenceRequest) error {
 		return s.Fence(ctx, request.Epoch)
@@ -85,7 +87,7 @@ func (m controlMethod[P, R]) encode(params P) ([]byte, error) {
 		return nil, err
 	}
 	if len(data)+1 > maxControlBytes {
-		return nil, frame.ErrCapacity
+		return nil, fmt.Errorf("%w: a runner request can have %d bytes", frame.ErrCapacity, maxControlBytes)
 	}
 	return append(data, '\n'), nil
 }
@@ -105,7 +107,7 @@ type fenceRequest struct {
 
 func (r fenceRequest) Validate() error {
 	if r.Epoch == 0 {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the first epoch is 1", frame.ErrInvalid)
 	}
 	return nil
 }
@@ -121,7 +123,10 @@ func decodeReply[R controlResult](line []byte) (R, error) {
 	if err != nil {
 		return nothing, err
 	}
-	failure := reply.Error.cause()
+	var failure error
+	if reply.Error != (controlFailure{}) {
+		failure = reply.Error
+	}
 	if failure != nil && reply.Result == nothing {
 		return nothing, failure
 	}
@@ -131,28 +136,50 @@ func decodeReply[R controlResult](line []byte) (R, error) {
 	return reply.Result, failure
 }
 
+type runnerID string
+
+func (id runnerID) validate() error { return frame.ValidateName("runner ID", string(id)) }
+
 type accepted bool
 
 func (a accepted) validate() error {
 	if !a {
-		return frame.ErrInvalid
+		return fmt.Errorf("%w: the answer must be true", frame.ErrInvalid)
 	}
 	return nil
 }
 
-type controlFailure string
+// controlFailure is an error on the wire: its text for people, and a code for
+// errors.Is.
+type controlFailure struct {
+	Code    failureCode `json:"code"`
+	Message string      `json:"message"`
+}
 
-const unclassifiedFailure controlFailure = "failed"
+func (f controlFailure) Error() string { return f.Message }
+
+func (f controlFailure) Unwrap() error {
+	for _, category := range failureCategories {
+		if category.code == f.Code {
+			return category.err
+		}
+	}
+	return nil
+}
+
+type failureCode string
+
+const unclassifiedFailure failureCode = "failed"
 
 var failureCategories = []struct {
-	code controlFailure
+	code failureCode
 	err  error
 }{
 	{"unknown", ErrUnknown}, {"conflict", ErrConflict}, {"fenced", ErrFenced}, {"attached", ErrAttached},
 	{"not_found", ErrNotFound}, {"unavailable", frame.ErrProcessUnavailable}, {"closed", frame.ErrClosed}, {"capacity", frame.ErrCapacity}, {"invalid", frame.ErrInvalid},
 }
 
-func (controlFailure) JSONSchemaEnum() []string {
+func (failureCode) JSONSchemaEnum() []string {
 	codes := []string{string(unclassifiedFailure)}
 	for _, category := range failureCategories {
 		codes = append(codes, string(category.code))
@@ -160,28 +187,16 @@ func (controlFailure) JSONSchemaEnum() []string {
 	return codes
 }
 
-func classifyFailure(err error) controlFailure {
+func describeFailure(err error) controlFailure {
 	if err == nil {
-		return ""
+		return controlFailure{}
 	}
 	for _, category := range failureCategories {
 		if errors.Is(err, category.err) {
-			return category.code
+			return controlFailure{category.code, err.Error()}
 		}
 	}
-	return unclassifiedFailure
-}
-
-func (f controlFailure) cause() error {
-	if f == "" {
-		return nil
-	}
-	for _, category := range failureCategories {
-		if category.code == f {
-			return category.err
-		}
-	}
-	return errors.New("runner: control request failed")
+	return controlFailure{unclassifiedFailure, err.Error()}
 }
 
 func decodeControl[T any](data []byte) (T, error) {

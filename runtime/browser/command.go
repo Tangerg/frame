@@ -53,8 +53,8 @@ func newCommand(turn uint32) *command {
 }
 
 var (
-	errCommandOver        = fmt.Errorf("%w: command is over", framehost.ErrStaleBinding)
-	errCommandInterrupted = fmt.Errorf("%w: command interrupted", framehost.ErrUnavailable)
+	errCommandOver        = tell(framehost.ErrStaleBinding, "the command was withdrawn, or a later one has replaced it")
+	errCommandInterrupted = fmt.Errorf("%w: the command was interrupted", framehost.ErrUnavailable)
 )
 
 func (c *command) perform(ctx context.Context, request value.Digest, create func(context.Context) (creation, error)) (creation, error) {
@@ -82,7 +82,7 @@ func (c *command) claim(request value.Digest) (attempt *operation.Completion[cre
 	case c.request.IsZero():
 		c.request = request
 	case c.request != request:
-		return nil, false, frame.ErrConflict
+		return nil, false, tell(frame.ErrConflict, "the command was already used for another request")
 	}
 	if c.attempt != nil {
 		return c.attempt, false, nil
@@ -141,7 +141,7 @@ func (b *Bridge) perform(ctx context.Context, token string, id CommandID, reques
 		return nil, err
 	}
 	if id.Turn == 0 {
-		return nil, frame.ErrInvalid
+		return nil, tell(frame.ErrInvalid, "the turn of a command starts at 1")
 	}
 	digest, err := requestDigest(request)
 	if err != nil {

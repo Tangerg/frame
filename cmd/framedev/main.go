@@ -42,7 +42,7 @@ func run(args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("framedev expects flags only")
+		return fmt.Errorf("framedev takes only options, not the argument %q", flags.Arg(0))
 	}
 	if *generate != "" {
 		return writeDevelopmentWire(*generate)

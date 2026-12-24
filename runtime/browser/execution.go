@@ -33,7 +33,7 @@ const executionResourcePrefix = "browser execution "
 
 func (b *Bridge) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
 	if !b.config.Host.OwnsSetup(setup) {
-		return nil, framehost.ErrFenced
+		return nil, fmt.Errorf("%w: the Setup belongs to another Host than the Bridge", framehost.ErrFenced)
 	}
 	entry, err := b.register(ctx, setup)
 	if err != nil {
@@ -81,7 +81,7 @@ func (b *Bridge) register(ctx context.Context, setup framehost.Setup) (*browserE
 		return nil, errRealmSealed
 	}
 	if b.pendingExecutionsLocked() >= b.config.MaxPending {
-		return nil, fmt.Errorf("%w: pending executions", frame.ErrCapacity)
+		return nil, fmt.Errorf("%w: MaxPending is %d", frame.ErrCapacity, b.config.MaxPending)
 	}
 	if entry.projectionBytes, err = b.reserveProjectionLocked(entry.session, entry.plan); err != nil {
 		return nil, err

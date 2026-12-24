@@ -10,14 +10,15 @@ import {
   isJSONInteger,
   compareJSONNumbers,
   jsonNumberLiteral,
+  stringifyJSON,
   type JSONNumber,
   type JSONValue,
 } from "../json.js";
 import { captureDescriptor, captureValue, exceeded, PORTABLE_LIMITS } from "./limits.js";
 
 export class SchemaMismatch extends Error {
-  constructor() {
-    super("plugin: value does not satisfy its schema");
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "SchemaMismatch";
   }
 }
@@ -36,23 +37,27 @@ function pointerToken(key: string): string {
 }
 function localReference(value: unknown): string {
   if (typeof value !== "string" || (value !== "#" && !value.startsWith("#/")))
-    throw new Error("portable: schema references must be local JSON pointers");
+    throw new Error('$ref must be "#" or start with "#/"');
   return value;
 }
-function sizeConstraint(field: unknown): number {
+function sizeConstraint(key: string, field: unknown): number {
   if (
     !numeric(field) ||
     !isJSONInteger(field) ||
     compareJSONNumbers(field, 0) < 0 ||
     compareJSONNumbers(field, PORTABLE_LIMITS.maxSizeConstraint) > 0
   )
-    throw new Error("plugin: schema size constraint is invalid");
+    throw new Error(`${key} must be an integer from 0 to ${PORTABLE_LIMITS.maxSizeConstraint}`);
   return Number(jsonNumberLiteral(field));
+}
+function unimplemented(key: string): never {
+  throw new Error(`the SDK does not implement the schema keyword ${key}`);
 }
 
 type Predicate = (value: JSONValue) => boolean;
 type Verdicts = ReadonlyMap<number, boolean>;
 type Condition = (results: Verdicts) => boolean;
+type Rule<T> = { readonly keyword: string; readonly operand: unknown; readonly holds: T };
 
 const predicatesByType = {
   null: (value) => value === null,
@@ -66,7 +71,7 @@ const predicatesByType = {
 
 function typePredicate(type: unknown): Predicate {
   const name = profile.schema.types.find((known) => known === type);
-  if (!name) throw new Error("plugin: schema type is invalid");
+  if (!name) throw new Error(`type must be one of ${profile.schema.types.join(", ")}`);
   return predicatesByType[name];
 }
 
@@ -91,8 +96,43 @@ interface SchemaNode {
   descend: number[];
   local: number;
   unique: boolean;
-  checks: Predicate[];
-  conditions: Condition[];
+  checks: Rule<Predicate>[];
+  conditions: Rule<Condition>[];
+  fields: Map<string, number>;
+  patterned: Map<RegExp, number>;
+  additional?: number;
+  items?: number;
+}
+
+function everyMember(
+  { fields, patterned, additional, items }: SchemaNode,
+  value: JSONValue,
+  accept: (target: number, item: JSONValue, key: string | number) => boolean,
+): boolean {
+  if (Array.isArray(value)) return items === undefined || value.every((item, index) => accept(items, item, index));
+  if (!isJSONObject(value) || (fields.size === 0 && patterned.size === 0 && additional === undefined)) return true;
+  for (const name in value) {
+    const item = value[name]!;
+    const declared = fields.get(name);
+    if (declared !== undefined && !accept(declared, item, name)) return false;
+    let matched = declared !== undefined;
+    for (const [pattern, target] of patterned) {
+      if (!pattern.test(name)) continue;
+      if (!accept(target, item, name)) return false;
+      matched = true;
+    }
+    if (!matched && additional !== undefined && !accept(additional, item, name)) return false;
+  }
+  return true;
+}
+
+const equalityWork = "the work to compare values";
+const maximumOperandText = 100;
+
+function refusal(pointer: string, { keyword, operand }: Rule<unknown>): string {
+  const place = pointer || "the value";
+  if (keyword === "false") return `${place} is not allowed`;
+  return `${place} does not satisfy ${JSON.stringify(keyword)}: ${stringifyJSON(operand).slice(0, maximumOperandText)}`;
 }
 
 function compileGraph(document: unknown) {
@@ -111,61 +151,69 @@ function compileGraph(document: unknown) {
 
   function visit(schema: unknown, path: string): number {
     const index = nodes.length;
-    const node: SchemaNode = { same: [], descend: [], local: 1, unique: false, checks: [], conditions: [] };
+    const node: SchemaNode = {
+      same: [],
+      descend: [],
+      local: 1,
+      unique: false,
+      checks: [],
+      conditions: [],
+      fields: new Map(),
+      patterned: new Map(),
+    };
     nodes.push(node);
     paths.set(path, index);
     if (typeof schema === "boolean") {
-      if (!schema) node.checks.push(() => false);
+      if (!schema) node.checks.push({ keyword: "false", operand: schema, holds: () => false });
       return index;
     }
-    if (!isJSONObject(schema)) throw new Error("portable: schema must be an object or boolean");
-    const fields = new Map<string, Predicate>();
-    const patterned = new Map<RegExp, Predicate>();
-    let additional: Predicate | undefined;
+    if (!isJSONObject(schema)) throw new Error("a schema must be an object or a boolean");
     const conditional = new Map<string, number>();
     for (const [key, field] of Object.entries(schema)) {
       const keyword = keywords.get(key);
-      if (!keyword) throw new Error(`plugin: unsupported schema keyword ${key}`);
+      if (!keyword) throw new Error(`the schema keyword ${JSON.stringify(key)} is not supported`);
       const edge = "edge" in keyword ? keyword.edge : undefined;
       const children = "children" in keyword ? keyword.children : undefined;
       const annotation = "annotation" in keyword && keyword.annotation;
       const shape = "value" in keyword ? keyword.value : undefined;
       const childPath = path + "/" + pointerToken(key);
+      const check = (holds: Predicate) => node.checks.push({ keyword: key, operand: field, holds });
+      const condition = (holds: Condition) => node.conditions.push({ keyword: key, operand: field, holds });
       function child(value: unknown, suffix = "") {
         const target = visit(value, childPath + suffix);
         if (edge) node[edge].push(target);
         return target;
       }
       if (children === "map") {
-        if (!isJSONObject(field)) throw new Error("portable: schema map must be an object");
+        if (!isJSONObject(field)) throw new Error(`${key} must be an object whose members are schemas`);
         for (const [name, value] of Object.entries(field)) {
           const target = child(value, "/" + pointerToken(name));
-          if (key === "properties") fields.set(name, (item) => predicates[target]!(item));
-          else if (key === "patternProperties") patterned.set(pattern(name), (item) => predicates[target]!(item));
-          else if (!annotation) throw new Error("portable: unsupported schema map " + key);
+          if (key === "properties") node.fields.set(name, target);
+          else if (key === "patternProperties") node.patterned.set(pattern(name), target);
+          else if (!annotation) unimplemented(key);
         }
       } else if (children === "array") {
         if (!Array.isArray(field) || field.length === 0)
-          throw new Error("portable: schema composition requires a nonempty array");
+          throw new Error(`${key} must be an array with at least one schema`);
         const branches = field.map((value, i) => child(value, "/" + i));
-        node.conditions.push(composition(key, branches));
+        condition(composition(key, branches));
       } else if (children === "schema") {
         const target = child(field);
         switch (key) {
           case "additionalProperties":
-            additional = (item) => predicates[target]!(item);
+            node.additional = target;
             break;
           case "items":
-            node.checks.push((value) => !Array.isArray(value) || value.every(predicates[target]!));
+            node.items = target;
             break;
           case "contains":
-            node.checks.push((value) => !Array.isArray(value) || value.some(predicates[target]!));
+            check((value) => !Array.isArray(value) || value.some(predicates[target]!));
             break;
           case "propertyNames":
-            node.checks.push((value) => !isJSONObject(value) || Object.keys(value).every(predicates[target]!));
+            check((value) => !isJSONObject(value) || Object.keys(value).every(predicates[target]!));
             break;
           case "not":
-            node.conditions.push((results) => !results.get(target));
+            condition((results) => !results.get(target));
             break;
           case "if":
           case "then":
@@ -173,66 +221,78 @@ function compileGraph(document: unknown) {
             conditional.set(key, target);
             break;
           default:
-            throw new Error("portable: unsupported child schema " + key);
+            unimplemented(key);
         }
       } else if (children !== undefined) {
-        throw new Error("portable: unsupported schema traversal " + (children satisfies never));
+        unimplemented(children satisfies never);
       } else if (key === "$ref") {
         references.push({ source: node, path: decodeURIComponent(localReference(field).slice(1)) });
         if (references.length > PORTABLE_LIMITS.maxReferences)
-          exceeded("schema references", PORTABLE_LIMITS.maxReferences);
+          exceeded("the number of $ref", PORTABLE_LIMITS.maxReferences);
       } else if (annotation) {
-        if (shape === "string" && typeof field !== "string")
-          throw new Error("plugin: schema string constraint is invalid");
-        if (shape === "boolean" && typeof field !== "boolean")
-          throw new Error("plugin: schema boolean constraint is invalid");
-        if (shape === "array" && !Array.isArray(field)) throw new Error("plugin: schema annotation must be an array");
+        if (shape === "string" && typeof field !== "string") throw new Error(`${key} must be a string`);
+        if (shape === "boolean" && typeof field !== "boolean") throw new Error(`${key} must be a boolean`);
+        if (shape === "array" && !Array.isArray(field)) throw new Error(`${key} must be an array`);
         if (key === "$schema" && field !== profile.schema.dialect)
-          throw new Error("plugin: unsupported schema dialect");
-      } else node.checks.push(constraint(node, key, field, pattern, shape));
+          throw new Error(`$schema must be ${profile.schema.dialect}`);
+      } else check(constraint(node, key, field, pattern, shape));
     }
     const test = conditional.get("if");
     if (test !== undefined) {
-      node.conditions.push((results) => {
+      const holds: Condition = (results) => {
         const branch = conditional.get(results.get(test) ? "then" : "else");
         return branch === undefined || results.get(branch)!;
-      });
+      };
+      node.conditions.push({ keyword: "if", operand: schema.if, holds });
     }
-    if (fields.size || patterned.size || additional) node.checks.push(objectMembers(fields, patterned, additional));
     return index;
   }
   visit(document, "");
   for (const { source, path } of references) {
     const target = paths.get(path);
-    if (target === undefined) throw new Error("portable: unresolved schema reference");
+    if (target === undefined) throw new Error(`$ref "#${path}" points to no schema`);
     source.same.push(target);
-    source.conditions.push((results) => results.get(target)!);
+    source.conditions.push({ keyword: "$ref", operand: "#" + path, holds: (results) => results.get(target)! });
   }
 
   const budget = schemaWork(nodes);
-  const local: Predicate[] = nodes.map(({ checks }) =>
-    checks.length === 1
-      ? checks[0]!
-      : (value) => {
-          for (const check of checks) if (!check(value)) return false;
-          return true;
-        },
-  );
+  const accepts = (target: number, item: JSONValue) => predicates[target]!(item);
+  const local: Predicate[] = nodes.map((node) => (value) => {
+    for (const { holds } of node.checks) if (!holds(value)) return false;
+    return everyMember(node, value, accepts);
+  });
   const predicates: Predicate[] = nodes.map((node, index) =>
     node.same.length ? (value) => evaluate(nodes, local, index, value) : local[index]!,
   );
+  function explain(index: number, value: JSONValue, pointer: string): string {
+    const node = nodes[index]!;
+    const failed = node.checks.find(({ holds }) => !holds(value));
+    if (failed) return refusal(pointer, failed);
+    let inner: string | undefined;
+    everyMember(node, value, (target, item, key) => {
+      if (accepts(target, item)) return true;
+      inner = explain(target, item, `${pointer}/${pointerToken(String(key))}`);
+      return false;
+    });
+    if (inner !== undefined) return inner;
+    const results = new Map(node.same.map((child) => [child, accepts(child, value)]));
+    const broken = node.conditions.find(({ holds }) => !holds(results))!;
+    const required = broken.keyword === "$ref" || broken.keyword === "allOf";
+    const cause = required ? node.same.find((child) => !results.get(child)) : undefined;
+    return cause === undefined ? refusal(pointer, broken) : explain(cause, value, pointer);
+  }
   function matches({ value, size }: ReturnType<typeof captureValue>): boolean {
     if (budget.unique && size.equality > PORTABLE_LIMITS.maxEqualityWork)
-      exceeded("schema equality work", PORTABLE_LIMITS.maxEqualityWork);
+      exceeded(equalityWork, PORTABLE_LIMITS.maxEqualityWork);
     if (budget.work[size.depth]! > PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys))
-      exceeded("schema validation work", PORTABLE_LIMITS.maxValidationWork);
+      exceeded("the work to validate a value", PORTABLE_LIMITS.maxValidationWork);
     return predicates[0]!(value);
   }
   return {
     acceptsNull: () => matches(captureValue(null)),
     admit(source: unknown): JSONValue {
       const captured = captureValue(source);
-      if (!matches(captured)) throw new SchemaMismatch();
+      if (!matches(captured)) throw new SchemaMismatch(explain(0, captured.value, ""));
       return captured.value;
     },
   };
@@ -249,32 +309,9 @@ function evaluate(nodes: SchemaNode[], local: Predicate[], root: number, value: 
       pending.push(current, ...node.same);
       continue;
     }
-    results.set(current, local[current]!(value) && node.conditions.every((test) => test(results)));
+    results.set(current, local[current]!(value) && node.conditions.every(({ holds }) => holds(results)));
   }
   return results.get(root)!;
-}
-
-function objectMembers(
-  fields: Map<string, Predicate>,
-  patterns: Map<RegExp, Predicate>,
-  additional?: Predicate,
-): Predicate {
-  return (value) => {
-    if (!isJSONObject(value)) return true;
-    for (const name in value) {
-      const item = value[name]!;
-      const declared = fields.get(name);
-      if (declared && !declared(item)) return false;
-      let matched = !!declared;
-      for (const [pattern, accepts] of patterns) {
-        if (!pattern.test(name)) continue;
-        if (!accepts(item)) return false;
-        matched = true;
-      }
-      if (!matched && additional && !additional(item)) return false;
-    }
-    return true;
-  };
 }
 
 function composition(key: string, branches: number[]): Condition {
@@ -294,7 +331,7 @@ function composition(key: string, branches: number[]): Condition {
         return found;
       };
     default:
-      throw new Error("portable: unsupported composition " + key);
+      return unimplemented(key);
   }
 }
 
@@ -306,8 +343,8 @@ function constraint(
   shape: string | undefined,
 ): Predicate {
   if (shape === "number" || shape === "positive-number") {
-    if (!numeric(field) || (shape === "positive-number" && compareJSONNumbers(field, 0) <= 0))
-      throw new Error("plugin: numeric schema constraint is invalid");
+    if (!numeric(field)) throw new Error(`${key} must be a number`);
+    if (shape === "positive-number" && compareJSONNumbers(field, 0) <= 0) throw new Error(`${key} must be positive`);
     switch (key) {
       case "minimum":
         return (value) => !numeric(value) || compareJSONNumbers(value, field) >= 0;
@@ -322,7 +359,7 @@ function constraint(
     }
   }
   if (shape === "size") {
-    const bound = sizeConstraint(field);
+    const bound = sizeConstraint(key, field);
     switch (key) {
       case "minLength":
         return (value) => typeof value !== "string" || runeCount(value) >= bound;
@@ -341,15 +378,16 @@ function constraint(
   switch (key) {
     case "type": {
       const types = Array.isArray(field) ? field : [field];
-      if (!types.length || new Set(types).size !== types.length) throw new Error("plugin: schema type is invalid");
+      if (!types.length || new Set(types).size !== types.length)
+        throw new Error("type must name one or more types, each of them once");
       const checks = types.map(typePredicate);
       return checks.length === 1 ? checks[0]! : (value) => checks.some((accepts) => accepts(value));
     }
     case "enum": {
-      if (!Array.isArray(field) || !field.length) throw new Error("portable: enum requires a nonempty array");
+      if (!Array.isArray(field) || !field.length) throw new Error("enum must be an array with at least one value");
       const weight = captureValue(field).size.weight - 1;
       if ((field.length - 1) * weight > PORTABLE_LIMITS.maxEqualityWork)
-        exceeded("schema equality work", PORTABLE_LIMITS.maxEqualityWork);
+        exceeded(equalityWork, PORTABLE_LIMITS.maxEqualityWork);
       node.local += weight;
       const members = new Set(field.map(jsonEqualityKey));
       return (value) => members.has(jsonEqualityKey(value));
@@ -360,14 +398,14 @@ function constraint(
       return (value) => jsonEqualityKey(value) === literal;
     }
     case "pattern": {
-      if (typeof field !== "string") throw new Error("plugin: schema string constraint is invalid");
+      if (typeof field !== "string") throw new Error("pattern must be a string");
       const expression = pattern(field);
       return (value) => typeof value !== "string" || expression.test(value);
     }
     case "format":
       return compileFormat(field);
     case "uniqueItems":
-      if (typeof field !== "boolean") throw new Error("plugin: schema boolean constraint is invalid");
+      if (typeof field !== "boolean") throw new Error("uniqueItems must be a boolean");
       node.unique = field;
       return (value) => !field || !Array.isArray(value) || distinct(value);
     case "required":
@@ -376,10 +414,10 @@ function constraint(
         field.some((name) => typeof name !== "string") ||
         new Set(field).size !== field.length
       )
-        throw new Error("plugin: schema required members are invalid");
+        throw new Error("required must be an array of different member names");
       return (value) => !isJSONObject(value) || field.every((name) => Object.hasOwn(value, name));
     default:
-      throw new Error("portable: unsupported constraint " + key);
+      return unimplemented(key);
   }
 }
 
@@ -408,8 +446,7 @@ function schemaWork(nodes: SchemaNode[]): { work: Uint32Array; unique: boolean }
   const depths = new Uint32Array(nodes.length);
   const order: number[] = [];
   function expand(index: number): void {
-    if (state[index] === 1)
-      throw new Error("portable: schema reference or composition cycle does not consume instance depth");
+    if (state[index] === 1) throw new Error("the schema refers to itself without going deeper into the value");
     if (state[index] === 2) return;
     state[index] = 1;
     expansion[index] = depths[index] = 1;
@@ -418,9 +455,9 @@ function schemaWork(nodes: SchemaNode[]): { work: Uint32Array; unique: boolean }
       expansion[index] = expansion[index]! + expansion[child]!;
       depths[index] = Math.max(depths[index]!, 1 + depths[child]!);
       if (expansion[index]! > PORTABLE_LIMITS.maxReferenceWork)
-        exceeded("same-value schema expansion", PORTABLE_LIMITS.maxReferenceWork);
+        exceeded("the number of schemas for one value", PORTABLE_LIMITS.maxReferenceWork);
       if (depths[index]! > PORTABLE_LIMITS.maxReferenceDepth)
-        exceeded("same-value schema depth", PORTABLE_LIMITS.maxReferenceDepth);
+        exceeded("the depth of schemas for one value", PORTABLE_LIMITS.maxReferenceDepth);
     }
     state[index] = 2;
     order.push(index);

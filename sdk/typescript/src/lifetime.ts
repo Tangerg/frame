@@ -1,4 +1,4 @@
-import { FrameError, type ErrorCode } from "./errors.js";
+import { FrameError } from "./errors.js";
 import { observeCallback } from "./callback-observation.js";
 import {
   DEFAULT_LIFETIME_WORK,
@@ -10,8 +10,10 @@ import {
 export type Awaitable<T> = T | PromiseLike<T>;
 
 export interface Failure {
-  readonly phase: "task" | "cleanup" | "child";
-  readonly category: ErrorCode | "exception" | "thrown_value";
+  readonly phase: "task" | "cleanup";
+  /** The label of the resource, or of the lifetime that ran the task. */
+  readonly label: string;
+  readonly detail: string;
 }
 
 export interface Release {
@@ -28,10 +30,17 @@ export interface CloseOutcome {
 }
 
 export function closeFailure(outcome: CloseOutcome): FrameError | undefined {
+  const failures = outcome.failures.map(({ phase, label, detail }) => `; ${phase} of ${label} failed: ${detail}`);
   if (outcome.status === "unconfirmed")
-    return new FrameError("close_unconfirmed", "resource release is unconfirmed", { cause: outcome });
-  if (outcome.failures.length > 0 || outcome.omittedFailures > 0)
-    return new FrameError("close_failed", "lifetime close reported failures", { cause: outcome });
+    return new FrameError(
+      "close_unconfirmed",
+      `the release of ${outcome.pending.join(", ")} is not confirmed${failures.join("")}`,
+      { cause: outcome },
+    );
+  if (failures.length > 0)
+    return new FrameError("close_failed", `everything is released, but not without errors${failures.join("")}`, {
+      cause: outcome,
+    });
 }
 
 export interface LifetimeLimits {
@@ -47,25 +56,21 @@ const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({
 });
 const maximumLifetimeTextCodeUnits = 1024;
 // V8 keeps the call sites of an Error alive, and an AbortSignal keeps its reason.
-const CLOSED_REASON = Object.freeze(new FrameError("closed", "lifetime is closing"));
+const CLOSED_REASON = Object.freeze(new FrameError("closed", "the lifetime is closing"));
 
-function boundedLifetimeText(value: string, label: string): string {
+function boundedLifetimeText(value: string, subject: string): string {
   if (typeof value !== "string" || !value.trim() || value.length > maximumLifetimeTextCodeUnits)
-    throw new TypeError(`${label} must be a nonempty bounded string`);
+    throw new TypeError(`${subject} must be a text of 1 to ${maximumLifetimeTextCodeUnits} characters`);
   return value;
 }
 
-function failure(phase: Failure["phase"], error: unknown): Failure {
-  return Object.freeze({ phase, category: failureCategory(error) });
-}
-
-function failureCategory(error: unknown): Failure["category"] {
-  if (error instanceof FrameError) return error.code;
-  return error instanceof Error ? "exception" : "thrown_value";
+function describe(error: unknown): string {
+  const text = error instanceof Error || typeof error === "string" ? String(error) : `a thrown ${typeof error}`;
+  return text.slice(0, maximumLifetimeTextCodeUnits);
 }
 
 function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException("waiting cancelled", "AbortError");
+  return signal.reason ?? new DOMException("the wait was cancelled", "AbortError");
 }
 
 export interface Exit {
@@ -205,9 +210,10 @@ class OwnedResource {
   }
 
   #confirm(evidence: string): void {
-    boundedLifetimeText(evidence, "release evidence");
+    boundedLifetimeText(evidence, "the evidence of a release");
     if (this.#state.status === "released") return;
-    if (this.#state.status === "pending") throw new FrameError("invalid", "resource exit has not started");
+    if (this.#state.status === "pending")
+      throw new FrameError("invalid", `the cleanup of ${this.label} has not run, so its release cannot be confirmed`);
     const { resume } = this.#state;
     this.#state = { status: "released" };
     resume();
@@ -245,11 +251,11 @@ export class Lifetime {
   readonly #exitObservers = new ExitObservers();
 
   constructor(label: string, limits: LifetimeLimits = DEFAULT_LIMITS) {
-    this.label = boundedLifetimeText(label, "lifetime label");
+    this.label = boundedLifetimeText(label, "the label of a lifetime");
     const captured = { tasks: limits.tasks, resources: limits.resources, children: limits.children };
     for (const value of Object.values(captured)) {
       if (!Number.isSafeInteger(value) || value < 1)
-        throw new TypeError("lifetime limits must be positive safe integers");
+        throw new TypeError("the limits of a lifetime must be positive integers");
     }
     this.#limits = Object.freeze(captured);
   }
@@ -271,11 +277,11 @@ export class Lifetime {
   }
 
   assertOpen(): void {
-    if (this.#exit) throw new FrameError("closed", "lifetime no longer accepts work");
+    if (this.#exit) throw new FrameError("closed", `${this.label} is closed and accepts no more work`);
   }
 
   run<T>(task: (signal: AbortSignal) => Awaitable<T>): Promise<T> {
-    return this.#startWork(task, (error) => this.#record("task", error));
+    return this.#startWork(task, (error) => this.#record("task", this.label, error));
   }
 
   /** Close waits for this work. Unlike run, a failure is not part of the close outcome. */
@@ -285,7 +291,8 @@ export class Lifetime {
 
   #startWork<T>(work: (signal: AbortSignal) => Awaitable<T>, onFailure?: (error: unknown) => void): Promise<T> {
     this.assertOpen();
-    if (this.#tasks.size >= this.#limits.tasks) throw new FrameError("capacity", "lifetime task capacity reached");
+    if (this.#tasks.size >= this.#limits.tasks)
+      throw new FrameError("capacity", `${this.label} already runs ${this.#limits.tasks} tasks`);
     const { promise: owned, resolve, reject } = Promise.withResolvers<T>();
     this.#tasks.add(owned);
     owned.then(
@@ -308,9 +315,11 @@ export class Lifetime {
   cleanup(cleanup: () => Awaitable<void | Release>, label = "resource"): Cleanup {
     this.assertOpen();
     if (this.#resources.length >= this.#limits.resources)
-      throw new FrameError("capacity", "lifetime resource capacity reached");
-    if (typeof cleanup !== "function") throw new TypeError("cleanup must be a function");
-    const resource = new OwnedResource(boundedLifetimeText(label, "resource label"), cleanup, () => this.#resume());
+      throw new FrameError("capacity", `${this.label} already owns ${this.#limits.resources} resources`);
+    if (typeof cleanup !== "function") throw new TypeError(`the cleanup of ${label} must be a function`);
+    const resource = new OwnedResource(boundedLifetimeText(label, "the label of a resource"), cleanup, () =>
+      this.#resume(),
+    );
     this.#resources.push(resource);
     return resource.handle;
   }
@@ -322,7 +331,7 @@ export class Lifetime {
     closeResource: (value: T) => Awaitable<void | Release>,
   ): Promise<Acquired<T>> {
     if (typeof create !== "function" || typeof closeResource !== "function")
-      throw new TypeError("resource creation and release must be functions");
+      throw new TypeError(`create and closeResource of ${label} must be functions`);
     return AcquiredValue.create(this.branch(label), create, closeResource);
   }
 
@@ -342,7 +351,7 @@ export class Lifetime {
     const releaseFailure = closeFailure(await acquired.close());
     if (result.status === "rejected") {
       if (releaseFailure)
-        throw new AggregateError([result.reason, releaseFailure], "operation and resource close failed");
+        throw new AggregateError([result.reason, releaseFailure], `the work with ${label} and its release failed`);
       throw result.reason;
     }
     if (releaseFailure) throw releaseFailure;
@@ -352,7 +361,7 @@ export class Lifetime {
   branch(label: string): Lifetime {
     this.assertOpen();
     if (this.#children.size >= this.#limits.children)
-      throw new FrameError("capacity", "lifetime child capacity reached");
+      throw new FrameError("capacity", `${this.label} already has ${this.#limits.children} children`);
     const child = new Lifetime(label, this.#limits);
     this.#children.add(child);
     child.#parentRelease = (outcome) => {
@@ -373,7 +382,8 @@ export class Lifetime {
     provider.assertOpen();
     const reachable = new Set<Lifetime>([this]);
     for (const current of reachable) {
-      if (current === provider) throw new FrameError("invalid", "resource dependency cycle");
+      if (current === provider)
+        throw new FrameError("invalid", `${this.label} cannot depend on ${provider.label}, which depends on it`);
       for (const child of current.#children) reachable.add(child);
       for (const dependent of current.#dependents) reachable.add(dependent);
     }
@@ -404,8 +414,9 @@ export class Lifetime {
     return this.beginClose().wait(signal);
   }
 
-  #record(phase: Failure["phase"], error: unknown): void {
-    if (this.#failures.length < MAX_CLOSE_FAILURES) this.#failures.push(failure(phase, error));
+  #record(phase: Failure["phase"], label: string, error: unknown): void {
+    if (this.#failures.length < MAX_CLOSE_FAILURES)
+      this.#failures.push(Object.freeze({ phase, label, detail: describe(error) }));
     else this.#omittedFailures++;
   }
 
@@ -423,7 +434,7 @@ export class Lifetime {
     );
     while (this.#children.size === 0 && this.#dependents.size === 0 && this.#resources.length) {
       const resource = this.#resources.at(-1)!;
-      await resource.attempt((error) => this.#record("cleanup", error));
+      await resource.attempt((error) => this.#record("cleanup", resource.label, error));
       if (!resource.released) break;
       this.#resources.pop();
     }
@@ -480,10 +491,11 @@ class AcquiredValue<T> implements Acquired<T> {
       await lifetime.withWork(async (signal) => {
         owned.value = { value: await create(signal, cleanup) };
       });
-      if (lifetime.closing) throw new FrameError("closed", "resource arrived after its use closed");
+      if (lifetime.closing) throw new FrameError("closed", `${lifetime.label} closed before its resource was ready`);
     } catch (error) {
       const releaseFailure = closeFailure(await lifetime.close());
-      if (releaseFailure) throw new AggregateError([error, releaseFailure], "resource acquisition and close failed");
+      if (releaseFailure)
+        throw new AggregateError([error, releaseFailure], `the creation and the release of ${lifetime.label} failed`);
       throw error;
     }
     return Object.freeze(acquired);
@@ -491,7 +503,7 @@ class AcquiredValue<T> implements Acquired<T> {
 
   readonly with = <R>(work: (value: T, signal: AbortSignal) => Awaitable<R>): Promise<R> => {
     const state = this.#state;
-    if (state.status === "released" || !state.value) throw new FrameError("closed", "acquired value is closed");
+    if (state.status === "released" || !state.value) throw new FrameError("closed", "the acquired value is closed");
     const value = state.value.value;
     return state.lifetime.withWork((signal) => work(value, signal));
   };

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,7 +55,7 @@ func bindRead(contract frame.Capability) (frame.Implementation, error) {
 	}
 	return read.ImplementQuery(func(_ context.Context, request fileRead) (textResult, error) {
 		if request.Path != allowedDocument {
-			return textResult{}, errors.New("document access denied")
+			return textResult{}, fmt.Errorf("the plugin cannot read %q", request.Path)
 		}
 		return textResult{documentText}, nil
 	})
@@ -68,7 +69,7 @@ func (d *documents) bindReplace(contract frame.Capability) (frame.Implementation
 	}
 	return replace.ImplementCommand(func(ctx context.Context, _ string, request document) (writeResult, error) {
 		if request.Path != allowedDocument {
-			return writeResult{}, errors.New("document access denied")
+			return writeResult{}, fmt.Errorf("the plugin cannot replace %q", request.Path)
 		}
 		select {
 		case d.indexed <- request:
@@ -109,7 +110,7 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 		slot := service.slot
 		spec, exists := definitions[slot]
 		if !exists {
-			return frame.UnitRef{}, fmt.Errorf("missing contract for service %q", slot)
+			return frame.UnitRef{}, fmt.Errorf("the contract file has no service %q", slot)
 		}
 		c, err := frame.AdmitCapability(spec.Descriptor)
 		if err != nil {
@@ -151,7 +152,7 @@ type approvedProgram struct {
 
 func (p approvedProgram) Program(_ context.Context, binding framehost.UnitBinding) (managed.Program, error) {
 	if binding.Source.Release != p.revision {
-		return managed.Program{}, frame.ErrContractMismatch
+		return managed.Program{}, fmt.Errorf("%w: the release %s is not approved", frame.ErrContractMismatch, binding.Source.Release)
 	}
 	return p.program, nil
 }
@@ -199,7 +200,7 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	supervisor, err := managed.OpenLocal(nil)
+	supervisor, err := managed.OpenLocal(os.Stderr)
 	if err != nil {
 		return "", err
 	}
@@ -210,7 +211,7 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 		return "", err
 	}
 	defer func() { returned = errors.Join(returned, store.Close()) }()
-	host, err := framehost.New(ctx, framehost.Config{Authority: store})
+	host, err := framehost.New(ctx, framehost.Config{Authority: store, Log: slog.New(slog.NewTextHandler(os.Stderr, nil))})
 	if err != nil {
 		return "", err
 	}
@@ -252,7 +253,7 @@ func run(ctx context.Context, entry string) (answer string, returned error) {
 	select {
 	case doc := <-documents.indexed:
 		if doc.Text != documentText {
-			return "", errors.New("index received unexpected document text")
+			return "", errors.New("the plugin indexed another text than it read")
 		}
 		answer = doc.Text
 	case <-ctx.Done():

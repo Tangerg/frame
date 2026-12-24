@@ -116,7 +116,7 @@ func (p *realmProcess) matches(next candidate) bool {
 		p.candidate.artifact.Release() == next.artifact.Release() && p.candidate.clientDigest == next.clientDigest
 }
 
-func startRealm(node, script string, candidate candidate, credentials browser.Credentials, destroyed func(context.Context) error, diagnostics io.Writer) (*realmProcess, error) {
+func startRealm(node, script string, candidate candidate, credentials browser.Credentials, destroyed func() error, diagnostics io.Writer) (*realmProcess, error) {
 	command := exec.Command(node, script)
 	command.Stderr = diagnostics
 	input, err := command.StdinPipe()
@@ -144,7 +144,7 @@ func startRealm(node, script string, candidate candidate, credentials browser.Cr
 		location, _ := located.Wait(context.Background())
 		var destroyErr error
 		if command.ProcessState != nil && location.DocumentInProcess {
-			destroyErr = destroyed(context.Background())
+			destroyErr = destroyed()
 		}
 		p.exited.Complete(realmExit{
 			process: command.ProcessState, observedAt: time.Now().UTC(), location: location,
@@ -171,7 +171,7 @@ func (p *realmProcess) read(output *os.File, located *operation.Completion[realm
 	var location realmLocation
 	data, err := boundedio.ReadLine(reader, maximumRealmReplyBytes)
 	if err == nil {
-		err = value.DecodeValue(data, &location, "development document location")
+		err = value.DecodeValue(data, &location, "the first line of the Realm program")
 	}
 	located.Complete(location, err)
 	for err == nil {
@@ -191,18 +191,18 @@ func (p *realmProcess) read(output *os.File, located *operation.Completion[realm
 
 func (p *realmProcess) deliver(data []byte) error {
 	var reply realmReply
-	if err := value.DecodeValue(data, &reply, "development Realm reply"); err != nil {
+	if err := value.DecodeValue(data, &reply, "an answer of the Realm program"); err != nil {
 		return err
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	pending, ok := p.pending[reply.ID]
 	if !ok {
-		return errors.New("development Realm replied to an unknown request")
+		return fmt.Errorf("the Realm program answered the request %d, which is not open", reply.ID)
 	}
 	needsResult := reply.Error == "" && pending.method != closeRealm
 	if needsResult != (reply.Result != nil) {
-		return errors.New("development Realm reply has an invalid result shape")
+		return fmt.Errorf("the Realm program answered %q wrongly: an answer has an error or a result, and for %q no result", pending.method, closeRealm)
 	}
 	if pending.method == prepareRealm && needsResult {
 		p.prepared = true
@@ -235,14 +235,14 @@ func (p *realmProcess) send(method realmMethod) (<-chan realmResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if method != closeRealm && (p.closing.Started() || method == queryRealm && !p.prepared) {
-		return nil, errors.New("development Realm is not callable")
+		return nil, errors.New("the Realm is closing or not ready yet")
 	}
 	if p.output.Completed() {
 		_, err := p.output.Wait(context.Background())
 		return nil, err
 	}
 	if method != closeRealm && len(p.pending) != 0 {
-		return nil, errors.New("development query already in progress")
+		return nil, errors.New("another query is still running")
 	}
 	p.sequence++
 	id := p.sequence
@@ -261,7 +261,7 @@ func writeRealmRequest(output io.Writer, request any) error {
 		return err
 	}
 	if len(data)+1 > maximumRealmRequestBytes {
-		return errors.New("development Realm request exceeds its byte budget")
+		return fmt.Errorf("a request to the Realm program has %d bytes; the limit is %d", len(data)+1, maximumRealmRequestBytes)
 	}
 	_, err = output.Write(append(data, '\n'))
 	return err
@@ -277,7 +277,7 @@ func (p *realmProcess) finishClose() (realmClosed, error) {
 	if !p.documentExited() {
 		_, requestErr = p.request(context.Background(), closeRealm)
 		if _, refused := errors.AsType[*realmRefusal](requestErr); refused {
-			return realmClosed{}, fmt.Errorf("original Realm cleanup: %w", requestErr)
+			return realmClosed{}, fmt.Errorf("the Realm program could not close the Realm: %w", requestErr)
 		}
 		inputErr = p.input.Close()
 		if errors.Is(inputErr, os.ErrClosed) {

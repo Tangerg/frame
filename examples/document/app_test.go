@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -144,6 +145,59 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	testcheck.NoError(t, reopened.Recover(ctx))
 	_, _, err = reopened.Queue(ctx, "recovered", "hello.md")
 	testcheck.ErrorIs(t, err, nil, "confirmed recovery did not reopen task admission")
+}
+
+func TestForgottenPagesLetTheNextStartAcceptTasks(t *testing.T) {
+	app, config, ctx := application(t)
+	preview, installed := app.Host().Installation("preview")
+	if !installed {
+		t.Fatal("the preview was not installed")
+	}
+	unit := preview.Unit("preview")
+	openPage := func(app document.App, realm framehost.RealmID) {
+		t.Helper()
+		_, err := app.Store().RegisterRealm(ctx, sqlite.RealmCredential{ID: realm, OperationID: string(realm), ResumeVerifier: value.Hash(nil)})
+		testcheck.NoError(t, err)
+		_, err = app.Store().RecordAttempt(ctx, framehost.Attempt{
+			ID: "preview-" + string(realm), Epoch: app.Store().Epoch(), Source: unit,
+			Units:   []framehost.UnitBinding{{Source: unit, Configuration: value.Hash(nil)}},
+			Profile: frame.BrowserJS, Realm: string(realm), Scope: "workbench", ScopeGeneration: 1, Generation: 1,
+		})
+		testcheck.NoError(t, err)
+	}
+	openPage(app, "closed")
+	openPage(app, "open")
+	testcheck.NoError(t, app.Close(ctx))
+	reopened, err := document.Open(ctx, config)
+	testcheck.NoError(t, err)
+	defer reopened.Close(ctx)
+	released := func(id string) bool {
+		t.Helper()
+		record, err := reopened.Store().Attempt(ctx, id)
+		testcheck.NoError(t, err)
+		return record.ExitProven()
+	}
+
+	token := strings.Repeat("a", 32)
+	handler, err := reopened.Handler(document.HTTPConfig{ApplicationToken: token})
+	testcheck.NoError(t, err)
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/queue", strings.NewReader(`{"id":"first","path":"hello.md"}`))
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	var failure document.APIFailure
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
+	testcheck.Equal(t, failure.Code, document.FailurePreviewUnreleased, "task while pages of an earlier start still owe their release")
+
+	testcheck.ErrorIs(t, reopened.ForgetPages(ctx, "open"), framehost.ErrRecoveryRequired, "the open page was forgotten as well")
+	if !released("preview-closed") || released("preview-open") {
+		t.Fatal("only the preview of the closed page must be settled")
+	}
+	testcheck.NoError(t, reopened.ForgetPages(ctx, ""))
+	_, _, err = reopened.Queue(ctx, "first", "hello.md")
+	testcheck.NoError(t, err)
+	openPage(reopened, "later")
+	testcheck.ErrorIs(t, reopened.Recover(ctx), nil, "a page of this start does not stop the tasks")
 }
 
 func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.T) {
@@ -441,6 +495,30 @@ func TestHTTPDistinguishesCredentialsAndMissingTasks(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Code != tc.code || len(body.Task) != 0 || response.Code != tc.status {
 			t.Fatal(response.Body, err)
 		}
+	}
+}
+
+func TestHTTPKeepsTheCauseOfAServerFailureInTheLog(t *testing.T) {
+	app, config, ctx := application(t)
+	testcheck.NoError(t, app.Close(ctx))
+	var log bytes.Buffer
+	config.Log = slog.New(slog.NewTextHandler(&log, nil))
+	app, err := document.Open(ctx, config)
+	testcheck.NoError(t, err)
+	token := strings.Repeat("a", 32)
+	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, app.Close(ctx))
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/tasks?id=first", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	var failure document.APIFailure
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
+	testcheck.Equal(t, failure.Code, document.FailureInternal, "request to a closed application")
+	cause := frame.ErrClosed.Error()
+	if !strings.Contains(log.String(), cause) || !strings.Contains(log.String(), "/api/tasks") || strings.Contains(failure.Message, cause) {
+		t.Fatalf("the cause belongs only in the log: log=%q, answer=%q", log.String(), failure.Message)
 	}
 }
 

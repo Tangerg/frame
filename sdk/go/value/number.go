@@ -15,7 +15,7 @@ func ParseNumber(data []byte) (Number, error) {
 		return Number{}, err
 	}
 	if document.unsafeView().Kind() != '0' {
-		return Number{}, errors.New("value: numeric value is required")
+		return Number{}, errors.New("value: the JSON value is not a number")
 	}
 	return Number{document: document}, nil
 }

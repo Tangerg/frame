@@ -121,20 +121,26 @@ describe("an answer to a control request", () => {
     await expect(unknown.control.request("ready", report)).rejects.toMatchObject({ code: "outcome_unknown" });
   });
 
-  const lost: [string, () => Response][] = [
+  const lost: [string, () => Response, RegExp][] = [
     [
       "is lost",
       () => {
         throw new FrameError("capacity", "local failure after dispatch");
       },
+      /local failure after dispatch/,
     ],
-    ["is not JSON", () => new Response("{")],
-    ["exceeds the message limit", () => new Response("x".repeat(options.maximumMessageBytes + 1))],
-    ["has another shape", () => Response.json({ decision: "accepted" })],
+    ["is not JSON", () => new Response("Bad Gateway", { status: 502 }), /status 502.+invalid JSON at offset 0/],
+    [
+      "exceeds the message limit",
+      () => new Response("x".repeat(options.maximumMessageBytes + 1)),
+      /more than 4096 bytes/,
+    ],
+    ["has another shape", () => Response.json({ decision: "accepted" }), /(ready|poll) response/],
   ];
-  it.each(lost)("leaves a change unknown and a read unavailable when it %s", async (_name, answer) => {
+  it.each(lost)("leaves a change unknown and a read unavailable when it %s", async (_name, answer, problem) => {
     const { control } = transport(async () => answer());
-    await expect(control.request("ready", report)).rejects.toMatchObject({ code: "outcome_unknown" });
-    await expect(control.request("poll", {})).rejects.toMatchObject({ code: "unavailable" });
+    const message = expect.stringMatching(problem);
+    await expect(control.request("ready", report)).rejects.toMatchObject({ code: "outcome_unknown", message });
+    await expect(control.request("poll", {})).rejects.toMatchObject({ code: "unavailable", message });
   });
 });

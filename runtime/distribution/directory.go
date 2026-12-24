@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -58,20 +57,6 @@ func (paths pathInventory) readDirectory(ctx context.Context, root *os.Root, nam
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	return paths.readEntries(ctx, file, name, limit)
-}
-
-func openObserved(root *os.Root, name string, expected fs.FileInfo) (*os.File, fs.FileInfo, error) {
-	if !expected.Mode().IsRegular() && !expected.IsDir() {
-		return nil, nil, ErrIntegrity
-	}
-	file, opened, err := localfile.OpenEntryIn(root, name)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !os.SameFile(expected, opened) || opened.Mode() != expected.Mode() {
-		return nil, nil, errors.Join(ErrIntegrity, file.Close())
-	}
-	return file, opened, nil
 }
 
 func (paths pathInventory) readEntries(ctx context.Context, directory fs.ReadDirFile, parent string, limit int) ([]fs.DirEntry, error) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
+	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -33,8 +35,8 @@ type chunkParams struct {
 	Value  value.JSON `json:"value"`
 }
 
-func Mismatch() *wire.Problem {
-	return &wire.Problem{Code: spec.Errors.Contract, Message: "service contract mismatch"}
+func mismatch(format string, arguments ...any) *wire.Problem {
+	return &wire.Problem{Code: spec.Errors.Contract, Message: fmt.Sprintf(format, arguments...)}
 }
 
 type Deliveries struct {
@@ -66,7 +68,7 @@ func (d *Deliveries) Receive(ctx context.Context, raw jsontext.Value) (value.JSO
 	send := d.sinks[part.Stream]
 	d.mu.Unlock()
 	if send == nil {
-		return value.JSON{}, Mismatch()
+		return value.JSON{}, mismatch("no running call receives chunks under this stream token")
 	}
 	if err := send(ctx, part.Value); err != nil {
 		return value.JSON{}, err
@@ -102,27 +104,30 @@ func DispatchCall(ctx context.Context, conn *Peer, services map[string]frame.Ser
 	}
 	selected, ok := services[params.Handle]
 	if !ok {
-		return value.JSON{}, Mismatch()
+		return value.JSON{}, mismatch("the handle does not belong to a service")
 	}
 	invocation, err := params.invocation()
 	if err != nil {
-		return value.JSON{}, Mismatch()
+		return value.JSON{}, mismatch("%v", err)
 	}
 	if params.Invocation != nil {
 		if ctx, err = framecall.WithInvocation(ctx, *params.Invocation); err != nil {
-			return value.JSON{}, &wire.Problem{Code: spec.Errors.Invalid, Message: "invalid calling-owner evidence"}
+			return value.JSON{}, invalidRequest(err)
 		}
 	}
 	var result value.JSON
 	if params.Stream != nil {
 		if !frame.ValidName(*params.Stream) {
-			return value.JSON{}, Mismatch()
+			return value.JSON{}, mismatch("the stream token is not a valid name")
 		}
 		result, err = selected.Stream(ctx, invocation, func(ctx context.Context, chunk value.JSON) error {
 			return conn.Acknowledge(ctx, spec.Methods.Chunk, chunkParams{*params.Stream, chunk})
 		})
 	} else {
 		result, err = selected.Invoke(ctx, invocation)
+	}
+	if errors.Is(err, frame.ErrOutcomeUnknown) {
+		return value.JSON{}, fmt.Errorf("method %s of %s: %w", invocation.Member(), selected.Capability().Reference(), err)
 	}
 	return result, err
 }

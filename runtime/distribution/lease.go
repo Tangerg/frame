@@ -1,8 +1,11 @@
 package distribution
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"path/filepath"
 	"sync"
 
@@ -34,9 +37,6 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 		return Lease{}, err
 	}
 	defer done()
-	if digest.Validate() != nil {
-		return Lease{}, frame.ErrInvalid
-	}
 	var lease Lease
 	if err := s.admission.Admit(ctx, func(context.Context) error {
 		lease = s.claimRelease(Release{Digest: digest}, nil)
@@ -52,59 +52,68 @@ func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Le
 	return lease, nil
 }
 
-func (l Lease) share() (Lease, error) {
-	claim := l.claim
-	claim.mu.Lock()
-	defer claim.mu.Unlock()
-	if claim.store == nil {
-		return Lease{}, frame.ErrClosed
+// use keeps the Lease open while run works with its release.
+func (l Lease) use(run func(*storeAuthority, Release) error) error {
+	if l.claim == nil {
+		return fmt.Errorf("%w: the Lease does not come from a Store", frame.ErrInvalid)
 	}
-	return claim.store.claimRelease(claim.release, claim.source), nil
+	l.claim.mu.Lock()
+	defer l.claim.mu.Unlock()
+	if l.claim.store == nil {
+		return fmt.Errorf("%w: the Lease of release %s", frame.ErrClosed, l.claim.release.Digest)
+	}
+	return run(l.claim.store, l.claim.release)
+}
+
+func (l Lease) share() (shared Lease, err error) {
+	err = l.use(func(store *storeAuthority, release Release) error {
+		shared = store.claimRelease(release, l.claim.source)
+		return nil
+	})
+	return shared, err
 }
 
 func (l Lease) Valid() bool { return l.claim != nil }
 
-func (l Lease) Read(ctx context.Context, name string) ([]byte, error) {
-	if l.claim == nil {
-		return nil, frame.ErrInvalid
-	}
-	claim := l.claim
-	claim.mu.Lock()
-	defer claim.mu.Unlock()
-	if claim.store == nil {
-		return nil, frame.ErrClosed
-	}
-	artifact, found := claim.release.Manifest.Artifact(name)
-	if !found {
-		return nil, frame.ErrInvalid
-	}
-	var data []byte
-	if err := claim.store.verifyArtifact(ctx, claim.release.Digest, artifact, &data); err != nil {
-		return nil, err
-	}
-	return data, nil
+func (l Lease) Read(ctx context.Context, name string) (data []byte, err error) {
+	err = l.use(func(store *storeAuthority, release Release) error {
+		artifact, err := release.artifact(name)
+		if err != nil {
+			return err
+		}
+		return store.openArtifact(release, artifact, func(input io.Reader) error {
+			content, err := readBounded(ctx, input, artifact.Size, artifact.Size)
+			if err != nil {
+				return err
+			}
+			if err := artifact.checkContent(ctx, bytes.NewReader(content)); err != nil {
+				return err
+			}
+			data = content
+			return nil
+		})
+	})
+	return data, err
 }
 
 // Executable returns the path of a verified executable. The path is valid only
 // while the Lease is open.
-func (l Lease) Executable(ctx context.Context, name string) (string, error) {
-	if l.claim == nil {
-		return "", frame.ErrInvalid
-	}
-	claim := l.claim
-	claim.mu.Lock()
-	defer claim.mu.Unlock()
-	if claim.store == nil {
-		return "", frame.ErrClosed
-	}
-	artifact, found := claim.release.Manifest.Artifact(name)
-	if !found || !artifact.Executable {
-		return "", frame.ErrInvalid
-	}
-	if err := claim.store.verifyArtifact(ctx, claim.release.Digest, artifact, nil); err != nil {
+func (l Lease) Executable(ctx context.Context, name string) (path string, err error) {
+	err = l.use(func(store *storeAuthority, release Release) error {
+		artifact, err := release.artifact(name)
+		if err != nil {
+			return err
+		}
+		if !artifact.Executable {
+			return fmt.Errorf("%w: the artifact %q of release %s is not executable", frame.ErrInvalid, name, release.Digest)
+		}
+		path = filepath.Join(store.directory, release.Digest.String(), filepath.FromSlash(name))
+		return store.openArtifact(release, artifact, func(input io.Reader) error { return artifact.checkContent(ctx, input) })
+	})
+	if err != nil {
 		return "", err
 	}
-	return filepath.Join(claim.store.directory, claim.release.Digest.String(), filepath.FromSlash(name)), nil
+	return path, nil
 }
 
 func (l Lease) Close() error {
@@ -140,33 +149,33 @@ func (l Lease) Snapshot() Release {
 
 // Directory returns the path of the stored release. The path is valid only
 // while the Lease is open.
-func (l Lease) Directory() (string, error) {
-	if l.claim == nil {
-		return "", frame.ErrInvalid
-	}
-	claim := l.claim
-	claim.mu.Lock()
-	defer claim.mu.Unlock()
-	if claim.store == nil {
-		return "", frame.ErrClosed
-	}
-	return claim.store.Path(claim.release.Digest)
+func (l Lease) Directory() (path string, err error) {
+	err = l.use(func(store *storeAuthority, release Release) error {
+		var err error
+		path, err = store.Path(release.Digest)
+		return err
+	})
+	return path, err
 }
 
-func (s *storeAuthority) verifyArtifact(ctx context.Context, release value.Digest, artifact Artifact, output *[]byte) error {
+func (r Release) artifact(name string) (Artifact, error) {
+	artifact, found := r.Manifest.Artifact(name)
+	if !found {
+		return Artifact{}, fmt.Errorf("%w: release %s has no artifact %q", frame.ErrInvalid, r.Digest, name)
+	}
+	return artifact, nil
+}
+
+func (s *storeAuthority) openArtifact(release Release, artifact Artifact, use func(io.Reader) error) error {
 	done, err := s.beginOperation(leaseOperation)
 	if err != nil {
 		return err
 	}
 	defer done()
-	root, err := s.openRelease(release)
+	root, err := s.openRelease(release.Digest)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	content, err := captureArtifact(ctx, root, artifact.Path, artifact.Size, output)
-	if err != nil {
-		return err
-	}
-	return artifact.verify(content, sealedTree)
+	return artifact.openStored(root, sealedTree, use)
 }

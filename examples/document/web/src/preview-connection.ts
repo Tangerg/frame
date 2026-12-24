@@ -60,6 +60,12 @@ export class PreviewConnection {
     if (this.#state.status === "resident" && !this.closing) await this.#state.session.releasePreview();
   }
 
+  /** Tells the server that the user has closed all pages except this one. */
+  async forgetOtherPages(): Promise<void> {
+    const open = this.#state.status === "resident" ? this.#state.session.realm : undefined;
+    await this.#server.request("forgetPages", { open });
+  }
+
   close(): Promise<void> {
     this.#closing ??= this.#close().catch((error) => {
       this.#closing = undefined;

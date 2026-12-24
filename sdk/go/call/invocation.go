@@ -18,7 +18,7 @@ type Target struct {
 
 func (t Target) Validate() error {
 	if !frame.ValidName(t.Scope) || t.Reference == "" || !utf8.ValidString(t.Reference) || strings.ContainsFunc(t.Reference, unicode.IsControl) {
-		return errors.New("call: concrete target scope and reference are required")
+		return errors.New("call: a target needs a scope without spaces, and a reference without control characters")
 	}
 	return nil
 }
@@ -36,12 +36,12 @@ type Invocation struct {
 
 func (i Invocation) Validate() error {
 	if !frame.ValidName(i.ID) || i.Parent != "" && (!frame.ValidName(i.Parent) || i.Parent == i.ID) {
-		return errors.New("call: invocation and distinct parent identities are required")
+		return errors.New("call: an invocation needs an ID without spaces, and its parent needs a different one")
 	}
-	if !frame.ValidName(string(i.Origin)) {
-		return errors.New("call: invocation origin must be a bounded consumer token")
+	if err := frame.ValidateName("invocation origin", string(i.Origin)); err != nil {
+		return err
 	}
 	return i.Target.Validate()
 }
 
-var ErrConflict = errors.New("call: invocation identity conflicts with the original request")
+var ErrConflict = errors.New("call: the invocation ID is already used for a different request")

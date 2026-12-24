@@ -1,10 +1,11 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { ControlInputs, Poll } from "../protocol.generated.js";
-import { aborted, idle } from "./runtime.test.fixture.js";
+import { aborted, idle, plan } from "./runtime.test.fixture.js";
 import { connectRealm, type RealmOptions, type RealmTransport } from "./session.js";
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 type Answer = (method: keyof ControlInputs, input: { after?: string }, signal: AbortSignal) => unknown;
@@ -79,6 +80,26 @@ test("resumes reading over a replacement without waiting out the failed transpor
   );
   expect(session.connection).toBe("connected");
   await held.promise;
+  await session.close();
+});
+
+test.each([
+  ["leads to another origin", "https://other.example/unit.js", { code: "invalid_plan" }],
+  ["does not exist", "/unit.js", { code: "unavailable", message: expect.stringContaining("status 404") }],
+])("reports a module that %s", async (_name, path, problem) => {
+  const requested: string[] = [];
+  vi.stubGlobal("fetch", async (url: URL) => {
+    requested.push(url.href);
+    return new Response("not found", { status: 404 });
+  });
+  const reported = Promise.withResolvers<unknown>();
+  const plans = [plan("execution", path)];
+  const session = connect(
+    transport((method, { after }) => (method === "poll" && after === undefined ? { ...idle, plans } : undefined)),
+    { onError: reported.resolve },
+  );
+  expect(await reported.promise).toMatchObject(problem);
+  expect(requested.filter((url) => !url.startsWith("http://localhost/"))).toEqual([]);
   await session.close();
 });
 

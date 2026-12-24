@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,6 +49,7 @@ type bridgeEnvironment struct {
 	ctx         context.Context
 	store       sqlite.Store
 	host        framehost.Host
+	log         *bytes.Buffer
 	bridge      *browser.Bridge
 	credentials browser.Credentials
 	first       frame.Point[testMetadata, browser.Object]
@@ -67,13 +70,14 @@ func openConfiguredBridge(t *testing.T, path string, cleanup bool, configure fun
 
 func openBridgeEnvironment(t *testing.T, storeConfig sqlite.Config, cleanup bool, configure func(*browser.BridgeConfig)) *bridgeEnvironment {
 	t.Helper()
+	log := new(bytes.Buffer)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	admission := framehost.NewAdmission()
 	storeConfig.Admission = admission
 	store, err := sqlite.Open(ctx, storeConfig)
 	testcheck.NoError(t, err)
-	host, err := framehost.New(context.Background(), framehost.Config{Authority: store})
+	host, err := framehost.New(context.Background(), framehost.Config{Authority: store, Log: slog.New(slog.NewTextHandler(log, nil))})
 	testcheck.NoError(t, err)
 	first, err := frame.NewPoint[testMetadata, browser.Object]("test.preview", "1")
 	testcheck.NoError(t, err)
@@ -89,7 +93,7 @@ func openBridgeEnvironment(t *testing.T, storeConfig sqlite.Config, cleanup bool
 	testcheck.NoError(t, host.RegisterDriver(bridge))
 	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("test-browser-plugin")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{{Name: "preview", Contract: first.Ref()}, {Name: "theme", Contract: second.Ref()}}}}}})
 	testcheck.NoError(t, err)
-	e := &bridgeEnvironment{t: t, ctx: ctx, store: store, host: host, bridge: bridge, first: first, second: second, plugin: plugin}
+	e := &bridgeEnvironment{t: t, ctx: ctx, store: store, host: host, log: log, bridge: bridge, first: first, second: second, plugin: plugin}
 	if cleanup {
 		t.Cleanup(func() {
 			for _, plan := range e.plans {
@@ -263,7 +267,7 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	other, err := e.bridge.OpenRealm(e.ctx, "open-other", "abcdef0123456789abcdef0123456789")
 	testcheck.NoError(t, err)
 	_, err = e.bridge.Acquire(e.ctx, other.Token, request)
-	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "other Realm observed the original Use")
+	testcheck.ErrorIs(t, err, frame.ErrInvalid, "a Realm acquired a member of another Realm")
 	testcheck.ErrorIs(t, e.bridge.Admit(e.ctx, other.Token, executionExit(plan)), framehost.ErrStaleBinding, "other Realm took over an execution")
 	for range 2 {
 		testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, acquired.Scope()))
@@ -447,7 +451,7 @@ func TestControlHTTPAuthenticationAndStrictInput(t *testing.T) {
 	response := call(e.credentials.Token, `{"protocol":"another","method":"poll","input":{"unknown":true}}`)
 	var problem browser.HTTPProblem
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
-	if response.Code != http.StatusConflict || problem != (browser.HTTPProblem{Code: "contract_mismatch", Message: "this Host speaks another control protocol"}) {
+	if response.Code != http.StatusConflict || problem.Code != "contract_mismatch" || !strings.Contains(problem.Message, "another control protocol") {
 		t.Fatalf("Runtime of another protocol was not told so: %d %+v", response.Code, problem)
 	}
 }
@@ -527,7 +531,7 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	ordinary := e.start("shared")
 	_, ordinaryUse := e.acquire(ordinary)
-	credentials, document, err := e.bridge.OpenDocument(e.ctx)
+	credentials, err := e.bridge.OpenRealm(e.ctx, "owned", "fedcba9876543210fedcba9876543210")
 	testcheck.NoError(t, err)
 	owned := *e
 	owned.credentials, owned.plans = credentials, nil
@@ -553,7 +557,7 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 		executionExit(ordinary): e.credentials.Realm, ordinaryUse.Scope(): e.credentials.Realm,
 	})
 	for range 2 {
-		testcheck.NoError(t, document.Destroyed(e.ctx))
+		testcheck.NoError(t, e.bridge.DocumentDestroyed(e.ctx, credentials.Realm))
 	}
 	_, err = e.bridge.ResumeRealm(e.ctx, credentials.Realm, credentials.ResumeToken)
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "destroyed document resumed")
@@ -572,18 +576,18 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 
 func TestDocumentDestructionLeavesRecoveryForOtherRealms(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
-	credentials, earlier, err := e.bridge.OpenDocument(e.ctx)
+	credentials, err := e.bridge.OpenRealm(e.ctx, "earlier", "0123456789abcdef0123456789abcdef")
 	testcheck.NoError(t, err)
 	previous := *e
 	previous.credentials = credentials
 	plan := previous.start("previous-document")
 	_, use := previous.acquire(plan)
-	defer func() { testcheck.Check(t, earlier.Destroyed(e.ctx)) }()
+	defer func() { testcheck.Check(t, e.bridge.DocumentDestroyed(e.ctx, credentials.Realm)) }()
 	testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, credentials.Realm))
 
-	_, current, err := e.bridge.OpenDocument(e.ctx)
+	current, err := e.bridge.OpenRealm(e.ctx, "current", "fedcba9876543210fedcba9876543210")
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, current.Destroyed(e.ctx))
+	testcheck.NoError(t, e.bridge.DocumentDestroyed(e.ctx, current.Realm))
 	attempt, err := e.store.Attempt(e.ctx, plan.ExecutionID)
 	testcheck.NoError(t, err)
 	approval, err := e.store.Use(e.ctx, use.ID)
@@ -593,30 +597,40 @@ func TestDocumentDestructionLeavesRecoveryForOtherRealms(t *testing.T) {
 	}
 }
 
-func TestReconstructionSettlesWitnessedDestruction(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "store.db")
-	command := exec.Command(os.Args[0], "-test.run=^TestBridgeRecoveryHelper$")
-	command.Env = append(os.Environ(), "FRAME_BRIDGE_CRASH_DB="+path, "FRAME_BRIDGE_DESTROYED=1")
-	output, err := command.Output()
-	if err != nil {
-		t.Fatalf("original host: %v %s", err, output)
-	}
-	var original recoveryFixture
-	testcheck.NoError(t, json.Unmarshal(output, &original))
+func TestTheNextHostSettlesADestroyedDocument(t *testing.T) {
+	for name, environment := range map[string][]string{
+		"destroyed before the Host ended":  {"FRAME_BRIDGE_DESTROYED=1"},
+		"destroyed after the Host started": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "store.db")
+			command := exec.Command(os.Args[0], "-test.run=^TestBridgeRecoveryHelper$")
+			command.Env = append(append(os.Environ(), "FRAME_BRIDGE_CRASH_DB="+path), environment...)
+			output, err := command.Output()
+			if err != nil {
+				t.Fatalf("original host: %v %s", err, output)
+			}
+			var original recoveryFixture
+			testcheck.NoError(t, json.Unmarshal(output, &original))
 
-	e := openBridge(t, path, true)
-	_, err = e.bridge.OpenRealm(e.ctx, "open-test", original.Credentials.ResumeToken)
-	testcheck.ErrorIs(t, err, framehost.ErrFenced, "replayed original opening of a destroyed Realm")
-	outstanding, err := e.bridge.Retained(e.ctx)
-	if err != nil || len(outstanding) != 0 {
-		t.Fatalf("retained after reconstructing a destroyed document: %+v %v", outstanding, err)
-	}
-	attempt, err := e.store.Attempt(e.ctx, original.Plan.ExecutionID)
-	if err != nil || !attempt.ExitProven() || attempt.Proof.Kind != "browser-document-destroyed" {
-		t.Fatalf("reconstructed original execution: %+v %v", attempt, err)
-	}
-	if use, err := e.store.Use(e.ctx, original.Use.ID); err != nil || !use.Released() {
-		t.Fatalf("reconstructed original Use: %+v %v", use, err)
+			e := openBridge(t, path, true)
+			if environment == nil {
+				testcheck.NoError(t, e.bridge.DocumentDestroyed(e.ctx, original.Credentials.Realm))
+			}
+			_, err = e.bridge.OpenRealm(e.ctx, "open-test", original.Credentials.ResumeToken)
+			testcheck.ErrorIs(t, err, framehost.ErrFenced, "replayed original opening of a destroyed Realm")
+			outstanding, err := e.bridge.Retained(e.ctx)
+			if err != nil || len(outstanding) != 0 {
+				t.Fatalf("retained after the document was destroyed: %+v %v", outstanding, err)
+			}
+			attempt, err := e.store.Attempt(e.ctx, original.Plan.ExecutionID)
+			if err != nil || !attempt.ExitProven() || attempt.Proof.Kind != "browser-document-destroyed" {
+				t.Fatalf("original execution: %+v %v", attempt, err)
+			}
+			if use, err := e.store.Use(e.ctx, original.Use.ID); err != nil || !use.Released() {
+				t.Fatalf("original Use: %+v %v", use, err)
+			}
+		})
 	}
 }
 
@@ -767,12 +781,47 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 func TestUnknownOutcomeIsNotReportedAsARefusal(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	plan := e.start("view")
-	e.host.Admission().RequireRecovery(errors.Join(frame.ErrInvalid, sqlite.ErrIndeterminate))
+	const cause = "the disk is full"
+	e.host.Admission().RequireRecovery(errors.Join(frame.ErrInvalid, sqlite.ErrIndeterminate, errors.New(cause)))
 	response := controlReply(t, e.bridge, e.credentials.Token, "admit", executionExit(plan))
+	if !strings.Contains(e.log.String(), cause) || strings.Contains(response.Body.String(), cause) {
+		t.Errorf("the cause belongs only in the log: log=%q, answer=%s", e.log, response.Body)
+	}
 	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 	var problem browser.HTTPProblem
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
 	testcheck.Equal(t, problem.Code, "outcome_unknown", "refusal joined to an unknown outcome")
+}
+
+func TestAPageLearnsItsOwnMistakesAndTheHostLogsOtherCauses(t *testing.T) {
+	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
+	request := e.dynamicMember(e.start("publisher"))
+	testcheck.NoError(t, e.bridge.Publish(e.ctx, e.credentials.Token, request))
+	ask := func(ctx context.Context, method, input string) browser.HTTPProblem {
+		e.log.Reset()
+		ask := httptest.NewRequestWithContext(ctx, http.MethodPost, "/control", strings.NewReader(controlBody(`"method":"`+method+`","input":`+input)))
+		ask.Header.Set("Authorization", "Bearer "+e.credentials.Token)
+		response := httptest.NewRecorder()
+		e.bridge.Handler().ServeHTTP(response, ask)
+		var problem browser.HTTPProblem
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+		return problem
+	}
+	if problem := ask(e.ctx, "admit", `{"useId":"use"}`); !strings.Contains(problem.Message, "executionId") || e.log.Len() != 0 {
+		t.Errorf("a mistake of the page: answer=%+v, log=%q", problem, e.log)
+	}
+	request.Command = e.command()
+	repeated, err := json.Marshal(request)
+	testcheck.NoError(t, err)
+	if problem := ask(e.ctx, "publish", string(repeated)); problem.Code != "invalid_plan" || strings.Contains(problem.Message, request.Export.Name) ||
+		!strings.Contains(e.log.String(), "level=WARN") || !strings.Contains(e.log.String(), request.Export.Name) {
+		t.Errorf("a refusal by the Host: answer=%+v, log=%q", problem, e.log)
+	}
+	left, leave := context.WithCancel(e.ctx)
+	leave()
+	if problem := ask(left, "poll", `{}`); problem.Code != "unavailable" || e.log.Len() != 0 {
+		t.Errorf("a page that has left: answer=%+v, log=%q", problem, e.log)
+	}
 }
 
 type failingBody struct{ err error }

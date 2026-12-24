@@ -25,7 +25,7 @@ func run() error {
 		return err
 	}
 	if len(data) > maxInputBytes {
-		return fmt.Errorf("buildcheck: input exceeds %d bytes", maxInputBytes)
+		return fmt.Errorf("buildcheck: the input has more than %d bytes", maxInputBytes)
 	}
 	engine, err := buildcheck.New(context.Background(), buildcheck.NewSource(string(data)))
 	if err != nil {

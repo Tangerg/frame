@@ -1,6 +1,7 @@
 package host
 
 import (
+	"fmt"
 	"maps"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -31,11 +32,11 @@ func (r contractRegistry) admit(definitions ...*registeredContract) error {
 		case admitted == nil:
 			pending[key] = definition
 		case admitted.Ref != definition.Ref:
-			return frame.ErrContractMismatch
+			return fmt.Errorf("%w: %s is already registered with another definition", frame.ErrContractMismatch, definition.Ref)
 		case admitted.ValueType == nil && definition.ValueType != nil:
 			pending[key] = definition
 		case definition.ValueType != nil && (admitted.ValueType != definition.ValueType || admitted.MetadataType != definition.MetadataType):
-			return frame.ErrContractMismatch
+			return fmt.Errorf("%w: %s is already registered with other Go types", frame.ErrContractMismatch, definition.Ref)
 		}
 	}
 	maps.Copy(r, pending)
@@ -54,7 +55,7 @@ func (h *hostState) Register(declarations ...frame.Declaration) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.lifetime.IsClosing() {
-		return frame.ErrClosed
+		return errHostClosed
 	}
 	return h.contracts.admit(definitions...)
 }
@@ -95,7 +96,7 @@ func (h *hostState) ValueContract(ref frame.ContractRef) (frame.ContractRef, err
 	defer h.mu.Unlock()
 	definition := h.contracts.valueDefinition(ref)
 	if definition == nil {
-		return frame.ContractRef{}, frame.ErrContractMismatch
+		return frame.ContractRef{}, noCallableContract(ref)
 	}
 	return definition.Ref, nil
 }
@@ -105,21 +106,25 @@ func (h *hostState) Capability(ref frame.ContractRef) (frame.Capability, error) 
 	defer h.mu.Unlock()
 	definition := h.contracts.valueDefinition(ref)
 	if definition == nil || !definition.Capability.Valid() {
-		return frame.Capability{}, frame.ErrContractMismatch
+		return frame.Capability{}, noCallableContract(ref)
 	}
 	return definition.Capability, nil
+}
+
+func noCallableContract(ref frame.ContractRef) error {
+	return fmt.Errorf("%w: %s is not registered as a service or as a point of services", frame.ErrContractMismatch, ref)
 }
 
 func (h *hostState) PrepareMetadata(contract frame.ContractRef, data []byte) (PreparedMetadata, error) {
 	value, err := framevalue.ParseJSON(data)
 	if err != nil {
-		return PreparedMetadata{}, err
+		return PreparedMetadata{}, fmt.Errorf("metadata: %w", err)
 	}
 	h.mu.Lock()
 	definition := h.contracts.lookup(contract)
 	h.mu.Unlock()
 	if definition == nil {
-		return PreparedMetadata{}, frame.ErrContractMismatch
+		return PreparedMetadata{}, fmt.Errorf("%w: point %s is not registered", frame.ErrContractMismatch, contract)
 	}
 	if err := definition.validateMetadata(value); err != nil {
 		return PreparedMetadata{}, err

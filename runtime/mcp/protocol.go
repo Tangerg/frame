@@ -37,7 +37,7 @@ func (p Protocol) HTTPProfile() frame.Profile {
 
 func (p Protocol) Prepare(setup framehost.Setup, metadata transport.ExportMetadata, maximum int) (transport.Connection, error) {
 	if p.bind == nil || !setup.Valid() {
-		return nil, frame.ErrInvalid
+		return nil, fmt.Errorf("%w: a Protocol comes from Tools, TextResources or Prompts, and a Setup from a Host", frame.ErrInvalid)
 	}
 	if err := wire.ValidateFrameLimit(maximum); err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ type sessionAdmission func(context.Context, *sdk.Client, *sdk.ClientSession) err
 func bindSession(setup framehost.Setup, metadata transport.ExportMetadata, maximum int, admit sessionAdmission, approve func(frame.ExportDeclaration, frame.Method) (operation, error)) (*sessionBinding, error) {
 	unit := setup.Unit()
 	if len(unit.Imports) != 0 {
-		return nil, fmt.Errorf("%w: standard MCP profiles require an export-only unit", frame.ErrContractMismatch)
+		return nil, fmt.Errorf("%w: unit %s must not have imports, because an MCP server cannot call them", frame.ErrContractMismatch, unit.ID)
 	}
 	binding := &sessionBinding{lifetime: setup.Lifetime(), maximum: maximum, admit: admit}
 	for _, export := range unit.Exports {

@@ -10,13 +10,14 @@ import (
 
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/internal/localfile"
+	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
 	journalFilename       = "attempts.json"
 	temporaryRecordPrefix = ".record-"
-	lostWaitReason        = "runner restarted without the original child wait identity"
+	lostWaitReason        = "the runner was restarted before the process ended"
 )
 
 type storedAttempt struct {
@@ -40,14 +41,14 @@ func loadJournal(directory *os.Root, maxAttempts int) (journal, error) {
 	}
 	var loaded journal
 	if err := framevalue.DecodeValue(data, &loaded, "runner journal"); err != nil {
-		return journal{}, fmt.Errorf("runner: invalid journal: %w", err)
+		return journal{}, err
 	}
-	if loaded.Attempts == nil || len(loaded.Attempts) > maxAttempts {
-		return journal{}, errors.New("runner: incompatible journal")
+	if len(loaded.Attempts) > maxAttempts {
+		return journal{}, fmt.Errorf("%w: %d attempts exceed the limit of %d", frame.ErrCapacity, len(loaded.Attempts), maxAttempts)
 	}
 	for id, attempt := range loaded.Attempts {
 		if id != attempt.Observation.AttemptID || attempt.Observation.validate() != nil || attempt.Observation.Epoch > loaded.Epoch || attempt.RequestDigest.Validate() != nil {
-			return journal{}, errors.New("runner: invalid attempt record")
+			return journal{}, fmt.Errorf("the record of attempt %s is damaged", id)
 		}
 		switch attempt.Observation.State {
 		case Starting, Running:
@@ -57,7 +58,7 @@ func loadJournal(directory *os.Root, maxAttempts int) (journal, error) {
 			loaded.Attempts[id] = attempt
 		case Exited, Unknown:
 		default:
-			return journal{}, errors.New("runner: invalid attempt state")
+			return journal{}, fmt.Errorf("the record of attempt %s has the state %s", id, attempt.Observation.State)
 		}
 	}
 	return loaded, nil

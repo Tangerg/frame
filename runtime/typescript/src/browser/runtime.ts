@@ -1,4 +1,4 @@
-import { RealmError } from "./error.js";
+import { contractText, RealmError, unreleased } from "./error.js";
 import { captureProtocol } from "../protocol-capture.js";
 import { Lifetime, sameContract, type Awaitable, type Contribution, type Event, type Point } from "@frame/sdk";
 import type {
@@ -35,7 +35,7 @@ export class Runtime {
   readonly #objects = new RealmObjects();
   readonly #executions = new Map<string, BrowserExecution>();
   readonly #uses = new Map<string, RealmScope>();
-  readonly #acquisitions = new Lifetime("realm acquisitions");
+  readonly #acquisitions = new Lifetime("the Realm");
   #realm?: RealmID;
   #channel: ControlChannel;
   #replacement?: ControlChannel;
@@ -63,7 +63,7 @@ export class Runtime {
 
   assertConnected(): void {
     if (this.#connection !== "connected")
-      throw new RealmError("unavailable", "runtime accepts no new framework work on this control channel");
+      throw new RealmError("unavailable", `the page takes no new work, because its connection is ${this.#connection}`);
   }
 
   async prepare(plan: LocalPlan): Promise<void> {
@@ -72,7 +72,7 @@ export class Runtime {
     if (!execution) {
       const scope = this.#hold(
         { executionId },
-        () => new Lifetime(`execution:${executionId}`),
+        () => new Lifetime(`execution ${executionId}`),
         () => this.#executions.delete(executionId),
       );
       execution = new BrowserExecution(plan, scope, this.#adapters, this.#objects);
@@ -92,7 +92,11 @@ export class Runtime {
 
   #servingScope(name: ExitScope): RealmScope {
     const scope = this.#scope(name);
-    if (!scope?.serves) throw new RealmError("stale_binding", "this Runtime does not run the named scope");
+    if (!scope?.serves) {
+      const { executionId, useId } = name;
+      const subject = useId === undefined ? `execution ${executionId}` : `Use ${useId}`;
+      throw new RealmError("stale_binding", `${subject} does not run in this page`);
+    }
     return scope;
   }
 
@@ -133,7 +137,7 @@ export class Runtime {
       const { lifetime } = this.#servingScope(owner);
       const scope = this.#hold(
         { executionId: owner.executionId, useId: id },
-        () => lifetime.branch(`use:${id}`),
+        () => lifetime.branch(`Use ${id}`),
         () => this.#uses.delete(id),
       );
       this.#uses.set(id, scope);
@@ -152,7 +156,10 @@ export class Runtime {
   ): EventRoute<T> {
     const { contract, use } = captureProtocol("RouteGrant", grant);
     if (!sameContract(event.ref, contract))
-      throw new RealmError("contract_mismatch", "the approved route carries another event");
+      throw new RealmError(
+        "contract_mismatch",
+        `the route carries ${contractText(contract)}, a different event than ${contractText(event.ref)}`,
+      );
     return openRoute(this.#servingScope(use).lifetime, listener, () => this.assertConnected());
   }
 
@@ -187,7 +194,7 @@ export class Runtime {
       projection = await this.#read(channel);
     } catch (cause) {
       if (!channel.retired) throw cause;
-      throw new RealmError("unavailable", "control replacement was superseded", { cause });
+      throw new RealmError("unavailable", "a later reconnect replaced this one", { cause });
     } finally {
       if (this.#replacement === channel) this.#replacement = undefined;
     }
@@ -202,7 +209,7 @@ export class Runtime {
     channel.assertLive();
     this.#realm ??= projection.realm;
     if (projection.realm !== this.#realm)
-      throw new RealmError("permission_denied", "control channel belongs to another realm");
+      throw new RealmError("permission_denied", "the credential belongs to another Realm");
     return projection;
   }
 
@@ -250,7 +257,6 @@ export class Runtime {
     await acquisitions;
     const outcomes = await Promise.all(exits.map((exit) => exit.settled()));
     await this.flushProofs();
-    if (!this.#outbox.empty)
-      throw new RealmError("close_unconfirmed", "original resources have not released", { cause: outcomes });
+    if (!this.#outbox.empty) throw unreleased(outcomes);
   }
 }

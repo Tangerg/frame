@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,8 @@ import (
 	"github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
+
+var silent = slog.New(slog.DiscardHandler)
 
 func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -37,7 +40,7 @@ func TestServeRetirementJoinsPreparationBeforeResourceCleanup(t *testing.T) {
 		client, server := net.Pipe()
 		served := make(chan error, 1)
 		go func() { served <- Serve(ctx, server, unit) }()
-		host := duplex.NewPeer(spec.MaxFrameBytes, nil)
+		host := duplex.NewPeer(spec.MaxFrameBytes, nil, silent)
 		testcheck.NoError(t, host.Attach(client))
 		defer host.End(context.Canceled)
 		handshake := duplex.NewHandshake(unit.ID, spec.MaxFrameBytes)
@@ -92,8 +95,7 @@ func TestPreparationRequiresTheDeclaredServiceBinding(t *testing.T) {
 			},
 		}}
 		ack, err := s.prepare(t.Context(), []byte(`{"imports":{}}`))
-		var problem *wire.Problem
-		if ack != (value.JSON{}) || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.As(err, &problem) || problem.Code != spec.Errors.Contract {
+		if ack != (value.JSON{}) || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.Is(err, frame.ErrContractMismatch) {
 			t.Fatalf("preparation with binding %q returned %s, %v", service.Capability().Reference(), ack, err)
 		}
 	}
@@ -189,16 +191,16 @@ func admissionClient(t *testing.T, life frame.Lifetime, callback bool, handler f
 	service, err := frame.Implement(contract, method.Handle(handler))
 	testcheck.NoError(t, err)
 	bound := map[string]frame.Service{"service": service}
-	caller := duplex.NewPeer(spec.MaxFrameBytes, nil)
+	caller := duplex.NewPeer(spec.MaxFrameBytes, nil, silent)
 	var receiver *duplex.Peer
 	if callback {
 		session := &duplex.Callbacks{Lifetime: life, Services: bound}
 		session.Enabled.Store(true)
-		receiver = duplex.NewPeer(spec.MaxFrameBytes, session.Dispatch)
+		receiver = duplex.NewPeer(spec.MaxFrameBytes, session.Dispatch, silent)
 		session.Peer = receiver
 	} else {
 		server := &server{state: startup.Activate.Complete, life: life, bound: bound}
-		receiver = duplex.NewPeer(spec.MaxFrameBytes, server.handle)
+		receiver = duplex.NewPeer(spec.MaxFrameBytes, server.handle, silent)
 		server.peer = receiver
 	}
 	left, right := net.Pipe()
@@ -357,7 +359,7 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 			return Prepared{Exports: map[string]frame.Service{"reader": reader}}, err
 		}})
 	}()
-	client := duplex.NewPeer(spec.MaxFrameBytes, nil)
+	client := duplex.NewPeer(spec.MaxFrameBytes, nil, silent)
 	testcheck.NoError(t, client.Attach(b))
 	t.Cleanup(func() {
 		testcheck.Check(t, client.Shutdown(io.EOF))

@@ -106,7 +106,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 	identity, err := server.Identity(ctx)
 	testcheck.NoError(t, err)
 	request := LaunchRequest{
-		AttemptRef: AttemptRef{AttemptID: "original-cancelled-launch", Epoch: 1, RunnerID: identity.ID},
+		AttemptRef: AttemptRef{AttemptID: "original-cancelled-launch", Epoch: 1, RunnerID: identity},
 		Command:    program, Args: []string{"-test.run=^TestRunnerProcessHelper$"}, ExecutableDigest: value.Hash(image), Configuration: value.Hash(nil),
 	}
 	cause := errors.New("original launch cancelled while preparing its executable")
@@ -219,6 +219,13 @@ func TestCapacityRefusalHasAnOriginalDurableReceiptWithoutAnActiveSlot(t *testin
 	}
 }
 
+func assertStartsNothing(t *testing.T, server *Server, request LaunchRequest) {
+	t.Helper()
+	request.AttemptID = "another-attempt"
+	_, err := server.Launch(t.Context(), request)
+	testcheck.ErrorIs(t, err, ErrFenced, "launch in an epoch that lost a record")
+}
+
 func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T) {
 	server, request, _ := capacityFixture(t)
 	testcheck.NoError(t, os.Symlink("unavailable-receipt-parent", filepath.Join(server.config.Directory, receiptDirectory)))
@@ -228,10 +235,10 @@ func TestCapacityRefusalWithUnavailableReceiptStorageRemainsUnknown(t *testing.T
 		t.Fatalf("undurable refusal became release evidence: %+v %v", result, err)
 	}
 	original := server.journal.Attempts[request.AttemptID].Observation
-	identity, err := server.Identity(t.Context())
-	if original.State != NotCreated || original.ProofID == "" || err != nil || !identity.Fenced {
+	if original.State != NotCreated || original.ProofID == "" {
 		t.Fatal("original refusal owner was lost")
 	}
+	assertStartsNothing(t, server, request)
 	if observed, err := server.CloseAttempt(t.Context(), request.AttemptRef); !errors.Is(err, ErrUnknown) || observed.ProofID != "" {
 		t.Fatalf("storage failure leaked release proof: %+v %v", observed, err)
 	}
@@ -279,7 +286,7 @@ func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *test
 	testcheck.NoError(t, server.persist())
 	restore := interruptJournal(t, server)
 	server.mu.Lock()
-	result, err := server.failedStart(request.AttemptID, "creation refused", frame.ErrCapacity)
+	result, err := server.failedStart(request.AttemptID, frame.ErrCapacity)
 	original := server.journal.Attempts[request.AttemptID].Observation
 	server.mu.Unlock()
 	if !errors.Is(err, ErrUnknown) || result.ProofID != "" {
@@ -624,7 +631,7 @@ func TestUnconfirmedFenceRetriesTheSameEpoch(t *testing.T) {
 	testcheck.NoError(t, client.Fence(ctx, previousEpoch))
 	identity, err := client.Identity(ctx)
 	testcheck.NoError(t, err)
-	missing := AttemptRef{AttemptID: "never-dispatched", Epoch: previousEpoch, RunnerID: identity.ID}
+	missing := AttemptRef{AttemptID: "never-dispatched", Epoch: previousEpoch, RunnerID: identity}
 	restore := interruptJournal(t, server)
 	testcheck.Error(t, client.Fence(ctx, nextEpoch), "unconfirmed journal write advanced the creation fence")
 	testcheck.ErrorIs(t, client.Fence(ctx, previousEpoch), ErrFenced, "unconfirmed fence reopened the previous epoch")
@@ -685,10 +692,7 @@ func TestWaitEvidenceSurvivesJournalFailureAndCompletesHandoff(t *testing.T) {
 	if err != nil || settled.State != Exited || settled.ProofID != original.ProofID || settled.ExitCode == nil || *settled.ExitCode != *original.ExitCode {
 		t.Fatalf("storage recovery changed original Wait: %+v %v", settled, err)
 	}
-	identity, err := client.Identity(ctx)
-	if err != nil || !identity.Fenced || identity.Epoch != request.Epoch {
-		t.Fatalf("evidence recovery changed creation authority: %+v %v", identity, err)
-	}
+	assertStartsNothing(t, server, request)
 	receipt := ExitReceipt{AttemptRef: AttemptRef{AttemptID: settled.AttemptID, Epoch: settled.Epoch, RunnerID: settled.RunnerID}, ProofID: settled.ProofID, State: settled.State}
 	testcheck.ErrorIs(t, client.AcknowledgeExit(ctx, receipt), nil, "creation fence prevented original exit handoff")
 	if replayed, err := client.Launch(ctx, request); err != nil || replayed.ProofID != original.ProofID {
@@ -865,9 +869,9 @@ func TestOpenCreatesAndRestoresExplicitInitialJournal(t *testing.T) {
 	for range 2 {
 		server, err := Open(config)
 		testcheck.NoError(t, err)
-		identity, err := server.Identity(t.Context())
-		if err != nil || identity.Epoch != 0 || !identity.Fenced {
-			t.Fatalf("initial identity=%+v err=%v", identity, err)
+		stored, err := loadJournal(server.directory, server.config.MaxAttempts)
+		if err != nil || stored.Epoch != 0 || len(stored.Attempts) != 0 || server.phase != authorityFenced {
+			t.Fatalf("initial journal=%+v err=%v", stored, err)
 		}
 		testcheck.NoError(t, server.Close())
 	}

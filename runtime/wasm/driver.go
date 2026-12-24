@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -57,15 +58,17 @@ type WASILimits struct {
 	TableElements uint32
 }
 
-func NewWASI(store distribution.Store, limits WASILimits) (*Driver, error) {
+// NewWASI runs WASI commands. Their standard error goes to stderr. Nil discards
+// it.
+func NewWASI(store distribution.Store, limits WASILimits, stderr *os.File) (*Driver, error) {
 	if limits.TableElements == 0 {
-		return nil, fmt.Errorf("%w: wasi command requires a function table limit", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: a WASI driver needs a positive TableElements", frame.ErrInvalid)
 	}
 	return newDriver(store, limits.Limits, guestABI{
 		profile:          WASIProfile,
 		features:         api.CoreFeaturesV2.SetEnabled(api.CoreFeatureReferenceTypes, false),
 		maxTableElements: limits.TableElements,
-		bind:             bindWASI,
+		bind:             wasiGuest{stderr}.bind,
 	})
 }
 
@@ -73,7 +76,7 @@ func newDriver(store distribution.Store, limits Limits, abi guestABI) (*Driver, 
 	if !store.Valid() || limits.ModuleBytes == 0 || limits.MemoryPages == 0 ||
 		limits.MemoryPages > maxMemoryPages || limits.InputBytes == 0 ||
 		limits.OutputBytes == 0 || limits.CallTimeout <= 0 {
-		return nil, fmt.Errorf("%w: wasm profile requires a store and positive module, memory, call and JSON limits", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: a WebAssembly driver needs a Store and positive limits, with at most %d memory pages", frame.ErrInvalid, maxMemoryPages)
 	}
 	return &Driver{store: store, limits: limits, abi: abi}, nil
 }
@@ -85,7 +88,7 @@ var _ distribution.ArchiveDriver = (*Driver)(nil)
 func (*Driver) ValidateArchiveUnit(_ frame.ReleaseRef, unit distribution.Unit) error {
 	if unit.Module == nil || len(unit.Module.Imports) != 0 ||
 		len(unit.Variants) != 0 || len(unit.Resources) != 0 || len(unit.RequestedCapabilities) != 0 {
-		return fmt.Errorf("%w: wasm archive requires one self-contained module entry", frame.ErrInvalid)
+		return fmt.Errorf("%w: unit %s must have one module without imports, and no variants, resources or requested capabilities", frame.ErrInvalid, unit.ID)
 	}
 	return validateDeclaration(unit.Declaration())
 }
@@ -93,7 +96,7 @@ func (*Driver) ValidateArchiveUnit(_ frame.ReleaseRef, unit distribution.Unit) e
 func validateDeclaration(unit frame.UnitDeclaration) error {
 	if len(unit.Imports) != 0 || len(unit.Exports) != 1 ||
 		unit.Exports[0].Contract.Kind != frame.ServiceKind {
-		return fmt.Errorf("%w: wasm profile requires one service export and no imports", frame.ErrContractMismatch)
+		return fmt.Errorf("%w: unit %s must export one service and import nothing", frame.ErrContractMismatch, unit.ID)
 	}
 	return unit.RequirePortable()
 }
@@ -110,7 +113,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.Ex
 	}
 	methods := capability.Methods()
 	if len(methods) != 1 || methods[0].Kind() != frame.Query || methods[0].Streaming() || methods[0].Target() != "" {
-		return nil, fmt.Errorf("%w: wasm profile requires one unary query with an implicit guest entry", frame.ErrContractMismatch)
+		return nil, fmt.Errorf("%w: contract %s must have one unary query without a target", frame.ErrContractMismatch, export.Contract)
 	}
 	module, err := d.readModule(ctx, setup.Binding().Source)
 	if err != nil {
@@ -130,7 +133,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.Ex
 	}
 	compiled, err := runtime.CompileModule(ctx, module)
 	if err != nil {
-		return nil, fmt.Errorf("wasm: compile approved module: %w", err)
+		return nil, fmt.Errorf("wasm: compile the module of unit %s: %w", unit.ID, err)
 	}
 	execute, err := d.abi.bind(ctx, runtime, compiled, d.limits.OutputBytes)
 	if err != nil {
@@ -138,7 +141,7 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.Ex
 	}
 	guest, err := runtime.InstantiateModule(ctx, compiled, isolatedGuest())
 	if err != nil {
-		return nil, fmt.Errorf("%w: instantiate approved module: %w", frame.ErrContractMismatch, err)
+		return nil, fmt.Errorf("%w: instantiate the module of unit %s: %w", frame.ErrContractMismatch, unit.ID, err)
 	}
 	if err := guest.Close(ctx); err != nil {
 		return nil, err
@@ -159,14 +162,14 @@ func (d *Driver) readModule(ctx context.Context, ref frame.UnitRef) (_ []byte, e
 	manifest := lease.Snapshot().Manifest
 	unit, found := manifest.Unit(ref.UnitID)
 	if !found {
-		return nil, framehost.ErrUnavailable
+		return nil, fmt.Errorf("%w: the release has no unit %s", framehost.ErrUnavailable, ref.UnitID)
 	}
 	if err := d.ValidateArchiveUnit(ref.ReleaseRef, unit); err != nil {
 		return nil, err
 	}
 	module, _ := manifest.Artifact(unit.Module.Entry)
 	if module.Size > int64(d.limits.ModuleBytes) {
-		return nil, fmt.Errorf("%w: wasm module bytes", frame.ErrCapacity)
+		return nil, fmt.Errorf("%w: module %s has %d bytes; the limit is %d", frame.ErrCapacity, module.Path, module.Size, d.limits.ModuleBytes)
 	}
 	return lease.Read(ctx, unit.Module.Entry)
 }

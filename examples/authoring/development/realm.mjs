@@ -7,7 +7,7 @@ async function openSession(bootstrap, executable) {
     return await openChromium(executable, clientURL, bootstrap);
   }
   const response = await fetch(clientURL);
-  if (!response.ok) throw new Error(`development client returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`loading ${clientURL} failed with status ${response.status}`);
   const source = Buffer.from(await response.arrayBuffer()).toString("base64");
   const { openDevelopment } = await import("data:text/javascript;base64," + source);
   return await openDevelopment(bootstrap, report);
@@ -19,7 +19,9 @@ function report(error) {
 
 function encodeReply(value) {
   const data = JSON.stringify(value) + "\n";
-  if (Buffer.byteLength(data) > maximumRealmReplyBytes) throw new Error("development reply exceeds its byte budget");
+  const bytes = Buffer.byteLength(data);
+  if (bytes > maximumRealmReplyBytes)
+    throw new Error(`the reply has ${bytes} bytes; the limit is ${maximumRealmReplyBytes}`);
   return data;
 }
 
@@ -44,7 +46,7 @@ async function dispatch(session, request) {
     } else if (request.method === realmMethods.query) {
       result = await session.query();
     } else {
-      throw new Error("unknown development request");
+      throw new Error(`there is no method ${request.method}`);
     }
     data = encodeReply({ id, result });
   } catch (error) {
@@ -56,18 +58,19 @@ async function dispatch(session, request) {
 }
 
 async function* requests() {
+  const tooLong = `a request has more than ${maximumRealmRequestBytes} bytes`;
   let pending = Buffer.alloc(0);
   for await (const chunk of process.stdin) {
     pending = Buffer.concat([pending, chunk]);
     let boundary;
     while ((boundary = pending.indexOf(10)) !== -1) {
-      if (boundary + 1 > maximumRealmRequestBytes) throw new Error("development request exceeds its byte budget");
+      if (boundary + 1 > maximumRealmRequestBytes) throw new Error(tooLong);
       yield new TextDecoder("utf-8", { fatal: true }).decode(pending.subarray(0, boundary));
       pending = pending.subarray(boundary + 1);
     }
-    if (pending.length >= maximumRealmRequestBytes) throw new Error("development request exceeds its byte budget");
+    if (pending.length >= maximumRealmRequestBytes) throw new Error(tooLong);
   }
-  if (pending.length !== 0) throw new Error("incomplete development request");
+  if (pending.length !== 0) throw new Error("the input ended in the middle of a request");
 }
 
 async function serve() {

@@ -2,6 +2,7 @@ package remoteauthor
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
@@ -67,7 +68,7 @@ func (c *Contracts) Unit() process.Unit {
 		Prepare: func(_ context.Context, setup process.Setup) (process.Prepared, error) {
 			imports := setup.Imports[attributionSlot]
 			if len(imports) != 1 {
-				return process.Prepared{}, frame.ErrContractMismatch
+				return process.Prepared{}, fmt.Errorf("%w: the import %s has %d providers and needs one", frame.ErrContractMismatch, attributionSlot, len(imports))
 			}
 			member, err := c.inspect.ImplementQuery(func(ctx context.Context, input string) (Report, error) {
 				label, err := c.readLabel.Query(ctx, imports[0].Service, struct{}{})

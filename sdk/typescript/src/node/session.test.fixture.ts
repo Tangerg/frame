@@ -8,6 +8,8 @@ import { PROCESS_PROTOCOL, wire } from "./profile.generated.js";
 
 export type HostDispatch = (peer: Peer, method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 
+export function silent(): void {}
+
 export async function prepareUnit<I extends Imports, E extends Exports>(
   unit: ProcessUnit<I, E>,
   imports: unknown = {},
@@ -15,8 +17,9 @@ export async function prepareUnit<I extends Imports, E extends Exports>(
 ) {
   const input = new PassThrough();
   const output = new PassThrough();
-  const serving = serve(unit, { input, output });
-  const host = new Peer(output, input);
+  const logged: { message: string; cause: unknown }[] = [];
+  const serving = serve(unit, { input, output, log: (message, cause) => void logged.push({ message, cause }) });
+  const host = new Peer(output, input, silent);
   const running = host.run((method, params, signal) => dispatch(host, method, params, signal));
   const settled = Promise.allSettled([serving, running]);
   onTestFinished(async () => {
@@ -26,7 +29,7 @@ export async function prepareUnit<I extends Imports, E extends Exports>(
   const signal = new AbortController().signal;
   await host.request(wire.methods.hello, { protocol: PROCESS_PROTOCOL, maxFrameBytes: wire.maxFrameBytes }, signal);
   await host.request(wire.methods.prepare, { imports }, signal);
-  return { host, signal, input, output, serving, settled };
+  return { host, signal, input, output, serving, settled, logged };
 }
 
 export async function connectUnit<I extends Imports, E extends Exports>(

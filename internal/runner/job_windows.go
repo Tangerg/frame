@@ -69,11 +69,11 @@ func resumeInitialThread(pid uint32) (err error) {
 		}
 		previous, resumeErr := windows.ResumeThread(thread)
 		if resumeErr == nil && previous != 1 {
-			resumeErr = errors.New("runner: original primary thread was not singly suspended")
+			resumeErr = errors.New("runner: the first thread of the process was not suspended once")
 		}
 		return errors.Join(resumeErr, windows.CloseHandle(thread))
 	}
-	return errors.New("runner: original suspended thread was unavailable")
+	return errors.New("runner: the process has no thread to resume")
 }
 
 func (j *windowsJob) kill(command *exec.Cmd) error {
@@ -109,7 +109,7 @@ func (j *windowsJob) conclusion() string {
 	if !j.assigned {
 		return directExit
 	}
-	return "windows job released after direct child exit"
+	return "the process and its job ended"
 }
 
 func (j *windowsJob) remove() error { return windows.CloseHandle(j.handle) }

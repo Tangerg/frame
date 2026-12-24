@@ -152,7 +152,7 @@ func (i *unitInstance) grant() ScopeGrant {
 
 func (i *unitInstance) validateServingLocked() error {
 	if i.preparation.pending() {
-		return ErrUnavailable
+		return fmt.Errorf("%w: unit %s is still being prepared", ErrUnavailable, i.binding.Source)
 	}
 	return i.validateCurrentLocked()
 }
@@ -161,16 +161,24 @@ func (i *unitInstance) accepts(grant ScopeGrant) bool {
 	return !i.startGrant.Valid() || i.startGrant == grant
 }
 
+func (i *unitInstance) otherScope() error {
+	return fmt.Errorf("%w: the unit %s was started for another scope", ErrFenced, i.binding.Source)
+}
+
+func (i *unitInstance) ended() error {
+	return fmt.Errorf("%w: the unit %s has ended", ErrStaleBinding, i.binding.Source)
+}
+
 func (i *unitInstance) validateReuseLocked(binding UnitBinding, providers map[frame.UnitRef]*unitInstance, grant ScopeGrant) error {
 	if !i.accepts(grant) {
-		return ErrFenced
+		return i.otherScope()
 	}
 	if !i.binding.equal(binding) {
-		return fmt.Errorf("%w: unit already has another setup binding", ErrInUse)
+		return fmt.Errorf("%w: unit %s already runs with other providers or another configuration", ErrInUse, i.binding.Source)
 	}
 	for _, hold := range i.providerHolds {
 		if providers[hold.instance.binding.Source] != hold.instance {
-			return fmt.Errorf("%w: unit retains another provider instance", ErrInUse)
+			return fmt.Errorf("%w: unit %s still uses an earlier instance of %s", ErrInUse, i.binding.Source, hold.instance.binding.Source)
 		}
 	}
 	return nil
@@ -209,7 +217,7 @@ func (i *unitInstance) holdProvidersLocked(planned map[frame.UnitRef]*unitInstan
 			}
 			provider := planned[source.UnitRef]
 			if provider == nil {
-				return nil, fmt.Errorf("%w: provider not ordered before consumer", frame.ErrInvalid)
+				return nil, fmt.Errorf("%w: unit %s comes before its provider %s", frame.ErrInvalid, i.binding.Source, source.UnitRef)
 			}
 			if held[provider] {
 				continue
@@ -272,14 +280,14 @@ func (i *unitInstance) releaseProvidersLocked() {
 func (i *unitInstance) validateCurrentLocked() error {
 	h := i.host
 	if h.lifetime.IsClosing() || !i.isCurrentLocked() || i.preparation.grant.fenced() {
-		return ErrStaleBinding
+		return i.ended()
 	}
 	for _, instance := range i.graph {
 		if instance.lifetime.IsClosing() {
-			return errors.Join(ErrStaleBinding, frame.ErrClosed)
+			return fmt.Errorf("%w: %w: the unit %s", ErrStaleBinding, frame.ErrClosed, instance.binding.Source)
 		}
 		if instance.startGrant.fenced() {
-			return ErrStaleBinding
+			return instance.ended()
 		}
 	}
 	if i.preparation.pending() {
@@ -328,7 +336,7 @@ func (i *unitInstance) withdrawLocked() {
 	close(i.withdrawn)
 	i.host.catalog.withdrawInstance(i)
 	if i.preparation.pending() {
-		i.lifetime.Cancel(errors.Join(ErrStaleBinding, frame.ErrClosed))
+		i.lifetime.Cancel(fmt.Errorf("%w: %w: the unit %s", ErrStaleBinding, frame.ErrClosed, i.binding.Source))
 	}
 	causes := i.closeCauses
 	go func() {
@@ -416,7 +424,7 @@ func (h *hostState) RetireInstance(ctx context.Context, id string) error {
 		defer h.mu.Unlock()
 		instance := h.resident.byID[id]
 		if instance == nil {
-			return ErrUnavailable
+			return errNoInstance
 		}
 		instance.beginRetireLocked()
 		return nil

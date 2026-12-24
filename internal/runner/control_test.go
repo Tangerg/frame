@@ -117,7 +117,13 @@ func handled(t *testing.T, server *Server, line []byte) string {
 	return strings.TrimSuffix(string(answer), "\n")
 }
 
-const invalidAnswer = `{"error":"invalid"}`
+func answeredCode(t *testing.T, server *Server, line []byte) failureCode {
+	t.Helper()
+	answer, err := decodeControl[controlReply[accepted]]([]byte(handled(t, server, line)))
+	testcheck.NoError(t, err)
+	testcheck.Equal(t, answer.Error.Message == "", answer.Error.Code == "", "a refusal must explain itself")
+	return answer.Error.Code
+}
 
 func TestServerRefusesRequestsThatNameNoExactOperation(t *testing.T) {
 	server := openListenerServer(t, listenerDirectory(t))
@@ -135,7 +141,7 @@ func TestServerRefusesRequestsThatNameNoExactOperation(t *testing.T) {
 		`{"operation":"attach_stream","params":{` + fenced + `}}`,
 		`{"operation":"acknowledge_exit","params":{` + fenced + `,"state":"not_created","proofId":"proof"}}`,
 	} {
-		testcheck.Equal(t, handled(t, server, []byte(line+"\n")), invalidAnswer, line)
+		testcheck.Equal(t, answeredCode(t, server, []byte(line+"\n")), "invalid", line)
 	}
 }
 
@@ -145,21 +151,21 @@ func TestServerRequiresEveryParameterMember(t *testing.T) {
 	attempt := []string{"attemptId", "epoch", "runnerId"}
 	for _, test := range []struct {
 		request  []byte
-		answer   string
+		answer   failureCode
 		required []string
 	}{
-		{encoded(t, fenceMethod, fenceRequest{Epoch: 1}), `{"result":true}`, []string{"epoch"}},
-		{encoded(t, inspectMethod, ref), `{"error":"not_found"}`, attempt},
-		{encoded(t, acknowledgeExitMethod, ExitReceipt{AttemptRef: ref, ProofID: "proof", State: NotCreated}), `{"error":"not_found"}`, append(attempt, "proofId", "state")},
-		{encoded(t, launchMethod, controlLaunchFixture(t, "")), `{"error":"fenced"}`, append(attempt, "command", "executableDigest", "env", "configuration")},
+		{encoded(t, fenceMethod, fenceRequest{Epoch: 1}), "", []string{"epoch"}},
+		{encoded(t, inspectMethod, ref), "not_found", attempt},
+		{encoded(t, acknowledgeExitMethod, ExitReceipt{AttemptRef: ref, ProofID: "proof", State: NotCreated}), "not_found", append(attempt, "proofId", "state")},
+		{encoded(t, launchMethod, controlLaunchFixture(t, "")), "fenced", append(attempt, "command", "executableDigest", "env", "configuration")},
 	} {
-		testcheck.Equal(t, handled(t, server, test.request), test.answer, "exact request")
+		testcheck.Equal(t, answeredCode(t, server, test.request), test.answer, "exact request")
 		envelope, err := decodeControl[controlRequest[map[string]jsontext.Value]](test.request)
 		testcheck.NoError(t, err)
 		for _, params := range incompleteMembers(envelope.Params, append(test.required, "foreign")) {
 			line, err := json.Marshal(controlRequest[map[string]jsontext.Value]{Operation: envelope.Operation, Params: params})
 			testcheck.NoError(t, err)
-			testcheck.Equal(t, handled(t, server, append(line, '\n')), invalidAnswer, string(line))
+			testcheck.Equal(t, answeredCode(t, server, append(line, '\n')), "invalid", string(line))
 		}
 	}
 }
@@ -181,7 +187,9 @@ func incompleteMembers(object map[string]jsontext.Value, names []string) []map[s
 
 func assertInvalidReplies[R controlResult](t *testing.T, lines ...string) {
 	t.Helper()
-	for _, line := range append(lines, `null`, `{}`, `{"result":null}`, `{"error":null}`, `{"error":""}`, `{"error":"unrecognized"}`, `{"result":null,"error":"unknown"}`, `{"error":"unknown","identity":{}}`) {
+	const failure = `"error":{"code":"unknown","message":"lost"}`
+	for _, line := range append(lines, `null`, `{}`, `{"result":null}`, `{"error":null}`, `{"error":{}}`, `{"error":{"code":"unknown"}}`, `{"error":{"message":"lost"}}`,
+		`{"error":{"code":"unrecognized","message":"lost"}}`, `{"result":null,`+failure+`}`, `{`+failure+`,"identity":{}}`) {
 		if result, err := decodeReply[R]([]byte(line)); !errors.Is(err, frame.ErrInvalid) || result != *new(R) {
 			t.Errorf("%T admitted %s: %+v %v", result, line, result, err)
 		}
@@ -190,8 +198,8 @@ func assertInvalidReplies[R controlResult](t *testing.T, lines ...string) {
 
 func TestClientAdmitsOnlyTheResultOfItsOperation(t *testing.T) {
 	const attempt = `"attemptId":"attempt","epoch":1,"runnerId":"runner"`
-	assertInvalidReplies[accepted](t, `{"result":{"id":"runner","epoch":1,"fenced":false}}`, `{"result":false}`, `{"result":true,"error":null}`)
-	assertInvalidReplies[Identity](t, `{"result":true}`, `{"result":{"id":"","epoch":1,"fenced":false}}`, `{"result":{"id":"runner","epoch":0,"fenced":false}}`)
+	assertInvalidReplies[accepted](t, `{"result":"runner"}`, `{"result":false}`, `{"result":true,"error":null}`)
+	assertInvalidReplies[runnerID](t, `{"result":true}`, `{"result":""}`)
 	assertInvalidReplies[AbsenceProof](t, `{"result":true}`, `{"result":{`+attempt+`,"fenceEpoch":1}}`)
 	assertInvalidReplies[Observation](t, `{"result":true}`,
 		`{"result":{`+attempt+`,"state":"future"}}`,
@@ -199,8 +207,8 @@ func TestClientAdmitsOnlyTheResultOfItsOperation(t *testing.T) {
 		`{"result":{`+attempt+`,"state":"not_created","pid":1,"proofId":"proof"}}`,
 		`{"result":{`+attempt+`,"state":"running","pid":1,"proofId":"proof"}}`,
 	)
-	refused, err := decodeReply[Observation]([]byte(`{"result":{` + attempt + `,"state":"not_created","proofId":"proof"},"error":"capacity"}`))
-	if !errors.Is(err, frame.ErrCapacity) || refused.State != NotCreated {
+	refused, err := decodeReply[Observation]([]byte(`{"result":{` + attempt + `,"state":"not_created","proofId":"proof"},"error":{"code":"capacity","message":"two processes run"}}`))
+	if !errors.Is(err, frame.ErrCapacity) || err.Error() != "two processes run" || refused.State != NotCreated {
 		t.Fatalf("refusal lost its original observation: %+v %v", refused, err)
 	}
 }
@@ -225,7 +233,7 @@ func assertCompleteResult[R controlResult](t *testing.T, result R, required ...s
 
 func TestClientRequiresEveryResultMember(t *testing.T) {
 	ref := AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"}
-	assertCompleteResult(t, Identity{ID: "runner", Epoch: 1}, "id", "epoch", "fenced")
+
 	assertCompleteResult(t, AbsenceProof{AttemptRef: ref, FenceEpoch: 2}, "attemptId", "epoch", "runnerId", "fenceEpoch")
 	assertCompleteResult(t, Observation{AttemptRef: ref, State: NotCreated, ProofID: "proof"}, "attemptId", "epoch", "runnerId", "state", "proofId")
 }
@@ -256,7 +264,7 @@ func TestClientRejectsEvidenceForAnotherAttempt(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	replied := answer(`{"result":{"attemptId":"child","epoch":2,"runnerId":"runner","state":"not_created","proofId":"exit"},"error":"capacity"}`)
+	replied := answer(`{"result":{"attemptId":"child","epoch":2,"runnerId":"runner","state":"not_created","proofId":"exit"},"error":{"code":"capacity","message":"two processes run"}}`)
 	observed, err := client.CloseAttempt(ctx, ref)
 	if !errors.Is(err, ErrUnknown) || errors.Is(err, frame.ErrCapacity) || observed != (Observation{}) {
 		t.Fatalf("foreign exit or diagnostic reached the caller: %+v %v", observed, err)

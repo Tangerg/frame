@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -246,11 +247,16 @@ func schemaOwnerStore(t *testing.T, owners ...sqlite.OwnerSchema) (sqlite.Store,
 	return store, admission
 }
 
-func requireSchemaDenied(t *testing.T, err error) {
+const (
+	ownerRule       = "an owner can write only to the tables that its own statements created"
+	declarationRule = "the statements of an owner can create and change only its own tables"
+)
+
+func requireSchemaDenied(t *testing.T, err error, rule string) {
 	t.Helper()
 	var denied *modernc.Error
-	if !errors.As(err, &denied) || denied.Code() != sqlite3.SQLITE_AUTH {
-		t.Fatalf("expected schema authority refusal, got %v", err)
+	if !errors.As(err, &denied) || denied.Code() != sqlite3.SQLITE_AUTH || !strings.Contains(err.Error(), rule) {
+		t.Fatalf("expected a refusal because %s, got %v", rule, err)
 	}
 }
 
@@ -266,7 +272,7 @@ func TestBusinessOwnerCannotEraseExecutionProtection(t *testing.T) {
 		_, err := tx.ExecContext(ctx, `DELETE FROM frame_attempts`)
 		return err
 	})
-	requireSchemaDenied(t, err)
+	requireSchemaDenied(t, err, ownerRule)
 	dependencies, err := store.ExecutionDependencies(t.Context())
 	if err != nil || len(dependencies) != 1 || admission.RecoveryError() != nil {
 		t.Fatalf("refusal changed original protection: dependencies=%v error=%v recovery=%v", dependencies, err, admission.RecoveryError())
@@ -292,7 +298,7 @@ func TestBusinessOwnerCannotReopenSettledSubmission(t *testing.T) {
 		_, err := tx.ExecContext(ctx, `UPDATE frame_submissions SET state='prepared', evidence=NULL`)
 		return err
 	})
-	requireSchemaDenied(t, err)
+	requireSchemaDenied(t, err, ownerRule)
 	settlement, err := owner.Commit(t.Context(), id, request, mutate)
 	if err != nil || settlement.State != framehost.Committed || runs != 1 {
 		t.Fatalf("original conclusion changed: settlement=%+v runs=%d error=%v", settlement, runs, err)
@@ -341,7 +347,7 @@ func TestSchemaGrantCoversViewsTriggersAndCascades(t *testing.T) {
 				_, err := tx.ExecContext(ctx, statement)
 				return err
 			})
-			requireSchemaDenied(t, err)
+			requireSchemaDenied(t, err, ownerRule)
 		})
 	}
 	err = owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
@@ -351,7 +357,7 @@ func TestSchemaGrantCoversViewsTriggersAndCascades(t *testing.T) {
 		}
 		return err
 	})
-	requireSchemaDenied(t, err)
+	requireSchemaDenied(t, err, ownerRule)
 	testcheck.NoError(t, store.Read(t.Context(), func(tx sqlite.Reader) error {
 		var documents, foreign int
 		if err := tx.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM documents),(SELECT count(*) FROM foreign_rows)`).Scan(&documents, &foreign); err != nil {
@@ -380,7 +386,7 @@ func TestSchemaDeclarationCannotChangeAnotherOwnersFacts(t *testing.T) {
 				Owners: []sqlite.OwnerSchema{{ID: "documents", Statements: []string{statement}, References: noSchemaReferences}},
 			})
 			_ = store.Close()
-			requireSchemaDenied(t, err)
+			requireSchemaDenied(t, err, declarationRule)
 		})
 	}
 }
@@ -409,7 +415,7 @@ func TestInstallationProjectionUsesItsOriginalSchemaOwner(t *testing.T) {
 			testcheck.NoError(t, err)
 			_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "plugin", Plugin: plugin})
 			if !allowed {
-				requireSchemaDenied(t, err)
+				requireSchemaDenied(t, err, ownerRule)
 			} else if err != nil {
 				t.Fatal(err)
 			}

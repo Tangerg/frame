@@ -229,8 +229,8 @@ describe("captured JSON values", () => {
     expect(cloneJSON(undefined)).toBeUndefined();
     expect(freezeJSON(undefined)).toBeUndefined();
     const toJSON = () => "not an admitted conversion";
-    expect(() => cloneJSON({ toJSON })).toThrow(/unsupported JSON value/);
-    expect(() => equalJSON({ toJSON }, "not an admitted conversion")).toThrow(/unsupported JSON value/);
+    expect(() => cloneJSON({ toJSON })).toThrow(/function is not a JSON value/);
+    expect(() => equalJSON({ toJSON }, "not an admitted conversion")).toThrow(/function is not a JSON value/);
   });
 });
 

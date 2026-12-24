@@ -461,13 +461,22 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 			testcheck.NoError(t, err)
 			err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 				return framehost.BorrowExport(ctx, use, export, func(ctx context.Context, service frame.Service) error {
-					verifyPrompt(t, ctx, service)
-					data, err := value.EncodeJSON(map[string]string{"name": promptLarge})
-					if err != nil {
+					call := func(name string) error {
+						data, err := value.EncodeJSON(map[string]string{"name": name})
+						if err != nil {
+							return err
+						}
+						_, err = service.Invoke(ctx, queryInvocation(t, promptMember, data))
 						return err
 					}
-					_, err = service.Invoke(ctx, queryInvocation(t, promptMember, data))
-					testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "oversize HTTP exchange")
+					reached := authorized.Load()
+					err := call(strings.Repeat("x", 8192))
+					if refusal, refused := frame.RefusalOf(err); !refused || refusal.Code != NotSentCode {
+						t.Errorf("a request that was never sent has a known outcome: %v", err)
+					}
+					testcheck.Equal(t, authorized.Load(), reached, "the oversized request reached the server")
+					verifyPrompt(t, ctx, service)
+					testcheck.ErrorIs(t, call(promptLarge), frame.ErrOutcomeUnknown, "oversize HTTP exchange")
 					return nil
 				})
 			})

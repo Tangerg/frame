@@ -16,7 +16,7 @@ func TestCgroupExitWaitsForActualDescendants(t *testing.T) {
 	if root == "" {
 		t.Skip("set FRAME_RUNNER_TEST_CGROUP to a private Linux cgroup v2 subtree")
 	}
-	testContainedDescendantExit(t, Config{CgroupRoot: root}, "cgroup released")
+	testContainedDescendantExit(t, Config{CgroupRoot: root}, "the process and its cgroup ended")
 }
 
 func observeOriginalChild(t *testing.T, pid int) func() {

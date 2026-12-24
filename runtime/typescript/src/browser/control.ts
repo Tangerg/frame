@@ -22,7 +22,9 @@ export interface HostControl {
 }
 
 // V8 keeps the call sites of an Error alive, and an AbortSignal keeps its reason.
-const RETIRED_OBSERVATION = Object.freeze(new RealmError("outcome_unknown", "control channel observation was retired"));
+const RETIRED_OBSERVATION = Object.freeze(
+  new RealmError("outcome_unknown", "the connection to the Host was replaced or closed before the answer arrived"),
+);
 
 export class ControlChannel {
   readonly control: HostControl;

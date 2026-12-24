@@ -19,7 +19,7 @@ func (r ReleaseRef) Validate() error {
 		return err
 	}
 	if err := r.Release.Validate(); err != nil {
-		return fmt.Errorf("%w: release: %w", ErrInvalid, err)
+		return fmt.Errorf("%w: release of installation %s: %w", ErrInvalid, r.InstallationID, err)
 	}
 	return nil
 }
@@ -121,8 +121,8 @@ func (d ImportDeclaration) equal(other ImportDeclaration) bool {
 }
 
 var (
-	ErrRequiredProvider   = fmt.Errorf("%w: required import has no provider", ErrInvalid)
-	ErrServiceCardinality = fmt.Errorf("%w: service import has multiple providers", ErrInvalid)
+	ErrRequiredProvider   = fmt.Errorf("%w: a required import has no provider", ErrInvalid)
+	ErrServiceCardinality = fmt.Errorf("%w: a service import has more than one provider", ErrInvalid)
 )
 
 // ValidateProviders accepts an empty set only for an optional slot.
@@ -139,10 +139,10 @@ func (d ImportRequirement) ValidateProviders(providers []ExportRef) error {
 			return err
 		}
 		if provider.Contract != d.Contract {
-			return ErrContractMismatch
+			return fmt.Errorf("%w: import %s needs contract %s, but provider %s has a different one, %s", ErrContractMismatch, d.Slot, d.Contract, provider, provider.Contract)
 		}
 		if seen[provider] {
-			return fmt.Errorf("%w: duplicate import provider", ErrInvalid)
+			return fmt.Errorf("%w: import %s has provider %s twice", ErrInvalid, d.Slot, provider)
 		}
 		seen[provider] = true
 	}
@@ -180,12 +180,12 @@ func (d UnitDeclaration) ImportSlot(slot string) (ImportDeclaration, bool) {
 func (d UnitDeclaration) RequirePortable() error {
 	for _, required := range d.Imports {
 		if required.Contract.Mode != PortableMode {
-			return fmt.Errorf("%w: import %q is native", ErrContractMismatch, required.Slot)
+			return fmt.Errorf("%w: import %s of unit %s must have a portable contract, because the unit does not run in the Host", ErrContractMismatch, required.Slot, d.ID)
 		}
 	}
 	for _, export := range d.Exports {
 		if export.Contract.Mode != PortableMode {
-			return fmt.Errorf("%w: export %q is native", ErrContractMismatch, export.Name)
+			return fmt.Errorf("%w: export %s of unit %s must have a portable contract, because the unit does not run in the Host", ErrContractMismatch, export.Name, d.ID)
 		}
 	}
 	return nil
@@ -213,7 +213,7 @@ func (d UnitDeclaration) Validate() error {
 			return err
 		}
 		if exports[value.Name] {
-			return fmt.Errorf("%w: duplicate export %s", ErrInvalid, value.Name)
+			return fmt.Errorf("%w: unit %s declares export %s twice", ErrInvalid, d.ID, value.Name)
 		}
 		exports[value.Name] = true
 		if err := value.Contract.Validate(); err != nil {
@@ -226,7 +226,7 @@ func (d UnitDeclaration) Validate() error {
 			return err
 		}
 		if slots[value.Slot] {
-			return fmt.Errorf("%w: duplicate import slot %s", ErrInvalid, value.Slot)
+			return fmt.Errorf("%w: unit %s declares import %s twice", ErrInvalid, d.ID, value.Slot)
 		}
 		slots[value.Slot] = true
 	}

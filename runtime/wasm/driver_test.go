@@ -202,11 +202,17 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 		TableElements: 16 << 10,
 	}
 	t.Run("incompatible import", func(t *testing.T) {
-		app := installWASI(t, readGuest(t, "testdata/wrong-wasi-import.wasm"), limits)
+		app := installWASI(t, readGuest(t, "testdata/wrong-wasi-import.wasm"), limits, nil)
 		_, err := app.acquire()
 		testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "prepare with an incompatible WASI import")
 	})
-	app := installWASI(t, module, limits)
+	diagnostics, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _ = diagnostics.Close() })
+	const hostLine = "written by the host\n"
+	_, err = diagnostics.WriteString(hostLine)
+	testcheck.NoError(t, err)
+	app := installWASI(t, module, limits, diagnostics)
 	use, err := app.acquire()
 	testcheck.NoError(t, err)
 	file := filepath.Join(t.TempDir(), "host-document.txt")
@@ -244,6 +250,11 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	} else if exit, ok := errors.AsType[*sys.ExitError](err); !ok || exit.ExitCode() != 3 {
 		t.Fatalf("guest exit evidence: %v", err)
 	}
+	explained, err := os.ReadFile(diagnostics.Name())
+	testcheck.NoError(t, err)
+	if text := string(explained); !strings.HasPrefix(text, hostLine) || !strings.HasSuffix(text, "\nthe command fails on request\n") {
+		t.Fatalf("standard error of the guests: %q", text)
+	}
 	if got, err := app.query(use, "Fresh"); err != nil || got != "fresh" {
 		t.Fatalf("fresh guest after failures: %q, %v", got, err)
 	}
@@ -254,7 +265,7 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	t.Run("call deadline", func(t *testing.T) {
 		timed := limits
 		timed.CallTimeout = 200 * time.Millisecond
-		app := installWASI(t, module, timed)
+		app := installWASI(t, module, timed, nil)
 		use, err := app.acquire()
 		testcheck.NoError(t, err)
 		_, err = app.query(use, "loop")
@@ -263,14 +274,14 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 		testcheck.NoError(t, err)
 	})
 	t.Run("growing table", func(t *testing.T) {
-		app := installWASI(t, []byte(tableGrowingCommand), limits)
+		app := installWASI(t, []byte(tableGrowingCommand), limits, nil)
 		_, err := app.acquire()
 		testcheck.Error(t, err, "guest could grow its function table")
 	})
 	t.Run("table budget", func(t *testing.T) {
 		limited := limits
 		limited.TableElements = 1
-		app := installWASI(t, module, limited)
+		app := installWASI(t, module, limited, nil)
 		_, err := app.acquire()
 		testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize function table reached the interpreter")
 	})
@@ -283,10 +294,10 @@ const tableGrowingCommand = "\x00asm\x01\x00\x00\x00" +
 	"\x07\x0a\x01\x06_start\x00\x00" + // export
 	"\x0a\x0c\x01\x0a\x00\xd0\x70\x41\x01\xfc\x0f\x00\x1a\x0b" // code: table.grow by one null funcref
 
-func installWASI(t *testing.T, module []byte, limits wasm.WASILimits) application {
+func installWASI(t *testing.T, module []byte, limits wasm.WASILimits, stderr *os.File) application {
 	t.Helper()
 	return installGuest(t, module, frame.Query, func(store distribution.Store) (*wasm.Driver, error) {
-		return wasm.NewWASI(store, limits)
+		return wasm.NewWASI(store, limits, stderr)
 	})
 }
 

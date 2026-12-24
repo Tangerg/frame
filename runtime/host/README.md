@@ -8,6 +8,10 @@ Without an `Authority` a Host forgets everything when it closes. A
 [SQLite store](../sqlite/README.md) keeps its installations and protects the
 executions that outlive the process.
 
+`Config.Log` receives why a request of a plugin process or a page failed. The
+process or page gets only the kind of the failure, because the text of an error can
+contain what only the Host may know.
+
 `Admission` applies changes one at a time. `Admission.OpenScope` returns the
 `ScopeGrant` that every Use needs. Fencing the scope ends all work that started
 under it.

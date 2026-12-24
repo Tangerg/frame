@@ -2,6 +2,7 @@ package frame
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync/atomic"
@@ -218,9 +219,11 @@ func (c *closeOperation) Outcome() CloseOutcome {
 	return c.outcomeLocked()
 }
 
+var errNoCloseOperation = fmt.Errorf("%w: the CloseOperation is empty", ErrInvalid)
+
 func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
 	if c == nil || c.lifetime == nil {
-		return ReleaseProof{}, ErrInvalid
+		return ReleaseProof{}, errNoCloseOperation
 	}
 	c.lifetime.mu.Lock()
 	defer c.lifetime.mu.Unlock()
@@ -244,7 +247,7 @@ func (c *closeOperation) WaitReleased(ctx context.Context) (CloseOutcome, error)
 
 func (c *closeOperation) wait(ctx context.Context, allowPending bool) (CloseOutcome, error) {
 	if c == nil {
-		return CloseOutcome{}, ErrInvalid
+		return CloseOutcome{}, errNoCloseOperation
 	}
 	l := c.lifetime
 	var waitErr error
@@ -271,7 +274,7 @@ func (c *closeOperation) wait(ctx context.Context, allowPending bool) (CloseOutc
 
 func (l *lifetimeRecord) Close(ctx context.Context) (CloseOutcome, error) {
 	if l == nil {
-		return CloseOutcome{}, ErrInvalid
+		return CloseOutcome{}, errNoLifetime
 	}
 	causes := l.ObserveCloseCauses()
 	outcome, err := l.BeginClose(ErrClosed).Wait(ctx)

@@ -41,7 +41,7 @@ func RequireRealmCredential(w http.ResponseWriter, r *http.Request, token string
 	if token != "" && r.Header.Get("Authorization") == "Bearer "+token {
 		return true
 	}
-	http.Error(w, "application credential required", http.StatusForbidden)
+	http.Error(w, "the request needs the token of the open Realm", http.StatusForbidden)
 	return false
 }
 
@@ -115,7 +115,7 @@ func readRequest(w http.ResponseWriter, r *http.Request, target any) bool {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}
-	if err := value.DecodeValue(data, target, "author request"); err != nil {
+	if err := value.DecodeValue(data, target, "the request"); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}

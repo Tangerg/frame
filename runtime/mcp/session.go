@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -31,7 +32,7 @@ func (b *sessionBinding) Connect(ctx context.Context, channel io.ReadWriteCloser
 
 func (b *sessionBinding) open(ctx context.Context, transport sdk.Transport) ([]frame.ExportValue, error) {
 	if b.claimed.Swap(true) {
-		return nil, frame.ErrClosed
+		return nil, fmt.Errorf("%w: a Connection connects only once", frame.ErrClosed)
 	}
 	client := sdk.NewClient(&sdk.Implementation{Name: "frame", Version: "1"}, &sdk.ClientOptions{
 		Capabilities:   &sdk.ClientCapabilities{},

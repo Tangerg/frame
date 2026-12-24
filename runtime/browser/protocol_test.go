@@ -1,11 +1,18 @@
 package browser
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
+	"github.com/Tangerg/frame/runtime/sqlite"
+	"github.com/Tangerg/frame/sdk/go"
 )
 
 func TestControlIdentityFollowsThePublishedOperations(t *testing.T) {
@@ -30,6 +37,28 @@ func TestControlIdentityFollowsThePublishedOperations(t *testing.T) {
 		return
 	}
 	t.Fatal("missing Ready operation")
+}
+
+func TestAnUnknownOutcomeHidesTheCauseThatAPageMayRead(t *testing.T) {
+	problem, explained := answer(errors.Join(tell(frame.ErrInvalid, "the input is not valid"), sqlite.ErrIndeterminate))
+	if explained || problem.code != uncertainProblem.code || problem.message != uncertainProblem.message {
+		t.Fatalf("answer: explained=%t, %+v", explained, problem)
+	}
+}
+
+func TestOnlyAnUnknownOutcomeIsLoggedAfterThePageHasLeft(t *testing.T) {
+	var log bytes.Buffer
+	host, err := framehost.New(t.Context(), framehost.Config{Log: slog.New(slog.NewTextHandler(&log, nil))})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() { _, _ = host.Close(context.Background()) })
+	bridge := &Bridge{config: BridgeConfig{Host: host}}
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	bridge.logFailure(left, "realm", "acquire", problemOf(left.Err()), left.Err())
+	bridge.logFailure(left, "realm", "acquire", problemOf(sqlite.ErrIndeterminate), sqlite.ErrIndeterminate)
+	if entries := log.String(); strings.Count(entries, "\n") != 1 || !strings.Contains(entries, sqlite.ErrIndeterminate.Error()) {
+		t.Fatalf("log: %s", entries)
+	}
 }
 
 func FuzzRealmCredentialIdentity(f *testing.F) {

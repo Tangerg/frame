@@ -83,7 +83,7 @@ func TestServeRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
 	})
 	client, err := runner.NewClient(socket)
 	testcheck.NoError(t, err)
-	var identity runner.Identity
+	var identity string
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -100,7 +100,7 @@ func TestServeRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
 		}
 	}
 	testcheck.NoError(t, client.Fence(ctx, 1))
-	request := shutdownChild(t, identity.ID)
+	request := shutdownChild(t, identity)
 	if observed, err := client.Launch(ctx, request); err != nil || observed.State != runner.Running {
 		t.Fatalf("launch original child: %+v %v", observed, err)
 	}
@@ -108,7 +108,7 @@ func TestServeRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
 	stopping <- os.Interrupt
 	select {
 	case line := <-diagnostic.observed:
-		if !strings.Contains(line, "shutdown remains unconfirmed") {
+		if !strings.Contains(line, "cannot stop yet") {
 			t.Fatalf("missing unfinished-shutdown diagnostic: %q", line)
 		}
 	case <-done:
@@ -128,7 +128,7 @@ func TestServeRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer reopened.Close()
 	observed, err := reopened.Inspect(ctx, request.AttemptRef)
-	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity.ID {
+	if err != nil || observed.State != runner.Exited || observed.ProofID == "" || observed.RunnerID != identity {
 		t.Fatalf("original Wait proof did not survive shutdown: %+v %v", observed, err)
 	}
 }

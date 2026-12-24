@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -77,7 +78,7 @@ func (s *Server) handle(ctx context.Context, connection net.Conn, release func()
 			return
 		}
 	}
-	client.refuse(frame.ErrInvalid)
+	client.refuse(fmt.Errorf("%w: unknown operation %q", frame.ErrInvalid, request.Operation))
 }
 
 func (c *servedConnection) request() (controlRequest[jsontext.Value], error) {
@@ -95,7 +96,7 @@ func (c *servedConnection) request() (controlRequest[jsontext.Value], error) {
 func (c *servedConnection) refuse(err error) { _ = reply(c, accepted(false), err) }
 
 func reply[R controlResult](c *servedConnection, result R, failure error) error {
-	data, err := json.Marshal(controlReply[R]{Result: result, Error: classifyFailure(failure)})
+	data, err := json.Marshal(controlReply[R]{Result: result, Error: describeFailure(failure)})
 	if err != nil {
 		return err
 	}

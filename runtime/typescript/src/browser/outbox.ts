@@ -1,6 +1,7 @@
-import { FrameError, type Lifetime } from "@frame/sdk";
+import type { Lifetime } from "@frame/sdk";
 import type { CommandID, ExitScope } from "../protocol.generated.js";
 import type { ControlChannel } from "./control.js";
+import { positiveInteger, RealmError } from "./error.js";
 import { onRelease } from "./scope.js";
 
 type Statement =
@@ -14,14 +15,12 @@ export class Outbox {
   #delivery?: Promise<void>;
 
   constructor(capacity: number) {
-    if (!Number.isSafeInteger(capacity) || capacity < 1)
-      throw new TypeError("proof capacity must be a positive safe integer");
-    this.#capacity = capacity;
+    this.#capacity = positiveInteger(capacity, "proofCapacity");
   }
 
   owe(scope: ExitScope, open: () => Lifetime, settled: () => void): Lifetime {
     if (this.#running.size + this.#pending.size >= this.#capacity)
-      throw new FrameError("capacity", "unacknowledged proof capacity reached");
+      throw new RealmError("capacity", `the page already has ${this.#capacity} executions and Uses (proofCapacity)`);
     const lifetime = open();
     this.#running.add(scope);
     onRelease(lifetime, () => {

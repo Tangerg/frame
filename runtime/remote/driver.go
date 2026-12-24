@@ -54,7 +54,7 @@ func New(config Config) (*Driver, error) {
 		return nil, err
 	}
 	if config.PrepareTimeout <= 0 {
-		return nil, fmt.Errorf("%w: remote preparation requires a timeout", frame.ErrInvalid)
+		return nil, fmt.Errorf("%w: PrepareTimeout is %s; use a positive value", frame.ErrInvalid, config.PrepareTimeout)
 	}
 	driver := &Driver{maxFrame: config.MaxFrameBytes, prepareTimeout: config.PrepareTimeout}
 	if err := driver.SetTargets(config.Targets); err != nil {
@@ -74,14 +74,14 @@ func (d *Driver) SetTargets(targets []Target) error {
 			return err
 		}
 		if _, exists := configured[target.Unit]; exists {
-			return fmt.Errorf("%w: duplicate remote target %q/%q at %s", frame.ErrInvalid, target.Unit.InstallationID, target.Unit.UnitID, target.Unit.Release)
+			return fmt.Errorf("%w: the unit %s has two targets", frame.ErrInvalid, target.Unit)
 		}
 		if _, _, err := net.SplitHostPort(target.Address); err != nil {
-			return fmt.Errorf("%w: remote address: %w", frame.ErrInvalid, err)
+			return fmt.Errorf("%w: the target of the unit %s: %w", frame.ErrInvalid, target.Unit, err)
 		}
 		configTLS, err := target.TLS.capture()
 		if err != nil {
-			return err
+			return fmt.Errorf("the target of the unit %s: %w", target.Unit, err)
 		}
 		configured[target.Unit] = endpoint{address: target.Address, tls: configTLS}
 	}
@@ -96,7 +96,7 @@ func (d *Driver) endpoint(ref frame.UnitRef) (endpoint, error) {
 	target, found := d.targets[ref]
 	d.mu.RUnlock()
 	if !found {
-		return endpoint{}, fmt.Errorf("%w: unconfigured remote target %q/%q at %s", framehost.ErrUnavailable, ref.InstallationID, ref.UnitID, ref.Release)
+		return endpoint{}, fmt.Errorf("%w: the unit %s of the release %s has no target", framehost.ErrUnavailable, ref, ref.Release)
 	}
 	return target, nil
 }
@@ -105,7 +105,7 @@ var _ distribution.ArchiveDriver = (*Driver)(nil)
 
 func (d *Driver) ValidateArchiveUnit(release frame.ReleaseRef, unit distribution.Unit) error {
 	if unit.Module != nil || len(unit.Variants) != 0 || len(unit.Resources) != 0 {
-		return fmt.Errorf("%w: remote archive requires a declaration-only unit", frame.ErrInvalid)
+		return fmt.Errorf("%w: the unit %s runs on a server, so the archive cannot have a module, variants or resources for it", frame.ErrInvalid, unit.ID)
 	}
 	if err := unit.Declaration().RequirePortable(); err != nil {
 		return err
@@ -126,13 +126,13 @@ func (d *Driver) Prepare(ctx context.Context, setup framehost.Setup) ([]frame.Ex
 		conn, err := dialer.DialContext(ctx, "tcp", target.address)
 		if err != nil {
 			if canceled := frame.ContextError(ctx); canceled != nil {
-				return nil, errors.Join(canceled, err)
+				return nil, fmt.Errorf("%w: %w", canceled, err)
 			}
 			return nil, fmt.Errorf("%w: %w", ErrEndpointUnavailable, err)
 		}
 		secured := mtls.Channel{Conn: tls.Client(conn, target.tls)}
 		if err := secured.HandshakeContext(ctx); err != nil {
-			return nil, errors.Join(fmt.Errorf("remote: authenticate server: %w", err), secured.Close())
+			return nil, errors.Join(fmt.Errorf("remote: the TLS handshake with %s: %w", target.address, err), secured.Close())
 		}
 		return secured, nil
 	})

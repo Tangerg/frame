@@ -70,7 +70,7 @@ func ProfilePatternSyntax() PatternSyntax {
 			expression.WriteByte(']')
 			escape.Expression = expression.String()
 		default:
-			panic("portable: unsupported profile pattern atom")
+			panic("value: Go parses the pattern escape " + string(name) + " in a new way")
 		}
 		profile.Escapes = append(profile.Escapes, escape)
 	}
@@ -80,7 +80,7 @@ func ProfilePatternSyntax() PatternSyntax {
 func compilePattern(pattern string) (*regexp.Regexp, error) {
 	limits := PortableLimits()
 	if len(pattern) > limits.MaxPatternBytes {
-		return nil, NewLimitError("pattern bytes", limits.MaxPatternBytes)
+		return nil, NewLimitError("the bytes of a pattern", limits.MaxPatternBytes)
 	}
 	scanner := patternScanner{pattern: pattern, maxRepeat: limits.MaxPatternRepeat}
 	for scanner.index < len(pattern) {
@@ -88,7 +88,11 @@ func compilePattern(pattern string) (*regexp.Regexp, error) {
 			return nil, err
 		}
 	}
-	return regexp.Compile(pattern)
+	expression, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, fmt.Errorf("value: %w", err)
+	}
+	return expression, nil
 }
 
 const variableWidthSyntax = "*+?|()}"
@@ -119,18 +123,18 @@ func (s *patternScanner) next() error {
 		return s.escape()
 	case char == '[':
 		if s.inClass {
-			return errors.New("portable: nested pattern classes are unsupported")
+			return errors.New(`value: the pattern has a [ between [ and ]; write \[ instead`)
 		}
 		s.inClass = true
 	case char == ']':
 		if !s.inClass {
-			return errors.New("portable: unmatched pattern class")
+			return errors.New("value: a ] in the pattern has no [")
 		}
 		s.inClass = false
 		s.repeatable = true
 	case s.inClass:
 	case strings.ContainsRune(variableWidthSyntax, rune(char)):
-		return errors.New("portable: patterns require fixed-width atoms and repetitions")
+		return fmt.Errorf("value: the pattern uses %c, but each of its parts must have a fixed length", char)
 	case char == '{':
 		return s.repetition()
 	default:
@@ -141,7 +145,7 @@ func (s *patternScanner) next() error {
 
 func (s *patternScanner) escape() error {
 	if s.index == len(s.pattern) {
-		return errors.New("portable: incomplete pattern escape")
+		return errors.New("value: the pattern ends with an incomplete escape")
 	}
 	position, name := s.index, s.pattern[s.index]
 	s.index++
@@ -151,10 +155,10 @@ func (s *patternScanner) escape() error {
 	escape, published := patternSyntax().lookup(name)
 	switch {
 	case published && s.inClass && escape.Atom == PatternSet && s.rangeEndpoint(position):
-		return errors.New("portable: character class escapes cannot be range endpoints")
+		return fmt.Errorf(`value: \%c cannot be the end of a range in the pattern`, name)
 	case published && s.inClass && escape.Atom == PatternAssertion,
 		!published && !strings.ContainsRune(patternLiteralEscapes, rune(name)) && (!s.inClass || name != '-'):
-		return errors.New("portable: unsupported pattern escape")
+		return fmt.Errorf(`value: \%c is not supported here in the pattern`, name)
 	}
 	s.repeatable = escape.Atom != PatternAssertion
 	return nil
@@ -165,11 +169,9 @@ func (s *patternScanner) rangeEndpoint(position int) bool {
 }
 
 func (s *patternScanner) hexEscape() error {
-	if len(s.pattern)-s.index < hexEscapeWidth {
-		return errors.New("portable: incomplete hexadecimal escape")
-	}
-	if _, err := strconv.ParseUint(s.pattern[s.index:s.index+hexEscapeWidth], 16, 8); err != nil {
-		return errors.New("portable: invalid hexadecimal escape")
+	digits := s.pattern[s.index:min(s.index+hexEscapeWidth, len(s.pattern))]
+	if _, err := strconv.ParseUint(digits, 16, 8); err != nil || len(digits) != hexEscapeWidth {
+		return fmt.Errorf(`value: \x in the pattern needs %d hexadecimal digits`, hexEscapeWidth)
 	}
 	s.index += hexEscapeWidth
 	s.repeatable = true
@@ -179,18 +181,14 @@ func (s *patternScanner) hexEscape() error {
 // Go can repeat an assertion. JavaScript's Unicode mode cannot.
 func (s *patternScanner) repetition() error {
 	if !s.repeatable {
-		return errors.New("portable: repetition requires a consuming atom")
+		return errors.New("value: a repetition in the pattern must follow a character or a class")
 	}
-	end := strings.IndexByte(s.pattern[s.index:], '}')
-	if end < 0 {
-		return errors.New("portable: pattern repetition is incomplete")
-	}
-	raw := s.pattern[s.index : s.index+end]
+	raw, _, closed := strings.Cut(s.pattern[s.index:], "}")
 	count, err := strconv.Atoi(raw)
-	if err != nil || len(raw) > 1 && raw[0] == '0' || strings.ContainsFunc(raw, func(r rune) bool { return r < '0' || r > '9' }) || count > s.maxRepeat {
-		return errors.New("portable: pattern requires a bounded fixed repetition")
+	if !closed || err != nil || len(raw) > 1 && raw[0] == '0' || strings.ContainsFunc(raw, func(r rune) bool { return r < '0' || r > '9' }) || count > s.maxRepeat {
+		return fmt.Errorf("value: a repetition in the pattern must be {n} with n up to %d", s.maxRepeat)
 	}
-	s.index += end + 1
+	s.index += len(raw) + 1
 	s.repeatable = false
 	return nil
 }

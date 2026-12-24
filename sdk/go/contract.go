@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -53,13 +52,13 @@ func (r ContractRef) Validate() error {
 		return err
 	}
 	if err := r.Digest.Validate(); err != nil {
-		return fmt.Errorf("%w: contract digest: %w", ErrInvalid, err)
+		return fmt.Errorf("%w: contract %s: %w", ErrInvalid, r, err)
 	}
 	if !slices.Contains(r.Kind.JSONSchemaEnum(), string(r.Kind)) {
-		return fmt.Errorf("%w: contract kind", ErrInvalid)
+		return fmt.Errorf("%w: contract %s has the unknown kind %.64q", ErrInvalid, r, r.Kind)
 	}
 	if !slices.Contains(r.Mode.JSONSchemaEnum(), string(r.Mode)) {
-		return fmt.Errorf("%w: contract mode", ErrInvalid)
+		return fmt.Errorf("%w: contract %s has the unknown mode %.64q", ErrInvalid, r, r.Mode)
 	}
 	return nil
 }
@@ -98,12 +97,12 @@ type ContractInfo struct {
 }
 
 func InspectContract(token Declaration) (ContractInfo, error) {
-	if lo.IsNil(token) {
-		return ContractInfo{}, ErrInvalid
+	var d *declaration
+	if !lo.IsNil(token) {
+		d = token.definition()
 	}
-	d := token.definition()
 	if d == nil {
-		return ContractInfo{}, ErrInvalid
+		return ContractInfo{}, fmt.Errorf("%w: the contract is nil or a zero value", ErrInvalid)
 	}
 	info := d.info
 	if info.MetadataSchema != nil {
@@ -152,6 +151,10 @@ type PointDescriptor struct {
 
 const PointProtocol = ProtocolNamespace + "point/1"
 
+func descriptorMismatch(ref ContractRef) error {
+	return fmt.Errorf("%w: the descriptor does not belong to the reference of contract %s", ErrContractMismatch, ref)
+}
+
 func pointDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) {
 	if err := ref.Validate(); err != nil {
 		return nil, err
@@ -160,31 +163,31 @@ func pointDeclaration(ref ContractRef, descriptor []byte) (*declaration, error) 
 		return nil, err
 	}
 	if ref.Kind != PointKind || ref.Mode != PortableMode || framevalue.Hash(descriptor) != ref.Digest {
-		return nil, ErrContractMismatch
+		return nil, descriptorMismatch(ref)
 	}
 	var shape PointDescriptor
 	if err := framevalue.DecodeValue(descriptor, &shape, "point"); err != nil {
 		return nil, err
 	}
 	if shape.Protocol != PointProtocol || shape.Name != ref.Name || shape.Version != ref.Version {
-		return nil, ErrContractMismatch
+		return nil, descriptorMismatch(ref)
 	}
 	if err := shape.ValueContract.Validate(); err != nil {
 		return nil, err
 	}
 	if shape.ValueContract.Kind != ServiceKind || shape.ValueContract.Mode != PortableMode {
-		return nil, ErrContractMismatch
+		return nil, fmt.Errorf("%w: the value contract of point %s must be a portable service", ErrContractMismatch, ref)
 	}
 	schema, err := framevalue.AdmitSchema(shape.Metadata)
 	if err != nil {
-		return nil, fmt.Errorf("point metadata: %w", err)
+		return nil, fmt.Errorf("frame: metadata schema of point %s: %w", ref, err)
 	}
 	return &declaration{info: ContractInfo{Ref: ref, ValueContract: shape.ValueContract, MetadataSchema: &schema}, descriptor: bytes.Clone(descriptor)}, nil
 }
 
 func NewPortablePoint[M, V any](name, version string, metadataSchema []byte, value Contract[V]) (Point[M, V], error) {
 	if value.declaration == nil || value.Ref().Mode != PortableMode {
-		return Point[M, V]{}, ErrContractMismatch
+		return Point[M, V]{}, fmt.Errorf("%w: the value contract of point %.64q must be portable", ErrContractMismatch, name)
 	}
 	if err := ValidateName("contract name", name); err != nil {
 		return Point[M, V]{}, err
@@ -232,7 +235,7 @@ func NewContract[T any](name, version string) (Contract[T], error) {
 // contract takes its name and digest from the capability.
 func NewPortableContract[T any](version string, capability Capability) (Contract[T], error) {
 	if !capability.Valid() {
-		return Contract[T]{}, ErrInvalid
+		return Contract[T]{}, fmt.Errorf("%w: the capability is a zero value", ErrInvalid)
 	}
 	captured := capability.IdentityModel()
 	identity := captured.Identity()
@@ -272,10 +275,10 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 		return nil, err
 	}
 	if framevalue.Hash(descriptor) != ref.Digest {
-		return nil, ErrContractMismatch
+		return nil, descriptorMismatch(ref)
 	}
 	if err := framevalue.CheckDescriptor(descriptor); err != nil {
-		return nil, errors.Join(ErrContractMismatch, err)
+		return nil, fmt.Errorf("%w: contract %s: %w", ErrContractMismatch, ref, err)
 	}
 	if ref.Mode == NativeMode {
 		native, err := nativeDeclaration(ref.Name, ref.Version, ref.Kind, nil)
@@ -283,7 +286,7 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 			return nil, err
 		}
 		if native.info.Ref != ref {
-			return nil, ErrContractMismatch
+			return nil, descriptorMismatch(ref)
 		}
 		return native, nil
 	}
@@ -295,17 +298,17 @@ func descriptorDeclaration(ref ContractRef, descriptor []byte) (*declaration, er
 		Protocol string `json:"protocol"`
 	}
 	if err := json.Unmarshal(descriptor, &header); err != nil {
-		return nil, errors.Join(ErrContractMismatch, err)
+		return nil, fmt.Errorf("%w: contract %s: %w", ErrContractMismatch, ref, err)
 	}
 	if header.Protocol != CapabilityProtocol {
 		return definition, nil
 	}
 	capability, err := ParseCapability(descriptor)
 	if err != nil {
-		return nil, errors.Join(ErrContractMismatch, err)
+		return nil, fmt.Errorf("%w: contract %s: %w", ErrContractMismatch, ref, err)
 	}
 	if capability.Reference() != ref.Name || capability.Identity().Digest() != ref.Digest {
-		return nil, ErrContractMismatch
+		return nil, descriptorMismatch(ref)
 	}
 	definition.info.Capability = capability
 	return definition, nil
@@ -322,7 +325,7 @@ func NewDescriptorContract[T any](name, version string, descriptor []byte) (Cont
 // and binds it to a local type.
 func BindContract[T any](ref ContractRef, descriptor []byte) (Contract[T], error) {
 	if ref.Kind != ServiceKind || ref.Mode != PortableMode {
-		return Contract[T]{}, ErrContractMismatch
+		return Contract[T]{}, fmt.Errorf("%w: contract %s is not a portable service", ErrContractMismatch, ref)
 	}
 	definition, err := descriptorDeclaration(ref, descriptor)
 	if err != nil {
@@ -342,7 +345,7 @@ func typedPoint[M, V any](definition *declaration, err error) (Point[M, V], erro
 	}
 	metadataType := reflect.TypeFor[M]()
 	if err := framevalue.ValidateType(metadataType); err != nil {
-		return Point[M, V]{}, fmt.Errorf("%w: point metadata projection: %w", ErrContractMismatch, err)
+		return Point[M, V]{}, fmt.Errorf("%w: metadata type of point %s: %w", ErrContractMismatch, definition.info.Ref, err)
 	}
 	definition.info.ValueType = reflect.TypeFor[V]()
 	definition.info.MetadataType = metadataType

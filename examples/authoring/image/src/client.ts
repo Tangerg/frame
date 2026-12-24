@@ -13,7 +13,7 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
   const client = connectAuthor(bootstrap, protocol, report);
   let inspector: ExitScope | undefined;
   const query = async () => {
-    if (!inspector) throw new Error("prepare the inspector before querying");
+    if (!inspector) throw new Error("call prepare before query");
     const task = client.query(inspector, {
       points: [inspectors.ref],
       select: (snapshot) => [
@@ -24,17 +24,17 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
           (choices) => choices.filter(({ metadata }) => metadata.format === pngFormat).slice(0, 1),
           (value) => {
             if (!value || typeof value !== "object" || !("format" in value) || typeof value.format !== "string")
-              throw new TypeError("invalid inspector format");
+              throw new TypeError("the metadata of an inspector needs the text format");
             return { format: value.format };
           },
         ),
       ],
       async call(use) {
         const inspector = use.objects[0];
-        if (!inspector) throw new Error("the approved Use has no PNG inspector");
+        if (!inspector) throw new Error(`there is no inspector for ${pngFormat}`);
         return use.with(inspector, inspectors, async (inspect, signal) => {
           const response = await fetch(new URL(sampleImage, bootstrap.assetBase), { signal, redirect: "error" });
-          if (!response.ok) throw new Error(`sample image returned HTTP ${response.status}`);
+          if (!response.ok) throw new Error(`loading ${sampleImage} failed with status ${response.status}`);
           return inspect(await readResponseBytes(response, maximumImageBytes), signal);
         });
       },

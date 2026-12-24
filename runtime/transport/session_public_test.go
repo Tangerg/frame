@@ -1,10 +1,14 @@
 package transport_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -127,6 +131,83 @@ func activateSession(t *testing.T, setup func(context.Context, framehost.Setup) 
 	testcheck.NoError(t, err)
 	_, err = host.Activate(ctx, plan)
 	return err
+}
+
+func TestEachSideLogsTheCausesThatTheOtherSideNeverSees(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var hostLog, unitLog bytes.Buffer
+	host, err := framehost.New(ctx, framehost.Config{Log: slog.New(slog.NewTextHandler(&hostLog, nil))})
+	testcheck.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := host.Close(context.Background())
+		testcheck.Check(t, err)
+	})
+	read, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "read", Kind: frame.Query})
+	testcheck.NoError(t, err)
+	settings, err := frame.NewCapability("test.settings", read.Method())
+	testcheck.NoError(t, err)
+	implementation, err := read.ImplementQuery(func(_ context.Context, name string) (string, error) {
+		if name == "unknown" {
+			return "", &frame.Refusal{Code: "not_found", Message: "there is no such setting"}
+		}
+		return "", errors.New("the settings table is locked")
+	})
+	testcheck.NoError(t, err)
+	service, err := frame.Implement(settings, implementation)
+	testcheck.NoError(t, err)
+	contract, err := frame.NewPortableContract[frame.Service]("1", settings)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, host.Register(contract))
+	provided := frame.Export("settings", contract)
+	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(t.Name())), Units: []frame.Unit{{
+		Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{provided.Declaration()}},
+		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+			return []frame.ExportValue{provided.Value(service)}, nil
+		},
+	}, {
+		Declaration: frame.UnitDeclaration{ID: "consumer", Profile: frame.NativeGo, Imports: []frame.ImportDeclaration{{Slot: "settings", Contract: contract.Ref()}}},
+		Setup: func(ctx context.Context, call frame.Setup) ([]frame.ExportValue, error) {
+			return transport.Connect(ctx, call.(framehost.Setup), 4096, func(context.Context) (io.ReadWriteCloser, error) {
+				local, remote := net.Pipe()
+				go func() {
+					_ = process.Serve(ctx, remote, process.Unit{
+						ID: "consumer", Imports: map[string]frame.Capability{"settings": settings},
+						Log: slog.New(slog.NewTextHandler(&unitLog, nil)),
+						Prepare: func(_ context.Context, setup process.Setup) (process.Prepared, error) {
+							return process.Prepared{Activate: func(ctx context.Context) error {
+								imported := setup.Imports["settings"][0].Service
+								_, err := read.Query(ctx, imported, "unknown")
+								if _, refused := frame.RefusalOf(err); !refused {
+									t.Errorf("the refusal of the provider was lost: %v", err)
+								}
+								_, err = read.Query(ctx, imported, "color")
+								return fmt.Errorf("load the color: %w", err)
+							}}, nil
+						},
+					})
+				}()
+				return local, nil
+			})
+		},
+	}}})
+	testcheck.NoError(t, err)
+	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: "example", Plugin: plugin, Enabled: true})
+	testcheck.NoError(t, err)
+	plan, err := host.Plan(ctx, framehost.PlanRequest{UnitRoots: []frame.UnitRef{installed.Unit("consumer")}})
+	testcheck.NoError(t, err)
+	_, err = host.Activate(ctx, plan)
+	testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "activation with a failing import")
+	provider, consumer := hostLog.String(), unitLog.String()
+	if strings.Count(provider, "\n") != 1 || !strings.Contains(provider, "method read of test.settings") || !strings.Contains(provider, "the settings table is locked") || !strings.Contains(provider, "unit=consumer") {
+		t.Errorf("log of the Host: %s", provider)
+	}
+	if strings.Count(consumer, "\n") != 1 || !strings.Contains(consumer, "load the color") || strings.Contains(consumer, "is locked") {
+		t.Errorf("log of the unit: %s", consumer)
+	}
+	if text := err.Error(); strings.Contains(text, "is locked") || strings.Contains(text, "load the color") {
+		t.Errorf("a cause crossed the connection: %s", text)
+	}
 }
 
 func TestMissingChannelDoesNotStartAConversation(t *testing.T) {

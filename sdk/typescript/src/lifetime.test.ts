@@ -270,7 +270,7 @@ describe("structured lifetime", () => {
   });
 
   it("rejects capacity before dispatch without evicting unresolved work", async () => {
-    const owner = new Lifetime("owner", { tasks: 1, resources: 1, children: 1 });
+    const owner = new Lifetime("owner", { tasks: 1, resources: 2 });
     const gate = deferred<void>();
     owner.run(() => gate.promise);
     expect(() =>
@@ -279,7 +279,9 @@ describe("structured lifetime", () => {
       }),
     ).toThrow("owner already runs 1 tasks");
     owner.cleanup(() => ({ status: "unconfirmed" }));
-    expect(() => owner.cleanup(() => {})).toThrow("owner already owns 1 resources");
+    owner.branch("part");
+    expect(() => owner.cleanup(() => {})).toThrow("owner already owns 2 resources");
+    expect(() => owner.branch("excess")).toThrow("owner already owns 2 resources");
     gate.resolve();
     expect((await owner.close()).status).toBe("unconfirmed");
   });

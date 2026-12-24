@@ -45,14 +45,13 @@ export function closeFailure(outcome: CloseOutcome): FrameError | undefined {
 
 export interface LifetimeLimits {
   readonly tasks: number;
+  /** Cleanups, acquired resources and branches. */
   readonly resources: number;
-  readonly children: number;
 }
 
 const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({
   tasks: DEFAULT_LIFETIME_WORK,
   resources: DEFAULT_LIFETIME_RESOURCES,
-  children: 256,
 });
 const maximumLifetimeTextCodeUnits = 1024;
 // V8 keeps the call sites of an Error alive, and an AbortSignal keeps its reason.
@@ -259,7 +258,7 @@ export class Lifetime {
 
   constructor(label: string, limits: LifetimeLimits = DEFAULT_LIMITS) {
     this.label = boundedLifetimeText(label, "the label of a lifetime");
-    const captured = { tasks: limits.tasks, resources: limits.resources, children: limits.children };
+    const captured = { tasks: limits.tasks, resources: limits.resources };
     for (const value of Object.values(captured)) {
       if (!Number.isSafeInteger(value) || value < 1)
         throw new TypeError("the limits of a lifetime must be positive integers");
@@ -319,10 +318,14 @@ export class Lifetime {
     return owned;
   }
 
-  cleanup(cleanup: () => Awaitable<void | Release>, label = "resource"): Cleanup {
+  #assertRoom(): void {
     this.assertOpen();
-    if (this.#resources.length >= this.#limits.resources)
+    if (this.#resources.length + this.#children.size >= this.#limits.resources)
       throw new FrameError("capacity", `${this.label} already owns ${this.#limits.resources} resources`);
+  }
+
+  cleanup(cleanup: () => Awaitable<void | Release>, label = "resource"): Cleanup {
+    this.#assertRoom();
     if (typeof cleanup !== "function") throw new TypeError(`the cleanup of ${label} must be a function`);
     const resource = new OwnedResource(boundedLifetimeText(label, "the label of a resource"), cleanup, () =>
       this.#resume(),
@@ -366,9 +369,7 @@ export class Lifetime {
   }
 
   branch(label: string): Lifetime {
-    this.assertOpen();
-    if (this.#children.size >= this.#limits.children)
-      throw new FrameError("capacity", `${this.label} already has ${this.#limits.children} children`);
+    this.#assertRoom();
     const child = new Lifetime(label, this.#limits);
     this.#children.add(child);
     child.#parent = this;

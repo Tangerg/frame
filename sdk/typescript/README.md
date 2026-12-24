@@ -86,8 +86,9 @@ stay open. The code that knows when the resource is gone then calls
 the new outcome, and `wait()` waits until everything is released. The signal of
 `close` and `wait` ends only the waiting.
 
-A lifetime accepts 4096 running tasks, 4096 cleanups and 256 branches, unless its
-constructor receives other limits.
+A lifetime accepts 4096 running tasks and 4096 resources, unless its constructor
+receives other limits. Cleanups, acquired resources and branches all count as
+resources.
 
 ## Exact JSON
 

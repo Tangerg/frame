@@ -74,7 +74,7 @@ func runContract(args []string, output io.Writer) error {
 	feature := flags.String("feature", "", "contract descriptor, or - for standard input")
 	out := flags.String("out", ".", "directory for the contract and its documentation, or \"\" for neither")
 	ts := flags.String("ts", "", "directory for the TypeScript code")
-	goOut := flags.String("go-out", "", "file for the Go code")
+	goOut := flags.String("go-out", "", "file for the Go code, ending in .go")
 	goPackage := flags.String("go-package", "", "package of the Go code")
 	goPrefix := flags.String("go-prefix", "", "prefix of the Go names")
 	if err := parseFlags(flags, args, output); err != nil {
@@ -83,11 +83,10 @@ func runContract(args []string, output io.Writer) error {
 	if flags.NArg() != 0 || *feature == "" {
 		return fmt.Errorf("%w: provide --feature and no extra arguments", frame.ErrInvalid)
 	}
-	config := contractgen.GenerateConfig{Source: *feature, ArtifactDirectory: *out, TypeScriptDirectory: *ts}
-	if *goOut != "" {
-		config.Go = append(config.Go, contractgen.GoOutput{Path: *goOut, Package: *goPackage, Prefix: *goPrefix})
-	}
-	return contractgen.Generate(config)
+	return contractgen.Generate(contractgen.GenerateConfig{
+		Source: *feature, ArtifactDirectory: *out, TypeScriptDirectory: *ts,
+		Go: contractgen.GoOutput{Path: *goOut, Package: *goPackage, Prefix: *goPrefix},
+	})
 }
 
 func runContractDiff(args []string, output io.Writer) error {

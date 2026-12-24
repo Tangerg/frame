@@ -16,7 +16,7 @@ frame contract --feature counter.json --out "" \
 | --- | --- |
 | `--feature` | The descriptor of the contract, or `-` for standard input. |
 | `--ts` | The directory for `methods.generated.ts`. |
-| `--go-out`, `--go-package`, `--go-prefix` | The Go file, its package, and a prefix for its exported names. |
+| `--go-out`, `--go-package`, `--go-prefix` | The Go file, whose name ends in `.go`, its package, and a prefix for its exported names. |
 | `--out` | The directory for the descriptor, its schemas and a Markdown reference. The default is the current directory. An empty value writes none of them. |
 
 In Go, call `Generate`. If your application publishes contracts in a format of its

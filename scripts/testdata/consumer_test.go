@@ -86,7 +86,7 @@ func TestPortableContractAndTypedCall(t *testing.T) {
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
 	noError(t, os.WriteFile(source, contract.Descriptor(), 0600))
-	noError(t, contractgen.Generate(contractgen.GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []contractgen.GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "editor"}}}))
+	noError(t, contractgen.Generate(contractgen.GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: contractgen.GoOutput{Path: filepath.Join(directory, "types.go"), Package: "editor"}}))
 }
 func TestPlugin(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})

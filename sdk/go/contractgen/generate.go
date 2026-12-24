@@ -16,6 +16,8 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
+// GoOutput is one Go file. The zero value writes none. Path has to end in .go,
+// which no other output does, so that no output can replace another.
 type GoOutput struct{ Path, Package, Prefix string }
 
 // Publication is an admitted descriptor. Metadata adds fields to the
@@ -52,7 +54,7 @@ type GenerateConfig struct {
 	Decode              func([]byte) (Publication, error)
 	ArtifactDirectory   string
 	TypeScriptDirectory string
-	Go                  []GoOutput
+	Go                  GoOutput
 }
 
 const StandardInput = "-"
@@ -69,11 +71,6 @@ const (
 func Generate(config GenerateConfig) error {
 	if config.Source == "" {
 		return fmt.Errorf("%w: a descriptor is required", frame.ErrInvalid)
-	}
-	for _, output := range config.Go {
-		if output.Path == "" {
-			return fmt.Errorf("%w: the Go output needs a file", frame.ErrInvalid)
-		}
 	}
 	input, file, err := readDescriptor(config.Source)
 	if err != nil {
@@ -108,12 +105,15 @@ func Generate(config GenerateConfig) error {
 	if config.TypeScriptDirectory != "" {
 		outputs = append(outputs, artifact{filepath.Join(config.TypeScriptDirectory, typeScriptFile), []byte(feature.renderTypeScript())})
 	}
-	for _, output := range config.Go {
-		body, err := feature.goProjection(output)
+	if config.Go != (GoOutput{}) {
+		if filepath.Ext(config.Go.Path) != ".go" {
+			return fmt.Errorf("%w: the path of the Go output, %q, does not end in .go", frame.ErrInvalid, config.Go.Path)
+		}
+		body, err := feature.goProjection(config.Go)
 		if err != nil {
 			return err
 		}
-		outputs = append(outputs, artifact{output.Path, body})
+		outputs = append(outputs, artifact{config.Go.Path, body})
 	}
 	return writeArtifacts(config.Source, file, outputs)
 }

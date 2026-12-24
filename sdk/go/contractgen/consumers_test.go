@@ -41,7 +41,7 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 	testcheck.NoError(t, err)
 	source := filepath.Join(directory, "capability.json")
 	testcheck.NoError(t, os.WriteFile(source, data, 0600))
-	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: filepath.Join(directory, "schema"), TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: filepath.Join(directory, "schema"), TypeScriptDirectory: directory, Go: GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}))
 	return capability
 }
 
@@ -346,7 +346,7 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 	source := filepath.Join(directory, "source.json")
 	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
 	goOutput := GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}
-	testcheck.ErrorIs(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}), nil, "independently admitted schema documents")
+	testcheck.ErrorIs(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: goOutput}), nil, "independently admitted schema documents")
 	var bundle struct {
 		Defs map[string]jsontext.Value `json:"$defs"`
 	}
@@ -395,7 +395,7 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 		generated[name], err = os.ReadFile(filepath.Join(directory, name))
 		testcheck.NoError(t, err)
 	}
-	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{goOutput}}))
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: goOutput}))
 	for name, original := range generated {
 		repeated, err := os.ReadFile(filepath.Join(directory, name))
 		if err != nil || !bytes.Equal(original, repeated) {

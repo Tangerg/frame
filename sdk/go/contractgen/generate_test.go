@@ -62,20 +62,23 @@ func TestInvalidGoOutputPreservesEveryDestination(t *testing.T) {
 	descriptor, err := featureDescriptor(method.Descriptor())
 	testcheck.NoError(t, err)
 	for _, output := range []GoOutput{
-		{Package: "_"}, {Package: ""}, {Package: "for"}, {Package: "two words"},
-		{Package: "consumer", Prefix: "private"}, {Package: "consumer", Prefix: "_"},
+		{Path: "types.go", Package: "_"}, {Path: "types.go"}, {Path: "types.go", Package: "for"}, {Path: "types.go", Package: "two words"},
+		{Path: "types.go", Package: "consumer", Prefix: "private"}, {Path: "types.go", Package: "consumer", Prefix: "_"},
+		{Path: "methods.generated.ts", Package: "consumer"}, {Path: "schema.json", Package: "consumer"}, {Package: "consumer"},
 	} {
-		t.Run(output.Package+"/"+output.Prefix, func(t *testing.T) {
+		t.Run(output.Path+"/"+output.Package+"/"+output.Prefix, func(t *testing.T) {
 			directory := t.TempDir()
 			source := filepath.Join(directory, "source.json")
 			testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
 			original := []byte("original output")
-			destinations := []string{"schema.json", "methods.generated.ts", "valid.go", "invalid.go"}
+			destinations := []string{"schema.json", "methods.generated.ts", "types.go"}
 			for _, destination := range destinations {
 				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, destination), original, 0600))
 			}
-			output.Path = filepath.Join(directory, "invalid.go")
-			err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "valid.go"), Package: "consumer"}, output}})
+			if output.Path != "" {
+				output.Path = filepath.Join(directory, output.Path)
+			}
+			err := Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: output})
 			testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid Go configuration")
 			for _, destination := range destinations {
 				retained, err := os.ReadFile(filepath.Join(directory, destination))
@@ -101,7 +104,7 @@ func TestFeatureConsumerGenerationAcceptsAnUndocumentedMethod(t *testing.T) {
 	source := filepath.Join(directory, "capability.generated.json")
 	testcheck.NoError(t, os.WriteFile(source, data, 0644))
 	projection := filepath.Join(directory, "consumer", "contract.generated.go")
-	testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: []GoOutput{{Path: projection, Package: "consumer"}}}))
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: GoOutput{Path: projection, Package: "consumer"}}))
 	retained, err := os.ReadFile(source)
 	if err != nil || string(retained) != string(data) {
 		t.Fatalf("publisher descriptor changed: %v", err)
@@ -127,7 +130,7 @@ func TestFeatureCanonicalDescriptorCanGenerateConsumers(t *testing.T) {
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
 	testcheck.NoError(t, os.WriteFile(source, canonical, 0600))
-	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: []GoOutput{{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}}))
+	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}))
 }
 
 func TestGenerateNeverOverwritesItsDescriptor(t *testing.T) {
@@ -139,7 +142,7 @@ func TestGenerateNeverOverwritesItsDescriptor(t *testing.T) {
 	source := filepath.Join(directory, "capability.generated.json")
 	testcheck.NoError(t, os.WriteFile(source, data, 0600))
 	projection := filepath.Join(directory, "consumer", "types.go")
-	err = Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, Go: []GoOutput{{Path: projection, Package: "consumer"}}})
+	err = Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, Go: GoOutput{Path: projection, Package: "consumer"}})
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "descriptor in the output directory")
 	retained, err := os.ReadFile(source)
 	testcheck.NoError(t, err)
@@ -159,7 +162,7 @@ func TestGenerateReplacesTheFilesOfAnEarlierRun(t *testing.T) {
 		data, err := featureDescriptor(method.Descriptor())
 		testcheck.NoError(t, err)
 		testcheck.NoError(t, os.WriteFile(source, data, 0600))
-		testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: []GoOutput{{Path: output, Package: "consumer"}}}))
+		testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: GoOutput{Path: output, Package: "consumer"}}))
 		generated, err := os.ReadFile(output)
 		testcheck.NoError(t, err)
 		if !bytes.Contains(generated, []byte(name)) {

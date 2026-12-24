@@ -13,7 +13,7 @@ import (
 // NewWorkbenchServer creates the server for a page that hosts a Bridge. Its
 // Shutdown also ends polls that still wait.
 func NewWorkbenchServer(handler http.Handler) *http.Server {
-	requests, stop := context.WithCancel(context.Background())
+	requests, stop := context.WithCancelCause(context.Background())
 	var preconnects sync.Map
 	server := &http.Server{
 		Handler:           handler,
@@ -29,7 +29,7 @@ func NewWorkbenchServer(handler http.Handler) *http.Server {
 			}
 		},
 	}
-	server.RegisterOnShutdown(stop)
+	server.RegisterOnShutdown(func() { stop(tell(context.Canceled, "the server is shutting down")) })
 	return server
 }
 

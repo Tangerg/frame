@@ -63,9 +63,9 @@ func (b *Bridge) Handler() http.Handler {
 }
 
 func (b *Bridge) logFailure(ctx context.Context, realm framehost.RealmID, method string, problem controlProblem, err error) {
-	// A page that leaves cancels its requests, which is no failure as long as
-	// their outcome is known.
-	if ctx.Err() != nil && problem.code != uncertainProblem.code {
+	// When a page leaves, net/http cancels its requests without a cause. That is
+	// no failure as long as their outcome is known.
+	if context.Cause(ctx) == context.Canceled && problem.code != uncertainProblem.code {
 		return
 	}
 	b.config.Host.Log().Log(ctx, problem.level, "request failed", "realm", realm, "method", method, "error", err)

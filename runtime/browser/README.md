@@ -64,15 +64,17 @@ One Runtime must issue all commands of a Realm.
 
 ## Failed requests
 
-A page gets the code of the failure and, if the request itself is wrong, what is
-wrong with it. Any other cause can contain what only the Host may know. It goes to
-the `Log` of the Host, together with the Realm and the method:
+A page gets the code of the failure and, if the request itself is wrong or the
+server shuts down, the reason. Any other cause can contain what only the Host may
+know. It goes to the `Log` of the Host, together with the Realm and the method:
 
 | Level | Failures |
 | --- | --- |
 | `Error` | The outcome is unknown. |
 | `Warn` | The Host refused the request because of a plan, a limit or a contract, or could not serve it. |
 | `Debug` | What the request refers to has changed or ended. This is normal while pages come and go. |
+
+A request that fails only because its page has left is not logged.
 
 ## Limits
 

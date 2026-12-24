@@ -822,6 +822,13 @@ func TestAPageLearnsItsOwnMistakesAndTheHostLogsOtherCauses(t *testing.T) {
 	if problem := ask(left, "poll", `{}`); problem.Code != "unavailable" || e.log.Len() != 0 {
 		t.Errorf("a page that has left: answer=%+v, log=%q", problem, e.log)
 	}
+	server := browser.NewWorkbenchServer(e.bridge.Handler())
+	requests := server.BaseContext(nil)
+	testcheck.NoError(t, server.Shutdown(e.ctx))
+	<-requests.Done()
+	if problem := ask(requests, "poll", `{}`); problem.Code != "unavailable" || !strings.Contains(problem.Message, "shutting down") || e.log.Len() != 0 {
+		t.Errorf("a page that stays when the server ends: answer=%+v, log=%q", problem, e.log)
+	}
 }
 
 type failingBody struct{ err error }

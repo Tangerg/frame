@@ -46,7 +46,7 @@ func TestAnUnknownOutcomeHidesTheCauseThatAPageMayRead(t *testing.T) {
 	}
 }
 
-func TestOnlyAnUnknownOutcomeIsLoggedAfterThePageHasLeft(t *testing.T) {
+func TestAPageThatHasLeftNeedsNoLogOfAKnownOutcome(t *testing.T) {
 	var log bytes.Buffer
 	host, err := framehost.New(t.Context(), framehost.Config{Log: slog.New(slog.NewTextHandler(&log, nil))})
 	testcheck.NoError(t, err)
@@ -54,10 +54,23 @@ func TestOnlyAnUnknownOutcomeIsLoggedAfterThePageHasLeft(t *testing.T) {
 	bridge := &Bridge{config: BridgeConfig{Host: host}}
 	left, leave := context.WithCancel(t.Context())
 	leave()
-	bridge.logFailure(left, "realm", "acquire", problemOf(left.Err()), left.Err())
-	bridge.logFailure(left, "realm", "acquire", problemOf(sqlite.ErrIndeterminate), sqlite.ErrIndeterminate)
-	if entries := log.String(); strings.Count(entries, "\n") != 1 || !strings.Contains(entries, sqlite.ErrIndeterminate.Error()) {
-		t.Fatalf("log: %s", entries)
+	ended, end := context.WithCancelCause(t.Context())
+	end(errors.New("the server ends the request"))
+	for _, test := range []struct {
+		name   string
+		ctx    context.Context
+		err    error
+		logged bool
+	}{
+		{"the page has left", left, left.Err(), false},
+		{"the page has left and the outcome is unknown", left, sqlite.ErrIndeterminate, true},
+		{"the server has ended the request", ended, ended.Err(), true},
+	} {
+		log.Reset()
+		bridge.logFailure(test.ctx, "realm", "acquire", problemOf(test.err), test.err)
+		if logged := strings.Contains(log.String(), test.err.Error()); logged != test.logged {
+			t.Errorf("%s: log %q, want an entry: %t", test.name, log.String(), test.logged)
+		}
 	}
 }
 

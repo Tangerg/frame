@@ -1,6 +1,7 @@
 package document
 
 import (
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	json "encoding/json/v2"
@@ -146,11 +147,11 @@ func (a App) Handler(config HTTPConfig) (http.Handler, error) {
 
 func decodeRequest(writer http.ResponseWriter, request *http.Request, target any) error {
 	data, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, maxRequestBytes))
+	if _, exceeded := errors.AsType[*http.MaxBytesError](err); exceeded {
+		return fmt.Errorf("%w: the request has more than %d bytes", frame.ErrCapacity, maxRequestBytes)
+	}
 	if err != nil {
-		if _, exceeded := errors.AsType[*http.MaxBytesError](err); exceeded {
-			return fmt.Errorf("%w: the request has more than %d bytes", frame.ErrCapacity, maxRequestBytes)
-		}
-		return err
+		return fmt.Errorf("%w: the request could not be read: %w", frame.ErrInvalid, err)
 	}
 	if err := value.DecodeValue(data, target, "the request"); err != nil {
 		return fmt.Errorf("%w: %w", frame.ErrInvalid, err)
@@ -196,13 +197,15 @@ const (
 	FailurePreviewUnreleased FailureCode = "preview_unreleased"
 	FailureRestartRequired   FailureCode = "restart_required"
 	FailureConflict          FailureCode = "conflict"
+	FailureRequestEnded      FailureCode = "request_ended"
 	FailureInternal          FailureCode = "internal"
 )
 
 func (FailureCode) JSONSchemaEnum() []string {
 	return []string{
 		string(FailureUnauthenticated), string(FailureNotFound), string(FailureCapacity), string(FailureInvalidRequest),
-		string(FailureFenced), string(FailurePreviewUnreleased), string(FailureRestartRequired), string(FailureConflict), string(FailureInternal),
+		string(FailureFenced), string(FailurePreviewUnreleased), string(FailureRestartRequired), string(FailureConflict),
+		string(FailureRequestEnded), string(FailureInternal),
 	}
 }
 
@@ -217,7 +220,7 @@ var conflicts = []error{
 	sqlite.ErrConflict, framehost.ErrInUse, framehost.ErrStaleBinding, framehost.ErrUnavailable,
 }
 
-func (a App) describe(err error) (int, APIFailure) {
+func (a App) describe(ctx context.Context, err error) (int, APIFailure) {
 	switch {
 	case errors.Is(err, errAuthentication):
 		return http.StatusUnauthorized, APIFailure{Code: FailureUnauthenticated, Message: "The application token is missing or wrong."}
@@ -236,14 +239,16 @@ func (a App) describe(err error) (int, APIFailure) {
 		return http.StatusServiceUnavailable, APIFailure{Code: FailureRestartRequired, Message: "The server does not know whether its last change was stored. Restart the server."}
 	case slices.ContainsFunc(conflicts, func(conflict error) bool { return errors.Is(err, conflict) }):
 		return http.StatusConflict, APIFailure{Code: FailureConflict, Message: frame.Diagnostic(err)}
+	case errors.Is(err, context.Cause(ctx)):
+		return http.StatusServiceUnavailable, APIFailure{Code: FailureRequestEnded, Message: "The server ended the request before it finished."}
 	default:
 		return http.StatusInternalServerError, APIFailure{Code: FailureInternal, Message: "The server could not complete the request. Its log shows the reason."}
 	}
 }
 
 func (a App) writeFailure(writer http.ResponseWriter, request *http.Request, output any, err error) {
-	status, failure := a.describe(err)
-	if status >= http.StatusInternalServerError {
+	status, failure := a.describe(request.Context(), err)
+	if failure.Code == FailureInternal || failure.Code == FailureRestartRequired {
 		a.host.Log().ErrorContext(request.Context(), "request failed", "method", request.Method, "path", request.URL.Path, "error", err)
 	}
 	if task, ok := output.(TaskView); ok && task.ID != "" {

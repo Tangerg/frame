@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/Tangerg/frame/examples/document"
@@ -386,21 +387,22 @@ func TestPreviewArtifactFollowsTheInstalledRelease(t *testing.T) {
 	testcheck.NoError(t, err)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	path := server.URL + "/frame/artifacts/" + preview.Release.String() + "/preview.js"
-	status := func(want int) {
+	release := server.URL + "/frame/artifacts/" + preview.Release.String()
+	status := func(name string, want int) {
 		t.Helper()
-		response, err := server.Client().Get(path)
+		response, err := server.Client().Get(release + name)
 		testcheck.NoError(t, err)
 		defer response.Body.Close()
-		testcheck.Equal(t, response.StatusCode, want, "preview module HTTP status")
+		testcheck.Equal(t, response.StatusCode, want, name)
 	}
-	status(http.StatusOK)
+	status("/preview.js", http.StatusOK)
+	status("/unknown.js", http.StatusNotFound)
 	testcheck.NoError(t, host.Disable(ctx, preview.ID, nil))
-	status(http.StatusNotFound)
+	status("/preview.js", http.StatusNotFound)
 	testcheck.NoError(t, host.Enable(ctx, preview.ID, nil))
-	status(http.StatusOK)
+	status("/preview.js", http.StatusOK)
 	testcheck.NoError(t, host.Uninstall(ctx, preview.ID, nil))
-	status(http.StatusNotFound)
+	status("/preview.js", http.StatusNotFound)
 }
 
 func TestTaskFinishesWithNoReceiptCapacity(t *testing.T) {
@@ -498,7 +500,7 @@ func TestHTTPDistinguishesCredentialsAndMissingTasks(t *testing.T) {
 	}
 }
 
-func TestHTTPKeepsTheCauseOfAServerFailureInTheLog(t *testing.T) {
+func TestHTTPLogsOnlyTheCausesThatItsAnswerHides(t *testing.T) {
 	app, config, ctx := application(t)
 	testcheck.NoError(t, app.Close(ctx))
 	var log bytes.Buffer
@@ -508,18 +510,35 @@ func TestHTTPKeepsTheCauseOfAServerFailureInTheLog(t *testing.T) {
 	token := strings.Repeat("a", 32)
 	handler, err := app.Handler(document.HTTPConfig{ApplicationToken: token})
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, app.Close(ctx))
-	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/tasks?id=first", nil)
-	request.Header.Set("Authorization", "Bearer "+token)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	var failure document.APIFailure
-	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
-	testcheck.Equal(t, failure.Code, document.FailureInternal, "request to a closed application")
-	cause := frame.ErrClosed.Error()
-	if !strings.Contains(log.String(), cause) || !strings.Contains(log.String(), "/api/tasks") || strings.Contains(failure.Message, cause) {
-		t.Fatalf("the cause belongs only in the log: log=%q, answer=%q", log.String(), failure.Message)
+	queue := func() io.Reader { return strings.NewReader(`{"id":"first","path":"hello.md"}`) }
+	expect := func(ctx context.Context, body io.Reader, code document.FailureCode, cause string) {
+		t.Helper()
+		log.Reset()
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/queue", body)
+		request.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		var failure document.APIFailure
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
+		testcheck.Equal(t, failure.Code, code, "failure code")
+		entry := log.String()
+		if (entry == "") != (cause == "") || !strings.Contains(entry, cause) {
+			t.Errorf("%s: log %q, want the cause %q", code, entry, cause)
+		}
+		if cause != "" && (!strings.Contains(entry, "/api/queue") || strings.Contains(failure.Message, cause)) {
+			t.Errorf("%s: the request and the cause belong in the log: log %q, answer %q", code, entry, failure.Message)
+		}
 	}
+	left, leave := context.WithCancel(ctx)
+	leave()
+	expect(left, queue(), document.FailureRequestEnded, "")
+	expect(ctx, iotest.ErrReader(io.ErrUnexpectedEOF), document.FailureInvalidRequest, "")
+	const lost = "the disk is full"
+	app.Host().Admission().RequireRecovery(errors.New(lost))
+	expect(ctx, queue(), document.FailureRestartRequired, lost)
+	testcheck.NoError(t, app.Host().Admission().Recover(ctx, func(context.Context) error { return nil }))
+	testcheck.NoError(t, app.Close(ctx))
+	expect(ctx, queue(), document.FailureInternal, frame.ErrClosed.Error())
 }
 
 func TestHTTPQueryPreservesOriginalTaskIdentity(t *testing.T) {

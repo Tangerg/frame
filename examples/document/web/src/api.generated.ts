@@ -861,6 +861,7 @@ export const FailureCodeValues = Object.freeze([
   "preview_unreleased",
   "restart_required",
   "conflict",
+  "request_ended",
   "internal",
 ] as const);
 export type FailureCode = (typeof FailureCodeValues)[number];

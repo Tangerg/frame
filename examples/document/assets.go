@@ -120,13 +120,16 @@ func (a App) artifact(ctx context.Context, path string) ([]byte, string, error) 
 	release, name, found := strings.Cut(path, "/")
 	preview, err := a.previewInstallation()
 	if !found || err != nil || release != preview.Release.String() {
-		return nil, "", fmt.Errorf("document: no installed release contains %s: %w", path, fs.ErrNotExist)
+		return nil, "", noArtifact(path)
 	}
 	lease, err := a.content.Acquire(ctx, preview.Release)
 	if err != nil {
 		return nil, "", err
 	}
 	defer lease.Close()
+	if _, found := lease.Snapshot().Manifest.Artifact(name); !found {
+		return nil, "", noArtifact(path)
+	}
 	data, err := lease.Read(ctx, name)
 	if err != nil {
 		return nil, "", err
@@ -138,4 +141,8 @@ func (a App) artifact(ctx context.Context, path string) ([]byte, string, error) 
 		contentType = "text/css; charset=utf-8"
 	}
 	return data, contentType, nil
+}
+
+func noArtifact(path string) error {
+	return fmt.Errorf("document: no installed release contains %s: %w", path, fs.ErrNotExist)
 }

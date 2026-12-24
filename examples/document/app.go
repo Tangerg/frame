@@ -59,7 +59,7 @@ func (a App) Host() framehost.Host { return a.host }
 func (a App) Store() sqlite.Store  { return a.store }
 func (a App) Contracts() Contracts { return a.contracts }
 
-func Open(ctx context.Context, config Config) (_ App, err error) {
+func Open(ctx context.Context, config Config) (App, error) {
 	if config.Database == "" || config.ContentDirectory == "" || config.DocumentsDirectory == "" {
 		return App{}, errors.New("document: Config needs a Database, a ContentDirectory and a DocumentsDirectory")
 	}
@@ -79,60 +79,53 @@ func Open(ctx context.Context, config Config) (_ App, err error) {
 	if err != nil {
 		return App{}, err
 	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, store.Close())
-		}
-	}()
+	a, err := newApp(store, contracts, native, config)
+	if err != nil {
+		return App{}, errors.Join(err, store.Close())
+	}
+	if err := a.start(ctx, config); err != nil {
+		return App{}, errors.Join(err, a.Close(context.WithoutCancel(ctx)))
+	}
+	return a, nil
+}
+
+func newApp(store sqlite.Store, contracts Contracts, native nativeReleases, config Config) (App, error) {
 	owner, err := store.Owner(taskOwnerID)
 	if err != nil {
 		return App{}, err
 	}
 	a := App{&applicationState{store: store, contracts: contracts, native: native, owner: owner, lifetime: frame.NewLifetime(context.Background()), publisher: config.Publisher, runs: make(map[string]*taskRun)}}
-	if err := a.openHost(ctx, config); err != nil {
+	a.host, err = framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: store, UseOwners: []framehost.UseOwner{owner.UseOwner()}, Log: config.Log})
+	if err != nil {
 		return App{}, err
 	}
 	return a, nil
 }
 
-func (a App) openHost(ctx context.Context, config Config) (err error) {
-	host, err := framehost.New(context.Background(), framehost.Config{ReadAcceptedBinding: a.readQueuedBinding, Lifetime: a.lifetime, Authority: a.store, UseOwners: []framehost.UseOwner{a.owner.UseOwner()}, Log: config.Log})
-	if err != nil {
-		return err
-	}
-	a.host = host
+func (a App) start(ctx context.Context, config Config) error {
 	var trust previewTrust
-	content, err := distribution.Open(distribution.Config{Directory: config.ContentDirectory, Admission: host.Admission(), Trust: trust.check, Retained: a.retainsRelease})
+	content, err := distribution.Open(distribution.Config{Directory: config.ContentDirectory, Admission: a.host.Admission(), Trust: trust.check, Retained: a.retainsRelease})
 	if err != nil {
 		return err
 	}
 	a.content = content
-	defer func() {
-		if err != nil {
-			outcome, closeErr := host.Close(context.WithoutCancel(ctx))
-			err = errors.Join(err, closeErr)
-			if outcome.Released {
-				err = errors.Join(err, content.Close(context.WithoutCancel(ctx)))
-			}
-		}
-	}()
 	resources, err := distribution.NewResourceDriver(content)
 	if err != nil {
 		return err
 	}
 	contracts := a.contracts
-	if err := host.Register(contracts.Files, contracts.Converters, contracts.Validators, contracts.Previews, contracts.Theme); err != nil {
+	if err := a.host.Register(contracts.Files, contracts.Converters, contracts.Validators, contracts.Previews, contracts.Theme); err != nil {
 		return err
 	}
-	if err := host.RegisterDriver(resources); err != nil {
+	if err := a.host.RegisterDriver(resources); err != nil {
 		return err
 	}
-	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: host, Source: moduleSource{store: content}, Points: []frame.ContractRef{contracts.Previews.Ref()}})
+	bridge, err := browser.NewBridge(ctx, browser.BridgeConfig{Host: a.host, Source: moduleSource{store: content}, Points: []frame.ContractRef{contracts.Previews.Ref()}})
 	if err != nil {
 		return err
 	}
 	a.bridge = bridge
-	if err := host.RegisterDriver(bridge); err != nil {
+	if err := a.host.RegisterDriver(bridge); err != nil {
 		return err
 	}
 	return a.restore(ctx, config.DocumentsDirectory, trust.pin)

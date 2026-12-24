@@ -129,8 +129,6 @@ jobs:
         run: |
           version=$(node -p 'require("./sdk/typescript/package.json").version')
           test "$GITHUB_REF_NAME" = "v$version"
-          # actions/checkout stores a lightweight tag. The notes are in the annotated tag.
-          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           test "$(node -p 'require("./runtime/typescript/package.json").version')" = "$version"
           npm pack --workspace @frame/sdk --workspace @frame/runtime
           gh release create "$GITHUB_REF_NAME" "frame-sdk-$version.tgz" "frame-runtime-$version.tgz" --verify-tag --notes-from-tag --title "Frame $GITHUB_REF_NAME"

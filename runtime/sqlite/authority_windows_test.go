@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"golang.org/x/sys/windows"
 )
 
 func TestWindowsDatabaseAuthorityPinsItsLock(t *testing.T) {
@@ -19,7 +19,7 @@ func TestWindowsDatabaseAuthorityPinsItsLock(t *testing.T) {
 	store, err := open()
 	testcheck.NoError(t, err)
 	defer store.Close()
-	if next, err := open(); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+	if next, err := open(); !errors.Is(err, localfile.ErrLocked) {
 		if next.Valid() {
 			_ = next.Close()
 		}

@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/internal/testcheck"
 )
 
@@ -19,7 +20,7 @@ func TestWindowsRunnerPinsAuthorityAndRejectsForeignAccess(t *testing.T) {
 	original, err := Open(Config{Directory: directory})
 	testcheck.NoError(t, err)
 	defer original.Close()
-	if competing, err := Open(Config{Directory: directory}); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+	if competing, err := Open(Config{Directory: directory}); !errors.Is(err, localfile.ErrLocked) {
 		if competing != nil {
 			_ = competing.Close()
 		}

@@ -80,7 +80,8 @@ func TestAnotherDirectoryDoesNotTakeThePlaceOfAnObservedOne(t *testing.T) {
 	testcheck.NoError(t, os.Chmod(path, sealedDirectoryMode))
 	_, err = store.openDirectory(name, observed)
 	testcheck.ErrorIs(t, err, ErrIntegrity, "directory with another mode")
-	testcheck.NoError(t, os.Remove(path))
+	// Linux can give the inode of a removed directory to the next one.
+	testcheck.NoError(t, os.Rename(path, path+".moved"))
 	testcheck.NoError(t, os.Mkdir(path, privateDirectoryMode))
 	_, err = store.openDirectory(name, observed)
 	testcheck.ErrorIs(t, err, ErrIntegrity, "another directory")

@@ -13,7 +13,8 @@ export const execute = promisify(execFile);
 
 export async function developmentWorkspace(t, prefix, stopSignal) {
   const directory = mkdtemp(join(tmpdir(), prefix));
-  let host, exited;
+  let host;
+  let exited;
   t.after(async () => {
     try {
       if (host && host.exitCode === null && host.signalCode === null) host.kill(stopSignal);

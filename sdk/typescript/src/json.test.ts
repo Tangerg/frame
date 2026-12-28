@@ -288,8 +288,8 @@ describe("exact numeric semantics", () => {
     ["0e999999999999999999999999", "-0", 0],
     ["100e999999999999999999999999", "1e1000000000000000000000001", 0],
   ] as const)("compares %s and %s without rounding", (left, right, expected) => {
-    const a = new ExactNumber(left),
-      b = new ExactNumber(right);
+    const a = new ExactNumber(left);
+    const b = new ExactNumber(right);
     expect(compareJSONNumbers(a, b)).toBe(expected);
     expect(compareJSONNumbers(b, a)).toBe(expected === 0 ? 0 : -expected);
     expect(equalJSON(a, b)).toBe(expected === 0);

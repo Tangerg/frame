@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 export function documentHost(state, documents, web) {
-  let child, exited;
+  let child;
+  let exited;
   let diagnostics = "";
   return {
     get diagnostics() {

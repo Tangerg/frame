@@ -365,8 +365,8 @@ test("a closed preview resumes its original cleanup channel after the Go Host is
     fetch: globalThis.fetch,
   };
   const host = documentHost(state, documents, join(directory, "dist"));
-  let window,
-    completed = false;
+  let window;
+  let completed = false;
   const requests = [];
   try {
     const origin = await host.start();

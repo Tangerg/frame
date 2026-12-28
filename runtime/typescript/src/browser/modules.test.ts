@@ -75,8 +75,8 @@ describe("Realm module ownership", () => {
     const modules = new RealmModules(async () => ({ bytes: source, close() {} }));
     const first = unit("first.js");
     const second = { ...unit("second.js"), source: { ...first.source, installationId: "alias" } };
-    const a = new Lifetime("first alias"),
-      b = new Lifetime("second alias");
+    const a = new Lifetime("first alias");
+    const b = new Lifetime("second alias");
     expect(await modules.evaluate(plan(first), a)).toBe(await modules.evaluate(plan(second), b));
     await a.close();
     const retained = new Lifetime("retained alias");

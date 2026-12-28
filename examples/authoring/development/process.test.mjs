@@ -5,7 +5,8 @@ import test from "node:test";
 import { developmentBinary, developmentWorkspace, execute, packageArchive, until } from "./fixtures.mjs";
 
 test("a finished workflow reaps its waiting CLI and removes its state", async (t) => {
-  let fixture, child;
+  let fixture;
+  let child;
   try {
     await t.test("leave the CLI waiting for input", async (owner) => {
       fixture = await developmentWorkspace(owner, "frame-dev-exit-", "SIGTERM");

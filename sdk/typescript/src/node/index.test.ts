@@ -165,8 +165,8 @@ describe("local process author", () => {
   });
 
   it("pins the export contract, streams with acknowledgement and joins shutdown", async () => {
-    const input = new PassThrough(),
-      output = new PassThrough();
+    const input = new PassThrough();
+    const output = new PassThrough();
     const responses = createInterface({ input: output })[Symbol.asyncIterator]();
     const run = serve(
       {
@@ -212,8 +212,8 @@ describe("local process author", () => {
     await run;
   });
   it("refuses an oversized unterminated frame without waiting for EOF", async () => {
-    const input = new PassThrough(),
-      output = new PassThrough();
+    const input = new PassThrough();
+    const output = new PassThrough();
     const run = serve({ id: "empty", imports: {}, exports: {}, setup: () => ({}) }, { input, output });
     input.write(Buffer.alloc(WIRE.maxFrameBytes, 32));
     await expect(run).rejects.toThrow(`has more than ${WIRE.maxFrameBytes} bytes`);
@@ -244,9 +244,9 @@ describe("process outcome evidence", () => {
 
   it("distinguishes cancellation before dispatch and an interrupted original call", async () => {
     const { Peer } = await import("./peer.js");
-    const input = new PassThrough(),
-      output = new PassThrough(),
-      peer = new Peer(input, output, silent);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const peer = new Peer(input, output, silent);
     const reason = new Error("stopped");
     expect(() => peer.request("call", {}, AbortSignal.abort(reason))).toThrow(
       expect.objectContaining({ code: WIRE.errors.cancelled, cause: reason, outcomeUnknown: false }),
@@ -262,9 +262,9 @@ describe("process outcome evidence", () => {
 
   it("refuses an excess concurrent request while preserving the live session", async () => {
     const { Peer } = await import("./peer.js");
-    const input = new PassThrough(),
-      output = new PassThrough(),
-      peer = new Peer(input, output, silent);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const peer = new Peer(input, output, silent);
     const lines = createInterface({ input: output })[Symbol.asyncIterator]();
     let release!: () => void;
     const wait = new Promise<void>((done) => {

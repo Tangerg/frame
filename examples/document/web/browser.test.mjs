@@ -17,7 +17,8 @@ test("real browser preview, original proofs, Host recovery and publication", { t
   await mkdir(documents);
   await writeFile(join(documents, "hello.md"), "# Frame browser\nOriginal source revision.\n");
   const host = documentHost(state, documents, web);
-  let origin, browser;
+  let origin;
+  let browser;
   const errors = [];
   const observedPages = [];
   const failedRequests = [];
@@ -225,8 +226,8 @@ test("real browser preview, original proofs, Host recovery and publication", { t
       observer.observe(document.querySelector("#preview"), { childList: true, subtree: true });
       globalThis.previewObserver = observer;
     });
-    let droppedProof,
-      repeated = false;
+    let droppedProof;
+    let repeated = false;
     let observedDrop;
     const drop = new Promise((resolve) => (observedDrop = resolve));
     await page.route("**/frame/control", async (route) => {

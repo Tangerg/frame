@@ -139,8 +139,8 @@ describe("React adapter", () => {
       owner,
       with: async <R,>(work: (value: typeof component) => R | PromiseLike<R>) => owner.run(() => work(component)),
     };
-    const left = document.createElement("div"),
-      right = document.createElement("div");
+    const left = document.createElement("div");
+    const right = document.createElement("div");
     const views = await act(
       async () =>
         [

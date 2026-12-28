@@ -51,8 +51,8 @@ type storeAuthority struct {
 	released   *operation.Completion[struct{}]
 }
 
-// Digest is the Identity of the Manifest.
 type Release struct {
+	// Digest is the Identity of the Manifest.
 	Digest   framevalue.Digest
 	Manifest Manifest
 }

@@ -26,7 +26,8 @@ func PropertyKey(name string) string {
 	return String(name)
 }
 
-// As a plain key, __proto__ would set the prototype.
+// ComputedKey accepts every name. As a plain key, __proto__ would set the
+// prototype.
 func ComputedKey(name string) string {
 	return "[" + String(name) + "]"
 }

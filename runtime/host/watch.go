@@ -14,7 +14,8 @@ type Change struct {
 	Revision uint64
 }
 
-// Copies of a Watch share one subscription: closing one closes them all.
+// Watch is a subscription to the changes of some points. Copies share it:
+// closing one closes them all.
 type Watch struct{ subscription *catalogWatch }
 
 type catalogWatch struct {

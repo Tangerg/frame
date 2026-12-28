@@ -23,8 +23,8 @@ func ReadRegular(path string, limit int64) (_ []byte, err error) {
 	return data, err
 }
 
-// A trailing slash makes open refuse a FIFO. Without it, os.OpenRoot waits
-// for a writer.
+// OpenRoot is os.OpenRoot, except that it refuses a FIFO. The trailing slash does
+// that. Without it, os.OpenRoot waits for a writer.
 func OpenRoot(path string) (*os.Root, error) {
 	if nonblocking != 0 && path != "" && !os.IsPathSeparator(path[len(path)-1]) {
 		path += "/"

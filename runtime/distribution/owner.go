@@ -166,8 +166,8 @@ func (s *storeAuthority) releaseIfDrainedLocked() {
 	}()
 }
 
-// Without the check, a zero digest names the directory of the Store.
 func releaseName(digest framevalue.Digest) (string, error) {
+	// A zero digest would name the directory of the Store.
 	if err := digest.Validate(); err != nil {
 		return "", fmt.Errorf("%w: a stored release has a digest: %w", frame.ErrInvalid, err)
 	}
@@ -189,12 +189,12 @@ func (s *storeAuthority) openRelease(digest framevalue.Digest) (*os.Root, error)
 	return s.openDirectory(name, info)
 }
 
-// OpenRoot opens only inner path elements as directories. Without the final
-// dot it would wait for the writer of a FIFO.
 func (s *storeAuthority) openDirectory(name string, expected fs.FileInfo) (*os.Root, error) {
 	if !expected.IsDir() {
 		return nil, fmt.Errorf("%w: %q is not a directory", ErrIntegrity, name)
 	}
+	// OpenRoot opens only inner path elements as directories. Without the final
+	// dot it would wait for the writer of a FIFO.
 	root, err := s.root.OpenRoot(name + "/.")
 	if err != nil {
 		return nil, err

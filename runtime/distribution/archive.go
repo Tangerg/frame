@@ -90,8 +90,6 @@ var (
 	errDamagedDirectory = fmt.Errorf("%w: the list of files in the archive is damaged", frame.ErrInvalid)
 )
 
-// zip.NewReader allocates an object for every entry, so the entries are counted
-// first.
 func (l Limits) openArchive(data []byte) (*zip.Reader, error) {
 	const endSignature = 0x06054b50
 	var end struct {
@@ -109,6 +107,8 @@ func (l Limits) openArchive(data []byte) (*zip.Reader, error) {
 	if err != nil || end.Signature != endSignature || end.CommentBytes != 0 || end.Disk != 0 || end.DirectoryDisk != 0 || end.Entries != end.DiskEntries || end.Entries == math.MaxUint16 || end.Offset == math.MaxUint32 || end.Size == math.MaxUint32 || uint64(end.Offset)+uint64(end.Size) != uint64(endOffset) {
 		return nil, errNotArchive
 	}
+	// zip.NewReader allocates an object for every entry, so the entries are
+	// counted first.
 	if int(end.Entries) > l.MaxEntries {
 		return nil, tooManyEntries(l.MaxEntries)
 	}

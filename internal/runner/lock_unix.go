@@ -13,8 +13,6 @@ import (
 
 const nonOwnerWritePermissions os.FileMode = 0022
 
-// In a sticky directory only the owner of the directory or of an entry can
-// replace the entry.
 func verifyAuthorityPath(path string) error {
 	for current := path; ; current = filepath.Dir(current) {
 		info, err := os.Lstat(current)
@@ -29,6 +27,8 @@ func verifyAuthorityPath(path string) error {
 		if uid != os.Geteuid() && (current == path || uid != 0) {
 			return fmt.Errorf("runner: %s belongs to another user", current)
 		}
+		// In a sticky directory only the owner of the directory or of an entry can
+		// replace the entry.
 		if info.Mode().Perm()&nonOwnerWritePermissions != 0 && (current == path || info.Mode()&os.ModeSticky == 0) {
 			return fmt.Errorf("runner: other users can write to %s", current)
 		}

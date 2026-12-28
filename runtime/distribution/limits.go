@@ -6,7 +6,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 )
 
-// A zero limit selects its default.
+// Limits bounds the size of a release. A zero field selects its default.
 type Limits struct {
 	MaxEntries          int
 	MaxExpandedBytes    int64

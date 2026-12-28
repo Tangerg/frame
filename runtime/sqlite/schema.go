@@ -47,10 +47,10 @@ func OpenSchema(ctx context.Context, path string, statements []string) (_ Databa
 	return database, nil
 }
 
-// SQLite does not wait for another writer when this statement leaves rollback
-// journaling. It fails at once, whatever busy_timeout says.
 func admitWAL(ctx context.Context, db *sql.DB) error {
 	limit := time.After(busyTimeout)
+	// SQLite does not wait for another writer when it leaves rollback journaling.
+	// It fails at once, whatever busy_timeout says.
 	for {
 		err := requestWAL(ctx, db)
 		if !databaseBusy(err) {

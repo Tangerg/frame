@@ -28,10 +28,10 @@ type HTTPConfig struct {
 	WebDirectory     string
 }
 
-// A JavaScript number cannot represent every 64-bit identity.
 type SubmissionView struct {
-	Store    string `json:"store"`
-	Owner    string `json:"owner"`
+	Store string `json:"store"`
+	Owner string `json:"owner"`
+	// A JavaScript number cannot represent every 64-bit sequence.
 	Sequence string `json:"sequence"`
 }
 

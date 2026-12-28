@@ -19,7 +19,7 @@ func TestFIFOIsRejectedBeforeReading(t *testing.T) {
 	testcheck.NoError(t, c.Fence(ctx, 1))
 	r := launchFixture(t, c, "fifo", 1, t.TempDir())
 	r.Command = filepath.Join(r.Directory, "pipe")
-	testcheck.NoError(t, syscall.Mkfifo(r.Command, 0600))
+	testcheck.NoError(t, syscall.Mkfifo(r.Command, 0o600))
 	o, err := c.Launch(ctx, r)
 	if err == nil || o.State != NotCreated {
 		t.Fatalf("fifo: %+v %v", o, err)
@@ -33,8 +33,8 @@ func TestRecordAdmissionDoesNotWaitForAWriter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			config := Config{Directory: t.TempDir()}
 			path := filepath.Join(config.Directory, name)
-			testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
-			testcheck.NoError(t, syscall.Mkfifo(path, 0600))
+			testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			testcheck.NoError(t, syscall.Mkfifo(path, 0o600))
 			done := make(chan error, 1)
 			go func() {
 				server, err := Open(config)

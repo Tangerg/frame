@@ -51,11 +51,11 @@ func TestStdioPeer(t *testing.T) {
 			case "invalid":
 				return &sdk.CallToolResult{StructuredContent: map[string]string{"n": "bad"}}, nil
 			case "wait":
-				if err := os.WriteFile(filepath.Join(dir, "entered"), nil, 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "entered"), nil, 0o600); err != nil {
 					return nil, err
 				}
 				<-ctx.Done()
-				if err := os.WriteFile(filepath.Join(dir, "canceled"), nil, 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "canceled"), nil, 0o600); err != nil {
 					return nil, err
 				}
 				return nil, ctx.Err()
@@ -66,7 +66,7 @@ func TestStdioPeer(t *testing.T) {
 	for _, name := range []string{"text", "secret"} {
 		server.AddTool(&sdk.Tool{Name: name, InputSchema: jsonv1.RawMessage(inputSchema)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			if name == "secret" {
-				_ = os.WriteFile(filepath.Join(dir, "leaked"), nil, 0600)
+				_ = os.WriteFile(filepath.Join(dir, "leaked"), nil, 0o600)
 			}
 			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: name}}}, nil
 		})
@@ -565,8 +565,13 @@ func TestApprovedPromptOnManagedStdio(t *testing.T) {
 		testcheck.NoError(t, err)
 		program, err := os.ReadFile(executable)
 		testcheck.NoError(t, err)
-		return managed.Program{Command: executable, ExecutableDigest: framevalue.Hash(program), Directory: dir,
-			Args: []string{"-test.run=^TestPromptPeer$"}, Env: append(os.Environ(), promptFixture+"=1")}
+		return managed.Program{
+			Command:          executable,
+			ExecutableDigest: framevalue.Hash(program),
+			Directory:        dir,
+			Args:             []string{"-test.run=^TestPromptPeer$"},
+			Env:              append(os.Environ(), promptFixture+"=1"),
+		}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) { verifyPrompt(t, ctx, svc) })
 }
 
@@ -624,8 +629,13 @@ func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 		testcheck.NoError(t, err)
 		program, err := os.ReadFile(executable)
 		testcheck.NoError(t, err)
-		return managed.Program{Command: executable, ExecutableDigest: framevalue.Hash(program), Directory: dir,
-			Args: []string{"-test.run=^TestTextResourcePeer$"}, Env: append(os.Environ(), resourceFixture+"=1")}
+		return managed.Program{
+			Command:          executable,
+			ExecutableDigest: framevalue.Hash(program),
+			Directory:        dir,
+			Args:             []string{"-test.run=^TestTextResourcePeer$"},
+			Env:              append(os.Environ(), resourceFixture+"=1"),
+		}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) {
 		call := func(member string, raw string) (framevalue.JSON, error) {
 			input, err := framevalue.ParseJSON([]byte(raw))

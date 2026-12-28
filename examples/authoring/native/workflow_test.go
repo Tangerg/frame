@@ -120,7 +120,7 @@ func TestAuthoredFileReaderRejectsAChangedSourceRevision(t *testing.T) {
 	workbench, config, output, reference, ctx := authorWorkbench(t)
 	prepared, err := workbench.Prepare(ctx)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, reference.Path), []byte("another revision"), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, reference.Path), []byte("another revision"), 0o600))
 	if view, err := prepared.Acquire(ctx, authorOwner(t), reference); !errors.Is(err, document.ErrSourceChanged) || view != nil {
 		t.Fatalf("FileReader consumed a different source revision: view=%v, %v", view, err)
 	}
@@ -139,10 +139,10 @@ func authorFiles(t *testing.T) (Configuration, string, document.DocumentRef) {
 	t.Helper()
 	config := Configuration{SourceDirectory: t.TempDir()}
 	template := []byte("<article>{{content}}</article>")
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, "template.html"), template, 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, "template.html"), template, 0o600))
 	config.Template = document.DocumentRef{Path: "template.html", Revision: framevalue.Hash(template)}
 	text := []byte("Memo\nHello <world>\n")
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, "memo.txt"), text, 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, "memo.txt"), text, 0o600))
 	return config, t.TempDir(), document.DocumentRef{Path: "memo.txt", Revision: framevalue.Hash(text)}
 }
 
@@ -176,7 +176,7 @@ func assertDirectoryEmpty(t *testing.T, path string) {
 
 func TestAuthoredConverterImportsFilesAndReturnsAnOwnedResource(t *testing.T) {
 	workbench, config, output, reference, ctx := authorWorkbench(t)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, config.Template.Path), []byte("changed"), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, config.Template.Path), []byte("changed"), 0o600))
 	prepared, err := workbench.Prepare(ctx)
 	testcheck.NoError(t, err)
 	view, err := prepared.Acquire(ctx, authorOwner(t), reference)
@@ -482,7 +482,7 @@ func TestFileReaderVerifiesEveryByteWithinTheSourceLimit(t *testing.T) {
 		text := strings.Repeat("a", split) + "原文"
 		text += strings.Repeat("b", maxSourceBytes-len(text))
 		for _, contents := range []string{"", text} {
-			testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600))
+			testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o600))
 			ref, err := reader.Reference(ctx, name)
 			testcheck.NoError(t, err)
 			if ref.Path != name || ref.Revision != framevalue.Hash([]byte(contents)) {
@@ -493,7 +493,7 @@ func TestFileReaderVerifiesEveryByteWithinTheSourceLimit(t *testing.T) {
 				t.Fatalf("read %d of %d bytes: %v", len(got), len(contents), err)
 			}
 		}
-		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text+"!"), 0600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text+"!"), 0o600))
 		_, err := reader.Reference(ctx, name)
 		testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized source was admitted")
 		got, err := reader.Read(ctx, document.DocumentRef{Path: name, Revision: framevalue.Hash([]byte(text))})

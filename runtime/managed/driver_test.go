@@ -75,7 +75,7 @@ func TestLocalProcessHelper(t *testing.T) {
 		return process.ServeStdio(context.Background(), process.Unit{
 			ID: "backend", Exports: map[string]frame.Capability{"echo": contract},
 			Prepare: func(ctx context.Context, setup process.Setup) (process.Prepared, error) {
-				if err := os.WriteFile(filepath.Join(directory, "prepared"), []byte("once"), 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(directory, "prepared"), []byte("once"), 0o600); err != nil {
 					return process.Prepared{}, err
 				}
 				if os.Getenv("FRAME_PROCESS_WAIT") == "1" {
@@ -102,7 +102,7 @@ func TestLocalProcessHelper(t *testing.T) {
 				}
 				return process.Prepared{Exports: map[string]frame.Service{"echo": echo},
 					Activate: func(context.Context) error {
-						return os.WriteFile(filepath.Join(directory, "activated"), []byte("once"), 0600)
+						return os.WriteFile(filepath.Join(directory, "activated"), []byte("once"), 0o600)
 					}}, nil
 			},
 		})
@@ -218,9 +218,9 @@ func TestLocalSupervisorLeavesReplacementDirectoryIntact(t *testing.T) {
 		testcheck.Check(t, os.Rename(original, journal))
 	})
 	t.Cleanup(restore)
-	testcheck.NoError(t, os.Mkdir(journal, 0700))
+	testcheck.NoError(t, os.Mkdir(journal, 0o700))
 	sentinel := filepath.Join(journal, "successor")
-	testcheck.NoError(t, os.WriteFile(sentinel, []byte("new owner"), 0600))
+	testcheck.NoError(t, os.WriteFile(sentinel, []byte("new owner"), 0o600))
 	closeErr := supervisor.Close(ctx)
 	contents, err := os.ReadFile(sentinel)
 	testcheck.NoError(t, err)

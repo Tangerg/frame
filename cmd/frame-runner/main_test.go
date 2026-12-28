@@ -39,7 +39,7 @@ func blockJournal(t *testing.T, directory string) func() {
 	journal := filepath.Join(directory, "attempts.json")
 	saved := filepath.Join(directory, "saved-attempts.json")
 	testcheck.NoError(t, os.Rename(journal, saved))
-	testcheck.NoError(t, os.Mkdir(journal, 0700))
+	testcheck.NoError(t, os.Mkdir(journal, 0o700))
 	restore := sync.OnceFunc(func() {
 		if err := os.Remove(journal); err != nil {
 			t.Error(err)

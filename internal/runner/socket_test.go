@@ -52,7 +52,7 @@ func TestSocketParentUsesTheOriginalPhysicalDirectory(t *testing.T) {
 
 func TestRunnerRejectsAuthorityDirectoryWithForeignWriters(t *testing.T) {
 	dir := t.TempDir()
-	testcheck.NoError(t, os.Chmod(dir, 0777))
+	testcheck.NoError(t, os.Chmod(dir, 0o777))
 	if s, err := Open(Config{Directory: dir}); err == nil {
 		_ = s.Close()
 		t.Fatal("accepted shared state directory")

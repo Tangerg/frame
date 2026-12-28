@@ -31,13 +31,16 @@ type definition struct {
 type fileRead struct {
 	Path string `json:"path"`
 }
+
 type document struct {
 	Path string `json:"path"`
 	Text string `json:"text"`
 }
+
 type textResult struct {
 	Text string `json:"text"`
 }
+
 type writeResult struct {
 	Saved bool `json:"saved"`
 }

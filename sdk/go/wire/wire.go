@@ -77,6 +77,7 @@ type Problem struct {
 }
 
 func (p *Problem) Error() string { return p.Code + ": " + p.Message }
+
 func (p *Problem) Is(target error) bool {
 	if p.Code == wire.Errors.Cancelled {
 		return target == context.Canceled || target == frame.ErrOutcomeUnknown

@@ -27,6 +27,7 @@ type (
 	anonymousScalar string
 	scalarEmbedding struct{ anonymousScalar }
 )
+
 type recursivePointer *recursivePointer
 type mutualPointerLeft *mutualPointerRight
 type mutualPointerRight *mutualPointerLeft

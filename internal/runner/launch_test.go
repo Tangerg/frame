@@ -97,7 +97,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 	image = append(image, bytes.Repeat([]byte{0}, preparationBytes)...)
 	directory := t.TempDir()
 	program := filepath.Join(directory, "slow-snapshot")
-	testcheck.NoError(t, os.WriteFile(program, image, 0700))
+	testcheck.NoError(t, os.WriteFile(program, image, 0o700))
 	config := Config{Directory: filepath.Join(directory, "runner"), MaxExecutableBytes: int64(len(image))}
 	server, err := Open(config)
 	testcheck.NoError(t, err)
@@ -313,7 +313,7 @@ func TestExitStaysOutstandingUntilItsReceiptIsStored(t *testing.T) {
 	receipt, err := exit.ExitReceipt()
 	testcheck.NoError(t, err)
 	receipts := filepath.Join(server.config.Directory, receiptDirectory)
-	testcheck.NoError(t, os.WriteFile(receipts, nil, 0600))
+	testcheck.NoError(t, os.WriteFile(receipts, nil, 0o600))
 	testcheck.Error(t, server.AcknowledgeExit(t.Context(), receipt), "acknowledged without a receipt")
 	if retained, err := server.Inspect(t.Context(), ref); err != nil || retained.ProofID != exit.ProofID {
 		t.Fatalf("failed handoff lost the original exit: %+v %v", retained, err)
@@ -624,7 +624,7 @@ func interruptJournal(t *testing.T, server *Server) func() {
 	path := filepath.Join(server.config.Directory, "attempts.json")
 	original := path + ".original"
 	testcheck.NoError(t, os.Rename(path, original))
-	if err := os.Mkdir(path, 0700); err != nil {
+	if err := os.Mkdir(path, 0o700); err != nil {
 		_ = os.Rename(original, path)
 		t.Fatal(err)
 	}
@@ -863,7 +863,7 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 			config := Config{Directory: t.TempDir()}
 			path := filepath.Join(config.Directory, journalFilename)
 			original := []byte(test.data)
-			testcheck.NoError(t, os.WriteFile(path, original, 0600))
+			testcheck.NoError(t, os.WriteFile(path, original, 0o600))
 			server, err := Open(config)
 			if server != nil {
 				_ = server.Close()
@@ -872,7 +872,7 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 			if current, err := os.ReadFile(path); err != nil || !bytes.Equal(current, original) {
 				t.Fatalf("refused journal was rewritten: %q %v", current, err)
 			}
-			testcheck.NoError(t, os.WriteFile(path, valid, 0600))
+			testcheck.NoError(t, os.WriteFile(path, valid, 0o600))
 			server, err = Open(config)
 			testcheck.ErrorIs(t, err, nil, "failed admission retained authority or rejected complete epoch zero")
 			testcheck.NoError(t, server.Close())
@@ -903,7 +903,7 @@ func TestOpenValidatesAttemptEpochBeforeRestoringWait(t *testing.T) {
 			}})
 			testcheck.NoError(t, err)
 			path := filepath.Join(config.Directory, journalFilename)
-			testcheck.NoError(t, os.WriteFile(path, original, 0600))
+			testcheck.NoError(t, os.WriteFile(path, original, 0o600))
 			server, err := Open(config)
 			if epoch > 1 {
 				if server != nil {

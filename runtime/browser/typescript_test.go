@@ -96,6 +96,7 @@ type modeledWireCode struct {
 
 func (modeledWireCode) JSONSchemaModel() any           { return "" }
 func (c modeledWireCode) MarshalJSON() ([]byte, error) { return json.Marshal(c.PrivateValue) }
+
 func (c *modeledWireCode) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, &c.PrivateValue)
 }
@@ -118,6 +119,7 @@ type nullableWireJSON struct{ raw jsontext.Value }
 
 func (nullableWireJSON) JSONSchemaModel() any           { return jsontext.Value{} }
 func (v nullableWireJSON) MarshalJSON() ([]byte, error) { return v.raw, nil }
+
 func (v *nullableWireJSON) UnmarshalJSON(raw []byte) error {
 	v.raw = append(v.raw[:0], raw...)
 	return nil
@@ -158,7 +160,7 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	t.Helper()
 	directory := t.TempDir()
 	for name, source := range map[string]string{"types.generated.ts": generated, "consumer.ts": consumer} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(source), 0600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(source), 0o600))
 	}
 	root, err := filepath.Abs("../..")
 	testcheck.NoError(t, err)
@@ -186,7 +188,7 @@ func checkTypeScriptConsumer(t *testing.T, generated, consumer string) {
 	data, err := json.Marshal(config)
 	testcheck.NoError(t, err)
 	path := filepath.Join(directory, "tsconfig.json")
-	testcheck.NoError(t, os.WriteFile(path, data, 0600))
+	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 	command := exec.CommandContext(t.Context(), filepath.Join(root, "node_modules", ".bin", "tsc"), "-p", path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated TypeScript consumer: %s\n%v\n%s", output, err, generated)
@@ -531,9 +533,9 @@ for (const id of ["item", ".", "..", "", "slash?/%", "空 格", "a+b&x=y#fragmen
 }
 `
 	directory := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "types.generated.ts"), []byte(out.String()), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "types.generated.ts"), []byte(out.String()), 0o600))
 	path := filepath.Join(directory, "consumer.mjs")
-	testcheck.NoError(t, os.WriteFile(path, []byte(consumer), 0600))
+	testcheck.NoError(t, os.WriteFile(path, []byte(consumer), 0o600))
 	command := exec.CommandContext(t.Context(), "node", "--import", "../../scripts/testdata/sdk-source.mjs", path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated HTTP boundary changed its source contract: %s\n%v", output, err)
@@ -627,6 +629,7 @@ type publishedNarrowedPhase struct{ value string }
 func (publishedNarrowedPhase) JSONSchemaModel() any           { return publishedPhase("") }
 func (publishedNarrowedPhase) JSONSchemaEnum() []string       { return []string{"ready", "closed"} }
 func (v publishedNarrowedPhase) MarshalJSON() ([]byte, error) { return json.Marshal(v.value) }
+
 func (v *publishedNarrowedPhase) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, &v.value)
 }
@@ -635,6 +638,7 @@ type publishedWrappedPhase struct{ inner publishedNarrowedPhase }
 
 func (publishedWrappedPhase) JSONSchemaModel() any           { return publishedNarrowedPhase{} }
 func (v publishedWrappedPhase) MarshalJSON() ([]byte, error) { return json.Marshal(v.inner.value) }
+
 func (v *publishedWrappedPhase) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, &v.inner.value)
 }
@@ -653,7 +657,7 @@ const closed: publishedWrappedPhase = "closed";
 void [admitted, draft, closed];
 `)
 	directory := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "types.generated.ts"), []byte(out.String()), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "types.generated.ts"), []byte(out.String()), 0o600))
 	const consumer = `import assert from "node:assert/strict";
 import {httpRequest} from "./types.generated.ts";
 assert.equal(httpRequest("phase", undefined).decode("ready"), "ready");
@@ -661,7 +665,7 @@ for (const invalid of ["draft", "closed", "invented", null, 42])
   assert.throws(() => httpRequest("phase", undefined).decode(invalid), TypeError);
 `
 	path := filepath.Join(directory, "consumer.mjs")
-	testcheck.NoError(t, os.WriteFile(path, []byte(consumer), 0600))
+	testcheck.NoError(t, os.WriteFile(path, []byte(consumer), 0o600))
 	if output, err := exec.CommandContext(t.Context(), "node", path).CombinedOutput(); err != nil {
 		t.Fatalf("generated enum admission changed its model: %s, %v", output, err)
 	}

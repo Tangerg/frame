@@ -32,6 +32,7 @@ type buildOutputGate struct {
 type unstartedBrowserDriver struct{}
 
 func (unstartedBrowserDriver) Profile() frame.Profile { return frame.BrowserJS }
+
 func (unstartedBrowserDriver) Prepare(context.Context, framehost.Setup) ([]frame.ExportValue, error) {
 	return nil, errors.New("no-op or refused update attempted browser preparation")
 }
@@ -45,16 +46,16 @@ func (g *buildOutputGate) Write(data []byte) (int, error) {
 func candidateFixture(t *testing.T) (string, string, candidate) {
 	t.Helper()
 	directory := t.TempDir()
-	testcheck.NoError(t, os.Mkdir(filepath.Join(directory, "dist"), 0700))
+	testcheck.NoError(t, os.Mkdir(filepath.Join(directory, "dist"), 0o700))
 	for name, data := range map[string]string{
 		"manifest.json": `{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"converter","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`,
 		"plugin.mjs":    "export const units = [];\n",
 		clientFile:      "export const client = {};\n",
 	} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", name), []byte(data), 0600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", name), []byte(data), 0o600))
 	}
 	npm := filepath.Join(directory, "build")
-	testcheck.NoError(t, os.WriteFile(npm, []byte("#!/bin/sh\nprintf 'built\\n'\ncp dist/* \"$6\"\n"), 0700))
+	testcheck.NoError(t, os.WriteFile(npm, []byte("#!/bin/sh\nprintf 'built\\n'\ncp dist/* \"$6\"\n"), 0o700))
 	captured, err := captureCandidate(t.Context(), filepath.Join(directory, "dist"))
 	testcheck.NoError(t, err)
 	return directory, npm, captured
@@ -97,7 +98,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	gate := &buildOutputGate{entered: make(chan struct{}), release: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(gate.release) })
 	t.Cleanup(release)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", "plugin.mjs"), []byte("export const units = [1];\n"), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", "plugin.mjs"), []byte("export const units = [1];\n"), 0o600))
 	originalRealm := unreachableRealm(errors.New("unexpected retirement dispatch"))
 	d := &development{host: host, owner: t.Context(), realm: originalRealm,
 		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
@@ -159,7 +160,7 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 	plugin := captured.artifact.Plugin()
 	*plugin = frame.Plugin{}
 	for _, path := range []string{module, client} {
-		testcheck.NoError(t, os.WriteFile(path, []byte("changed after capture"), 0600))
+		testcheck.NoError(t, os.WriteFile(path, []byte("changed after capture"), 0o600))
 	}
 	testcheck.Equal(t, captured.artifact.Plugin().Revision(), release, "an installation copy changed the captured release")
 	d := &development{realm: &realmProcess{candidate: captured}}
@@ -201,7 +202,7 @@ read -r request
 printf '%s\n' '{"id":1}'
 exit 7
 `
-	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
+	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0o600))
 	witnessed := make(chan struct{})
 	realm, err := startRealm("/bin/sh", script, captured, browser.Credentials{}, func() error { close(witnessed); return nil }, io.Discard)
 	testcheck.NoError(t, err)
@@ -227,7 +228,7 @@ printf '%s\n' '{"documentInProcess":true}'
 read -r request
 printf '%s\n' '{"id":2}'
 `
-	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
+	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0o600))
 	var witnessed atomic.Int32
 	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func() error {
 		witnessed.Add(1)
@@ -256,7 +257,7 @@ printf '%s\n' '{"id":1,"error":"runtime needs retry"}'
 read -r retry
 exit 7
 `
-	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
+	testcheck.NoError(t, os.WriteFile(script, []byte(code), 0o600))
 	realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func() error { return nil }, io.Discard)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, realm.open(bootstrap{}))
@@ -286,7 +287,7 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			script := filepath.Join(t.TempDir(), "coordinator")
 			code := fmt.Sprintf("read -r bootstrap\nprintf '%%s\\n' '%s'\nexit %d\n", tc.location, tc.exitCode)
-			testcheck.NoError(t, os.WriteFile(script, []byte(code), 0600))
+			testcheck.NoError(t, os.WriteFile(script, []byte(code), 0o600))
 			var witnessed atomic.Bool
 			realm, err := startRealm("/bin/sh", script, candidate{}, browser.Credentials{}, func() error {
 				witnessed.Store(true)

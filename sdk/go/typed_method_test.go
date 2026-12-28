@@ -115,6 +115,7 @@ func (r *unencodableReply) UnmarshalJSON(raw []byte) error {
 	*r = unencodableReply(decoded)
 	return nil
 }
+
 func (unencodableReply) MarshalJSON() ([]byte, error) { return nil, errReplyEncode }
 func (unencodableReply) JSONSchemaModel() any         { return "" }
 
@@ -229,6 +230,7 @@ func (i encodingCancellationInput) MarshalJSON() ([]byte, error) {
 	i.encode()
 	return []byte(`"content"`), nil
 }
+
 func (*encodingCancellationInput) UnmarshalJSON([]byte) error { return nil }
 func (encodingCancellationInput) JSONSchemaModel() any        { return "" }
 
@@ -270,6 +272,7 @@ func TestTypedCallerChecksCancellationAroundInputEncoding(t *testing.T) {
 type delayedMethodInput string
 
 func (i delayedMethodInput) MarshalJSON() ([]byte, error) { return json.Marshal(string(i)) }
+
 func (i *delayedMethodInput) UnmarshalJSON(raw []byte) error {
 	time.Sleep(2 * time.Second)
 	var text string
@@ -279,6 +282,7 @@ func (i *delayedMethodInput) UnmarshalJSON(raw []byte) error {
 	*i = delayedMethodInput(text)
 	return nil
 }
+
 func (delayedMethodInput) JSONSchemaModel() any { return "" }
 
 func TestTypedLocalMethodChecksCancellationAfterInputDecoding(t *testing.T) {

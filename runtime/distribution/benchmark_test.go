@@ -70,7 +70,7 @@ func archiveFixture(b *testing.B, fileCount, bytesPerFile int) (string, frameval
 		if _, err := random.Read(data); err != nil {
 			b.Fatal(err)
 		}
-		testcheck.NoError(b, os.WriteFile(filepath.Join(directory, name), data, 0600))
+		testcheck.NoError(b, os.WriteFile(filepath.Join(directory, name), data, 0o600))
 		manifest.Artifacts = append(manifest.Artifacts, Artifact{Path: name})
 		manifest.Units[0].Resources = append(manifest.Units[0].Resources, name)
 	}
@@ -78,7 +78,7 @@ func archiveFixture(b *testing.B, fileCount, bytesPerFile int) (string, frameval
 	release, err := Build(b.Context(), directory, manifest, &archive)
 	testcheck.NoError(b, err)
 	path := filepath.Join(b.TempDir(), "assets.zip")
-	testcheck.NoError(b, os.WriteFile(path, archive.Bytes(), 0600))
+	testcheck.NoError(b, os.WriteFile(path, archive.Bytes(), 0o600))
 	b.Logf("archive bytes = %d", archive.Len())
 	return path, framevalue.Hash(archive.Bytes()), release.Digest
 }

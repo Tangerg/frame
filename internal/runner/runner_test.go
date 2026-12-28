@@ -169,7 +169,7 @@ func TestFailedProcessCreationReleasesVerifiedExecutable(t *testing.T) {
 				data := []byte("not an executable format\n")
 				request.Command = filepath.Join(request.Directory, "invalid")
 				request.ExecutableDigest = framevalue.Hash(data)
-				testcheck.NoError(t, os.WriteFile(request.Command, data, 0700))
+				testcheck.NoError(t, os.WriteFile(request.Command, data, 0o700))
 			} else {
 				request.Directory = filepath.Join(request.Directory, "missing")
 			}
@@ -206,8 +206,8 @@ func TestChildWaitOwnsExecutableReleaseAndReportsCleanupFailure(t *testing.T) {
 			}
 			if refuseRemoval {
 				testcheck.NoError(t, os.Rename(paths[0], paths[0]+".held"))
-				testcheck.NoError(t, os.Mkdir(paths[0], 0700))
-				testcheck.NoError(t, os.WriteFile(filepath.Join(paths[0], "obstacle"), nil, 0600))
+				testcheck.NoError(t, os.Mkdir(paths[0], 0o700))
+				testcheck.NoError(t, os.WriteFile(filepath.Join(paths[0], "obstacle"), nil, 0o600))
 			}
 			observation, err := client.CloseAttempt(ctx, request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ProofID == "" {
@@ -307,7 +307,7 @@ const helperDiagnostic = "the helper explains itself"
 
 func TestRunnerProcessHelper(t *testing.T) {
 	if flag.Arg(0) == "report-environment" {
-		testcheck.NoError(t, os.WriteFile("observed", []byte(os.Getenv("FRAME_ENV_TEST_MARKER")), 0600))
+		testcheck.NoError(t, os.WriteFile("observed", []byte(os.Getenv("FRAME_ENV_TEST_MARKER")), 0o600))
 		return
 	}
 	switch os.Getenv("FRAME_RUNNER_HELPER") {
@@ -325,7 +325,7 @@ func TestRunnerProcessHelper(t *testing.T) {
 		}
 	case "echo":
 		fmt.Fprintln(os.Stderr, helperDiagnostic)
-		file, err := os.OpenFile(os.Getenv("FRAME_RUNNER_COUNT"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		file, err := os.OpenFile(os.Getenv("FRAME_RUNNER_COUNT"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
 			os.Exit(31)
 		}
@@ -659,7 +659,7 @@ func TestStateDirectoryOwnsTheAuthorityLock(t *testing.T) {
 	formerLock := filepath.Join(directory, "authority.lock")
 	_, err = os.Stat(formerLock)
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "authority still depends on an unlinkable lock file")
-	testcheck.NoError(t, os.WriteFile(formerLock, nil, 0600))
+	testcheck.NoError(t, os.WriteFile(formerLock, nil, 0o600))
 	testcheck.NoError(t, os.Remove(formerLock))
 	if replacement, err := Open(Config{Directory: directory}); err == nil {
 		_ = replacement.Close()

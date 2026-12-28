@@ -25,7 +25,7 @@ func TestUnconfirmedShutdownRetainsOriginalDirectoryWithoutObserver(t *testing.T
 		_, err = server.Launch(ctx, request)
 		testcheck.NoError(t, err)
 		testcheck.NoError(t, os.Rename(path, backup))
-		testcheck.NoError(t, os.Mkdir(path, 0700))
+		testcheck.NoError(t, os.Mkdir(path, 0o700))
 		restore := sync.OnceFunc(func() {
 			testcheck.Check(t, os.Remove(path))
 			testcheck.Check(t, os.Rename(backup, path))

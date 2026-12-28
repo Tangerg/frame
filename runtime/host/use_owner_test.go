@@ -784,6 +784,7 @@ type realmValueDriver struct {
 
 func (realmValueDriver) Profile() frame.Profile { return "test.realm-value" }
 func (d realmValueDriver) RealmBound() bool     { return d.bound }
+
 func (d realmValueDriver) Prepare(_ context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
 	return []frame.ExportValue{frame.Export("value", d.contract).Value(string(setup.Realm()))}, nil
 }
@@ -793,6 +794,7 @@ type realmUseProtection struct{}
 func (realmUseProtection) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
 	return framehost.Committed, nil
 }
+
 func (realmUseProtection) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
 	return nil
 }

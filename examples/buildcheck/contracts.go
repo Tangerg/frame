@@ -11,12 +11,14 @@ type Diagnostic struct {
 	Message  string `json:"message"`
 	Line     int    `json:"line"`
 }
+
 type Report struct {
 	Output      string       `json:"output"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
 	Failures    []string     `json:"failures"`
 	Trace       []string     `json:"trace"`
 }
+
 type Result struct {
 	Source SourceRevision `json:"source"`
 	Report
@@ -33,14 +35,17 @@ type PassMetadata struct {
 	Stage string `json:"stage"`
 	Order int    `json:"order"`
 }
+
 type AnalyzerMetadata struct {
 	Name     string `json:"name"`
 	Required bool   `json:"required"`
 }
+
 type FormatterMetadata struct {
 	Name     string `json:"name"`
 	Priority int    `json:"priority"`
 }
+
 type AroundMetadata struct {
 	Name  string `json:"name"`
 	Order int    `json:"order"`

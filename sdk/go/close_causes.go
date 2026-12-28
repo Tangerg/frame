@@ -45,6 +45,7 @@ func (e *closeCauseReport) merge(other *closeCauseReport) *closeCauseReport {
 }
 
 func (e *closeCauseReport) Error() string { return errors.Join(e.Unwrap()...).Error() }
+
 func (e *closeCauseReport) Unwrap() []error {
 	return lo.Map(e.causes, func(cause *closeCause, _ int) error { return cause })
 }
@@ -66,6 +67,7 @@ func newLocalCloseError(status closeStatus, additional []error, causes *closeCau
 }
 
 func (e *localCloseError) Error() string { return errors.Join(e.Unwrap()...).Error() }
+
 func (e *localCloseError) Unwrap() []error {
 	var causes []error
 	if status := e.status.err(); status != nil {

@@ -70,8 +70,12 @@ func TestRegistrationRequiresExactIdentityAfterShapeCompatibleChanges(t *testing
 		testcheck.NoError(t, err)
 		return contract
 	}
-	method := frame.MethodDescriptor{Name: "read", Kind: frame.Query,
-		Input: jsontext.Value(`{"type":"string","enum":["text"]}`), Output: jsontext.Value(`{"type":"string","enum":["plain"]}`)}
+	method := frame.MethodDescriptor{
+		Name:   "read",
+		Kind:   frame.Query,
+		Input:  jsontext.Value(`{"type":"string","enum":["text"]}`),
+		Output: jsontext.Value(`{"type":"string","enum":["plain"]}`),
+	}
 	before := capability(method)
 	method.Input = jsontext.Value(`{"type":"string","enum":["text","html"]}`)
 	expanded := capability(method)
@@ -522,10 +526,12 @@ type exportBatchDriver struct {
 }
 
 func (*exportBatchDriver) Profile() frame.Profile { return "test.export-validator" }
+
 func (d *exportBatchDriver) Prepare(_ context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
 	_, err := setup.Cleanup("original driver resource", func() error { d.cleanups.Add(1); return nil })
 	return d.output, err
 }
+
 func (d *exportBatchDriver) ValidateExport(value frame.ExportValue) error {
 	return d.validate(value)
 }

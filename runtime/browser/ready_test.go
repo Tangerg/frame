@@ -125,9 +125,11 @@ var readyMetadataBoundary func()
 type foldedMetadata string
 
 func (foldedMetadata) JSONSchemaModel() any { return "" }
+
 func (m foldedMetadata) MarshalJSON() ([]byte, error) {
 	return jsonv1.Marshal(string(m))
 }
+
 func (m *foldedMetadata) UnmarshalJSON(raw []byte) error {
 	var decoded string
 	if err := jsonv1.Unmarshal(raw, &decoded); err != nil {
@@ -140,9 +142,11 @@ func (m *foldedMetadata) UnmarshalJSON(raw []byte) error {
 type boundaryMetadata string
 
 func (boundaryMetadata) JSONSchemaModel() any { return "" }
+
 func (m boundaryMetadata) MarshalJSON() ([]byte, error) {
 	return jsonv1.Marshal(string(m))
 }
+
 func (m *boundaryMetadata) UnmarshalJSON(raw []byte) error {
 	var decoded string
 	if err := jsonv1.Unmarshal(raw, &decoded); err != nil {
@@ -363,6 +367,7 @@ type otherDriver struct{ called *atomic.Bool }
 
 func (otherDriver) Profile() frame.Profile { return "other-profile" }
 func (otherDriver) RealmBound() bool       { return true }
+
 func (d otherDriver) Prepare(context.Context, framehost.Setup) ([]frame.ExportValue, error) {
 	d.called.Store(true)
 	return nil, errors.New("setup of another driver dispatched")

@@ -377,6 +377,7 @@ func (s *pausedInstallationStore) CommitInstallation(context.Context, framehost.
 	}
 	return framehost.Committed, nil
 }
+
 func (*pausedInstallationStore) Installations(context.Context) ([]framehost.InstallationRecord, error) {
 	return nil, nil
 }
@@ -516,6 +517,7 @@ type acceptedProtection struct{}
 func (acceptedProtection) ApproveUse(context.Context, framehost.UseApproval) (framehost.CommitState, error) {
 	return framehost.Committed, nil
 }
+
 func (acceptedProtection) SettleUse(context.Context, framehost.UseApproval, frame.ReleaseProof) error {
 	return nil
 }
@@ -525,6 +527,7 @@ type acceptedInstallations struct{}
 func (acceptedInstallations) CommitInstallation(context.Context, framehost.InstallationChange) (framehost.CommitState, error) {
 	return framehost.Committed, nil
 }
+
 func (acceptedInstallations) Installations(context.Context) ([]framehost.InstallationRecord, error) {
 	return nil, nil
 }
@@ -600,6 +603,7 @@ type resultStore struct {
 func (s resultStore) CommitInstallation(context.Context, framehost.InstallationChange) (framehost.CommitState, error) {
 	return s.state, s.err
 }
+
 func (s resultStore) Installations(context.Context) ([]framehost.InstallationRecord, error) {
 	return nil, nil
 }

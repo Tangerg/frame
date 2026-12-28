@@ -49,6 +49,8 @@ func generate(root string) error {
 	if err != nil {
 		return err
 	}
+	const versionSource = "// Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.\n\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n"
+	release := fmt.Appendf(nil, versionSource, "v"+version, module.Go.Version, module.Module.Mod.Path)
 	projections := []struct {
 		path string
 		body []byte
@@ -57,9 +59,7 @@ func generate(root string) error {
 		{"sdk/typescript/src/author.generated.ts", sdk.Bytes()},
 		{"runtime/typescript/src/protocol.generated.ts", types.Bytes()},
 		{"sdk/typescript/src/node/profile.generated.ts", node.Bytes()},
-		{"cmd/frame/version.generated.go", fmt.Appendf(nil,
-			"// Code generated from sdk/typescript/package.json and go.mod; DO NOT EDIT.\n\npackage main\n\nconst artifactVersion = %q\nconst artifactGoVersion = %q\nconst artifactModule = %q\n",
-			"v"+version, module.Go.Version, module.Module.Mod.Path)},
+		{"cmd/frame/version.generated.go", release},
 	}
 	for _, projection := range projections {
 		if err := localfile.WriteGenerated(filepath.Join(root, projection.path), projection.body); err != nil {

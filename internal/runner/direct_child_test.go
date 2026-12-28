@@ -65,7 +65,7 @@ func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
 	request.Env = append(os.Environ(), stderrDescendantMode+"=parent")
 	release := filepath.Join(directory, "release")
 	t.Cleanup(func() {
-		_ = os.WriteFile(release, nil, 0600)
+		_ = os.WriteFile(release, nil, 0o600)
 		if data, err := os.ReadFile(filepath.Join(directory, "descendant")); err == nil {
 			if pid, err := strconv.Atoi(string(data)); err == nil {
 				_ = syscall.Kill(pid, syscall.SIGKILL)
@@ -103,7 +103,7 @@ func TestStderrDescendantHelper(t *testing.T) {
 		child.Env = append(os.Environ(), stderrDescendantMode+"=descendant")
 		child.Stderr = os.Stderr
 		testcheck.NoError(t, child.Start())
-		if err := os.WriteFile("descendant", []byte(strconv.Itoa(child.Process.Pid)), 0600); err != nil {
+		if err := os.WriteFile("descendant", []byte(strconv.Itoa(child.Process.Pid)), 0o600); err != nil {
 			_ = child.Process.Kill()
 			_ = child.Wait()
 			t.Fatal(err)

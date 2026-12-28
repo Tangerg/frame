@@ -220,6 +220,7 @@ func (f *featureGo) number(position typePosition) string {
 	}
 	return goValueImport + ".Number"
 }
+
 func (f *featureGo) opaque(position typePosition) string {
 	f.usesValue = true
 	if position == definitionPosition {

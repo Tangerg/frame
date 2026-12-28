@@ -409,7 +409,7 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 			testcheck.ErrorIs(t, app.Close(closing), frame.ErrUnconfirmedRelease, "shutdown discarded the known result")
 			_, err = database.ExecContext(ctx, `DROP TRIGGER refuse_task_settlement`)
 			testcheck.NoError(t, err)
-			testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed after original execution"), 0600))
+			testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed after original execution"), 0o600))
 			switch scenario.settle {
 			case "run":
 				task, err = app.Run(ctx, id)

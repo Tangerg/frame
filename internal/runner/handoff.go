@@ -37,6 +37,7 @@ func (r ExitReceipt) Validate() error {
 	}
 	return cmp.Or(r.AttemptRef.Validate(), frame.ValidateName("proof ID", r.ProofID))
 }
+
 func (r ExitReceipt) matches(o Observation) bool {
 	return o.AttemptRef == r.AttemptRef && o.State == r.State && o.ProofID == r.ProofID
 }

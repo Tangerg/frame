@@ -412,7 +412,7 @@ func TestInstallToolArchive(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer store.Close(ctx)
 	root := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "backend"), []byte("fixture"), 0700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "backend"), []byte("fixture"), 0o700))
 	variant := distribution.Variant{OS: runtime.GOOS, Arch: runtime.GOARCH, Path: "backend"}
 	for i, tc := range []struct {
 		name     string
@@ -428,7 +428,7 @@ func TestInstallToolArchive(t *testing.T) {
 			_, err := distribution.Build(ctx, root, manifest, &archive)
 			testcheck.NoError(t, err)
 			path := filepath.Join(t.TempDir(), "plugin.zip")
-			testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
+			testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0o600))
 			digest := framevalue.Hash(archive.Bytes())
 			lease, err := store.ImportArchive(ctx, path, new(digest), nil)
 			testcheck.NoError(t, err)

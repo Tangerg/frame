@@ -716,6 +716,7 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 type cleanupProtocol struct{ connection *cleanupConnection }
 
 func (cleanupProtocol) Profile() frame.Profile { return frame.LocalProcess }
+
 func (p cleanupProtocol) Prepare(setup framehost.Setup, metadata transport.ExportMetadata, _ int) (transport.Connection, error) {
 	for _, export := range setup.Unit().Exports {
 		capability, err := setup.Capability(export.Contract)
@@ -752,6 +753,7 @@ func (c *cleanupConnection) Connect(ctx context.Context, channel io.ReadWriteClo
 	}
 	return c.values, nil
 }
+
 func (c *cleanupConnection) Close(ctx context.Context) error {
 	c.closes.Add(1)
 	if c.started != nil {

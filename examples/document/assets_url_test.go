@@ -24,7 +24,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
 			if err == nil && entry.IsDir() {
-				return os.Chmod(path, 0700)
+				return os.Chmod(path, 0o700)
 			}
 			return err
 		})
@@ -40,7 +40,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	source := t.TempDir()
 	manifest := distribution.Manifest{Package: "test.module-url", Version: "1"}
 	for _, name := range []string{"preview#hash.js", "preview%20literal.js", "preview%escape.js"} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(source, name), []byte(name), 0600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(source, name), []byte(name), 0o600))
 		manifest.Artifacts = append(manifest.Artifacts, distribution.Artifact{Path: name})
 		manifest.Units = append(manifest.Units, distribution.Unit{ID: frame.UnitID(name), Profile: frame.BrowserJS, Module: &distribution.Module{Entry: name}})
 	}
@@ -48,7 +48,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	_, err = distribution.Build(t.Context(), source, manifest, &archive)
 	testcheck.NoError(t, err)
 	archivePath := filepath.Join(directory, "plugin.zip")
-	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0600))
+	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0o600))
 	lease, err := store.ImportArchive(t.Context(), archivePath, new(framevalue.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)
 	release := lease.Snapshot()

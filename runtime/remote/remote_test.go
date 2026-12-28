@@ -575,7 +575,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	}, &archive)
 	testcheck.NoError(t, err)
 	archivePath := filepath.Join(t.TempDir(), "workers.zip")
-	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0600))
+	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0o600))
 	first := serve(frame.UnitRef{ReleaseRef: frame.ReleaseRef{InstallationID: "east", Release: release.Digest}, UnitID: unitID}, "east")
 	second := serve(frame.UnitRef{ReleaseRef: frame.ReleaseRef{InstallationID: "west", Release: release.Digest}, UnitID: unitID}, "west")
 	replacement := serve(second.target.Unit, "west after rotation")

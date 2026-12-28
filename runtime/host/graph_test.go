@@ -479,12 +479,10 @@ func TestPlanRejectsChoicesOutsideItsDependencyGraph(t *testing.T) {
 		t.Fatal("planning executed plugin code")
 		return nil, nil
 	}
+	optional := []frame.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Optional: true}}
 	plugin := installNative(t, host, "consumer",
 		frame.Unit{Declaration: frame.UnitDeclaration{ID: "root", Profile: frame.NativeGo}, Setup: setup},
-		frame.Unit{Declaration: frame.UnitDeclaration{
-			ID: "unreached", Profile: frame.NativeGo,
-			Imports: []frame.ImportDeclaration{{Slot: "input", Contract: input.Ref(), Optional: true}},
-		}, Setup: setup},
+		frame.Unit{Declaration: frame.UnitDeclaration{ID: "unreached", Profile: frame.NativeGo, Imports: optional}, Setup: setup},
 	)
 	root := frame.UnitRef{InstallationID: "consumer", Release: plugin.Revision(), UnitID: "root"}
 	unreached := root

@@ -16,6 +16,7 @@ import (
 const openRealmAttempts = attemptRecords + `
 	JOIN frame_realms ON frame_realms.id=frame_attempts.realm
 	WHERE frame_attempts.proof IS NULL`
+
 const openRealmUses = useRecords + `
 	JOIN frame_realms ON frame_realms.id=frame_use_approvals.realm
 	WHERE frame_use_approvals.proof IS NULL`

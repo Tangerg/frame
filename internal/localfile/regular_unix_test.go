@@ -16,7 +16,7 @@ import (
 
 func TestFIFORefusedWithoutWaitingForWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "source")
-	testcheck.NoError(t, syscall.Mkfifo(path, 0600))
+	testcheck.NoError(t, syscall.Mkfifo(path, 0o600))
 	for _, open := range []struct {
 		name string
 		call func() (io.Closer, error)
@@ -49,7 +49,7 @@ func TestFIFORefusedWithoutWaitingForWriter(t *testing.T) {
 
 func TestSyncDirectoryRefusesARegularFile(t *testing.T) {
 	dir := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0o600))
 	root, err := OpenRoot(dir)
 	testcheck.NoError(t, err)
 	defer root.Close()

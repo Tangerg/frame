@@ -22,14 +22,20 @@ var wireHelpers = []struct {
 	jsonImports  []string
 }{
 	{name: "isJSONNumber", jsonImports: []string{"isJSONNumber"}},
-	{name: "wireInteger", jsonImports: []string{"compareJSONNumbers", "isJSONInteger", "isJSONNumber"}, source: `
+	{
+		name:        "wireInteger",
+		jsonImports: []string{"compareJSONNumbers", "isJSONInteger", "isJSONNumber"},
+		source: `
 function wireInteger(value: unknown, minimum: bigint, maximum: bigint): true | string {
   return isJSONNumber(value) && isJSONInteger(value) &&
     compareJSONNumbers(value, minimum) >= 0 && compareJSONNumbers(value, maximum) <= 0 ||
     " is not an integer from " + minimum + " to " + maximum;
 }
-`},
-	{name: "wireObject", source: `
+`,
+	},
+	{
+		name: "wireObject",
+		source: `
 function wireObject(fields: readonly [name: string, check: WireCheck, optional?: "optional"][]): WireCheck {
   const names = new Set(fields.map(([name]) => name));
   return (value) => {
@@ -45,8 +51,11 @@ function wireObject(fields: readonly [name: string, check: WireCheck, optional?:
     return true;
   };
 }
-`},
-	{name: "wireArray", source: `
+`,
+	},
+	{
+		name: "wireArray",
+		source: `
 function wireArray(value: unknown, check: WireCheck, length?: number): true | string {
   if (!Array.isArray(value)) return " is not an array";
   if (length !== undefined && value.length !== length) return " does not have " + length + " items";
@@ -56,8 +65,12 @@ function wireArray(value: unknown, check: WireCheck, length?: number): true | st
   }
   return true;
 }
-`},
-	{name: "wireMap", jsonImports: []string{"isJSONObject"}, source: `
+`,
+	},
+	{
+		name:        "wireMap",
+		jsonImports: []string{"isJSONObject"},
+		source: `
 function wireMap(value: unknown, check: WireCheck): true | string {
   if (!isJSONObject(value)) return " is not an object";
   for (const key of Object.keys(value)) {
@@ -66,7 +79,8 @@ function wireMap(value: unknown, check: WireCheck): true | string {
   }
   return true;
 }
-`},
+`,
+	},
 }
 
 func (e *Emitter) callHelper(name string, arguments ...string) string {

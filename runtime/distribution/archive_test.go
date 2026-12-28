@@ -65,8 +65,8 @@ func TestBuildRejectsReservedNamespaceBeforePublication(t *testing.T) {
 	for _, name := range []string{"MANIFEST.JSON", "Manifest.Json", "manifest.json/entry"} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, filepath.FromSlash(name))
-		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
-		testcheck.NoError(t, os.WriteFile(path, []byte("artifact"), 0600))
+		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		testcheck.NoError(t, os.WriteFile(path, []byte("artifact"), 0o600))
 		manifest := Manifest{Package: "demo", Version: "1", Artifacts: []Artifact{{Path: name}}}
 		var out bytes.Buffer
 		if _, err := Build(t.Context(), dir, manifest, &out); !errors.Is(err, frame.ErrInvalid) || out.Len() != 0 {
@@ -93,7 +93,7 @@ func TestReimportFinishesInterruptedSeal(t *testing.T) {
 	store := storeFixture(t, nil)
 	release := installArchive(t, store, archive)
 	tree := filepath.Join(store.directory, release.Digest.String())
-	testcheck.NoError(t, os.Chmod(tree, 0700))
+	testcheck.NoError(t, os.Chmod(tree, 0o700))
 	restored := installArchive(t, store, archive)
 	testcheck.Equal(t, restored.Digest, release.Digest, "release changed on reimport")
 	_, err := store.Inspect(t.Context(), release.Digest)

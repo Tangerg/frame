@@ -160,7 +160,7 @@ func ValidationPlugin(contracts Contracts) (*frame.Plugin, error) {
 			Exports: []frame.ExportDeclaration{title.Declaration()},
 		},
 		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
-			return []frame.ExportValue{title.Value(ValidatorMetadata{Name: titleRuleName, Order: defaultTitleValidationOrder}, Validator(func(ctx context.Context, converted Converted) ([]Diagnostic, error) {
+			validate := Validator(func(ctx context.Context, converted Converted) ([]Diagnostic, error) {
 				if err := frame.ContextError(ctx); err != nil {
 					return nil, err
 				}
@@ -168,7 +168,8 @@ func ValidationPlugin(contracts Contracts) (*frame.Plugin, error) {
 					return []Diagnostic{{Rule: titleRuleName, Message: "document has no level-one heading"}}, nil
 				}
 				return nil, nil
-			}))}, nil
+			})
+			return []frame.ExportValue{title.Value(ValidatorMetadata{Name: titleRuleName, Order: defaultTitleValidationOrder}, validate)}, nil
 		},
 	}
 	return frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(validationRevision)), Units: []frame.Unit{unit}})

@@ -81,7 +81,7 @@ func TestCloseJoinsAcceptedIOAndLeasesAfterItsOnlyWaiterCancels(t *testing.T) {
 	testcheck.NoError(t, err)
 	closing := store
 	archive := filepath.Join(t.TempDir(), "package.zip")
-	testcheck.NoError(t, os.WriteFile(archive, data, 0600))
+	testcheck.NoError(t, os.WriteFile(archive, data, 0o600))
 	type result struct {
 		lease Lease
 		err   error
@@ -178,8 +178,8 @@ func TestOriginalDirectoryReplacementAndParentSymlinkFenceEveryAccess(t *testing
 			if replacement == "parent-symlink" {
 				testcheck.NoError(t, os.Symlink(moved, parent))
 			} else {
-				testcheck.NoError(t, os.MkdirAll(directory, 0700))
-				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "unrelated"), []byte("untouched"), 0600))
+				testcheck.NoError(t, os.MkdirAll(directory, 0o700))
+				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "unrelated"), []byte("untouched"), 0o600))
 			}
 			_, err = lease.Read(t.Context(), "theme.css")
 			testcheck.ErrorIs(t, err, ErrIntegrity, "lease followed a replaced directory")
@@ -207,9 +207,9 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 	testcheck.NoError(t, err)
 	for _, name := range []string{".stage-interrupted", ".retiring-interrupted"} {
 		child := filepath.Join(directory, name)
-		testcheck.NoError(t, os.MkdirAll(child, 0700))
-		testcheck.NoError(t, os.WriteFile(filepath.Join(child, "retained"), []byte("private incomplete operation"), 0400))
-		testcheck.NoError(t, os.Chmod(child, 0500))
+		testcheck.NoError(t, os.MkdirAll(child, 0o700))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(child, "retained"), []byte("private incomplete operation"), 0o400))
+		testcheck.NoError(t, os.Chmod(child, 0o500))
 	}
 	_, err = Open(ownerConfig(directory))
 	testcheck.ErrorIs(t, err, framehost.ErrInUse, "second owner performed recovery")
@@ -218,7 +218,7 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 	}
 	closeStore(t, store)
 	public := framevalue.Hash([]byte("public release")).String()
-	testcheck.NoError(t, os.Mkdir(filepath.Join(directory, public), 0700))
+	testcheck.NoError(t, os.Mkdir(filepath.Join(directory, public), 0o700))
 	resumed, err := Open(ownerConfig(directory))
 	testcheck.NoError(t, err)
 	for _, name := range []string{".stage-interrupted", ".retiring-interrupted"} {
@@ -230,7 +230,7 @@ func TestRecoveryReclaimsPrivateOperationsOnlyAfterExclusiveOwnership(t *testing
 	}
 	closeStore(t, resumed)
 	outside := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(outside, "marker"), []byte("outside"), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(outside, "marker"), []byte("outside"), 0o600))
 	testcheck.NoError(t, os.Symlink(outside, filepath.Join(directory, ".stage-malicious")))
 	_, err = Open(ownerConfig(directory))
 	testcheck.ErrorIs(t, err, ErrIntegrity, "recovery followed a staging symlink")

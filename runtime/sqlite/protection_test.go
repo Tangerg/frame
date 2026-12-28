@@ -516,7 +516,7 @@ func TestProtectionCommitUncertaintyStillFencesStore(t *testing.T) {
 
 func TestConfirmedRollbackCannotClearDatabaseCorruption(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "corrupt.db")
-	testcheck.NoError(t, os.WriteFile(path, []byte(strings.Repeat("not a SQLite database", 8)), 0600))
+	testcheck.NoError(t, os.WriteFile(path, []byte(strings.Repeat("not a SQLite database", 8)), 0o600))
 	db, err := sql.Open("sqlite", path)
 	testcheck.NoError(t, err)
 	defer db.Close()

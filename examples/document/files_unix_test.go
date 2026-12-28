@@ -17,8 +17,8 @@ func TestReferenceAndConversionShareTheAdmittedFileRoot(t *testing.T) {
 	testcheck.NoError(t, err)
 	directory := config.DocumentsDirectory
 	testcheck.NoError(t, os.Rename(directory, directory+"-original"))
-	testcheck.NoError(t, os.Mkdir(directory, 0700))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "hello.md"), []byte("# Replacement\n"), 0600))
+	testcheck.NoError(t, os.Mkdir(directory, 0o700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "hello.md"), []byte("# Replacement\n"), 0o600))
 	queued, _, err := app.Queue(ctx, "after-move", "hello.md")
 	if err != nil || queued.Definition.Source != original.Definition.Source {
 		t.Fatalf("reference escaped the original directory: %+v, %v", queued.Definition.Source, err)

@@ -246,7 +246,10 @@ type queuedContext struct {
 	observe func()
 }
 
-func (q queuedContext) Done() <-chan struct{} { q.observe(); return q.Context.Done() }
+func (q queuedContext) Done() <-chan struct{} {
+	q.observe()
+	return q.Context.Done()
+}
 
 func TestCancelQueuedWriteKeepsActiveSenderAndReader(t *testing.T) {
 	from, to := net.Pipe()
@@ -673,7 +676,7 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	}, &archive)
 	testcheck.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "mcp.zip")
-	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
+	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0o600))
 	lease, err := store.ImportArchive(ctx, path, new(framevalue.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)
 	defer lease.Close()

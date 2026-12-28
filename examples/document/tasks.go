@@ -74,6 +74,7 @@ type TaskResult struct {
 	Diagnostics []Diagnostic        `json:"diagnostics"`
 	Publication *PublicationReceipt `json:"publication,omitempty"`
 }
+
 type Task struct {
 	Submission sqlite.SubmissionID `json:"submission"`
 	Definition TaskDefinition      `json:"definition"`

@@ -21,6 +21,7 @@ func (r EventRoute) Source() frame.ExportRef {
 	}
 	return r.route.source
 }
+
 func (r EventRoute) Receiver() frame.ExportRef {
 	if r.route == nil {
 		return frame.ExportRef{}

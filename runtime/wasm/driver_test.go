@@ -166,7 +166,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	})
 	testcheck.NoError(t, host.Register(contract))
 	root := t.TempDir()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(root, guestEntry), module, 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, guestEntry), module, 0o600))
 	var archive bytes.Buffer
 	_, err = distribution.Build(ctx, root, distribution.Manifest{
 		Package: "examples.wasm", Version: "1",
@@ -178,7 +178,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	}, &archive)
 	testcheck.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "plugin.zip")
-	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
+	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0o600))
 	lease, err := store.ImportArchive(ctx, path, new(framevalue.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)
 	imported = lease.Snapshot().Digest
@@ -216,7 +216,7 @@ func TestWASIArchiveRunsWithoutAmbientAuthority(t *testing.T) {
 	use, err := app.acquire()
 	testcheck.NoError(t, err)
 	file := filepath.Join(t.TempDir(), "host-document.txt")
-	testcheck.NoError(t, os.WriteFile(file, []byte("private fixture"), 0600))
+	testcheck.NoError(t, os.WriteFile(file, []byte("private fixture"), 0o600))
 	const env = "FRAME_WASI_HOST_FIXTURE"
 	t.Setenv(env, "private fixture")
 	var listen net.ListenConfig

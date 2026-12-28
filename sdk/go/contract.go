@@ -30,6 +30,7 @@ const (
 func (ContractKind) JSONSchemaEnum() []string {
 	return []string{string(ServiceKind), string(PointKind), string(EventKind)}
 }
+
 func (ContractMode) JSONSchemaEnum() []string {
 	return []string{string(NativeMode), string(PortableMode)}
 }

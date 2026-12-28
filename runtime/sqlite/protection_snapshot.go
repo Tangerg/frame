@@ -24,6 +24,7 @@ type ProtectionScope struct {
 }
 
 var unitSourcePath = "$." + wireMember[framehost.UnitBinding]("Source")
+
 var observedRelease = `json_extract(unit.value,'` + unitSourcePath + `.` + wireMember[frame.UnitRef]("InstallationID") + `')=?3
 	AND json_extract(unit.value,'` + unitSourcePath + `.` + wireMember[frame.UnitRef]("Release") + `')=?4`
 

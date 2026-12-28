@@ -22,11 +22,11 @@ func TestReplacedDirectoryCannotBlockReleaseAdmission(t *testing.T) {
 	defer root.Close()
 	const name = "staged"
 	path := filepath.Join(dir, name)
-	testcheck.NoError(t, os.Mkdir(path, 0700))
+	testcheck.NoError(t, os.Mkdir(path, 0o700))
 	expected, err := root.Stat(name)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.Rename(path, path+".original"))
-	testcheck.NoError(t, syscall.Mkfifo(path, 0600))
+	testcheck.NoError(t, syscall.Mkfifo(path, 0o600))
 
 	store := storeAuthority{root: root}
 	ctx := t.Context()
@@ -35,24 +35,38 @@ func TestReplacedDirectoryCannotBlockReleaseAdmission(t *testing.T) {
 		open func() error
 		want error
 	}{
-		{"capture", func() error {
-			_, err := Capture(ctx, path, Manifest{}, Limits{})
-			return err
-		}, syscall.ENOTDIR},
-		{"walk", func() error {
-			_, err := (pathInventory{}).readDirectory(ctx, root, name, expected, DefaultLimits().MaxEntries)
-			return err
-		}, ErrIntegrity},
-		{"seal", func() error {
-			return sealEntry(root, name, expected, sealedDirectoryMode)
-		}, ErrIntegrity},
-		{"reopen", func() error {
-			child, err := store.openDirectory(name, expected)
-			if child != nil {
-				child.Close()
-			}
-			return err
-		}, syscall.ENOTDIR},
+		{
+			name: "capture",
+			open: func() error {
+				_, err := Capture(ctx, path, Manifest{}, Limits{})
+				return err
+			},
+			want: syscall.ENOTDIR,
+		},
+		{
+			name: "walk",
+			open: func() error {
+				_, err := (pathInventory{}).readDirectory(ctx, root, name, expected, DefaultLimits().MaxEntries)
+				return err
+			},
+			want: ErrIntegrity,
+		},
+		{
+			name: "seal",
+			open: func() error { return sealEntry(root, name, expected, sealedDirectoryMode) },
+			want: ErrIntegrity,
+		},
+		{
+			name: "reopen",
+			open: func() error {
+				child, err := store.openDirectory(name, expected)
+				if child != nil {
+					child.Close()
+				}
+				return err
+			},
+			want: syscall.ENOTDIR,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			done := make(chan error, 1)

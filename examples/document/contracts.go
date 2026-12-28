@@ -43,22 +43,27 @@ type Converted struct {
 	HTML  string `json:"html"`
 	Title string `json:"title"`
 }
+
 type Diagnostic struct {
 	Rule    string `json:"rule"`
 	Message string `json:"message"`
 }
+
 type ConverterMetadata struct {
 	Format   string `json:"format"`
 	Priority int    `json:"priority"`
 }
+
 type ValidatorMetadata struct {
 	Name  string `json:"name"`
 	Order int    `json:"order"`
 }
+
 type PreviewMetadata struct {
 	Format   string `json:"format"`
 	Priority int    `json:"priority"`
 }
+
 type Converter func(context.Context, DocumentRef) (Converted, error)
 type Validator func(context.Context, Converted) ([]Diagnostic, error)
 

@@ -14,9 +14,9 @@ func TestTemporaryDevelopmentStateLeavesReplacementIntact(t *testing.T) {
 	path := state.path
 	original := path + "-original"
 	testcheck.NoError(t, os.Rename(path, original))
-	testcheck.NoError(t, os.Mkdir(path, 0700))
+	testcheck.NoError(t, os.Mkdir(path, 0o700))
 	sentinel := filepath.Join(path, "successor")
-	testcheck.NoError(t, os.WriteFile(sentinel, []byte("second owner"), 0600))
+	testcheck.NoError(t, os.WriteFile(sentinel, []byte("second owner"), 0o600))
 	releaseErr := state.release(nil)
 	content, err := os.ReadFile(sentinel)
 	testcheck.NoError(t, err)

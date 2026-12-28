@@ -54,6 +54,7 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run(ctx context.Context, args []string, output io.Writer) error {
 	if err := frame.ContextError(ctx); err != nil {
 		return err

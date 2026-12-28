@@ -62,6 +62,7 @@ func (c failedAttachConnection) Write(data []byte) (int, error) {
 	}
 	return len(data), nil
 }
+
 func (failedAttachConnection) Close() error                     { return nil }
 func (failedAttachConnection) LocalAddr() net.Addr              { return &net.UnixAddr{Net: "unix"} }
 func (failedAttachConnection) RemoteAddr() net.Addr             { return &net.UnixAddr{Net: "unix"} }

@@ -38,14 +38,14 @@ func application(t *testing.T) (document.App, document.Config, context.Context) 
 	t.Cleanup(func() {
 		_ = filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
 			if err == nil && entry.IsDir() {
-				return os.Chmod(path, 0700)
+				return os.Chmod(path, 0o700)
 			}
 			return err
 		})
 	})
 	documents := filepath.Join(directory, "documents")
-	testcheck.NoError(t, os.Mkdir(documents, 0700))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello <world>\n"), 0600))
+	testcheck.NoError(t, os.Mkdir(documents, 0o700))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(documents, "hello.md"), []byte("# Original\nHello <world>\n"), 0o600))
 	config := document.Config{Database: filepath.Join(directory, "workbench.db"), ContentDirectory: filepath.Join(directory, "content"), DocumentsDirectory: documents}
 	app, err := document.Open(ctx, config)
 	testcheck.NoError(t, err)
@@ -258,7 +258,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 		*ready.Diagnostics.RetainedConflict != want {
 		t.Fatalf("the original update lost its readiness or earlier refusal: %+v", ready)
 	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed"), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# Changed"), 0o600))
 	again, err := app.Run(ctx, "task-one")
 	if err != nil || again.Result.Converted.Title != "Original" {
 		t.Fatalf("original task was replayed: %+v %v", again, err)
@@ -325,7 +325,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" {
 		t.Fatalf("restored task did not retain exact dependency: %+v", blocked)
 	}
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# New revision"), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte("# New revision"), 0o600))
 	failed, err := restored.Run(ctx, "retained")
 	if !errors.Is(err, document.ErrSourceChanged) || failed.State != document.Failed {
 		t.Fatalf("changed source was consumed: %+v %v", failed, err)
@@ -467,7 +467,7 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 
 func TestExplicitHeadingCanMatchDocumentName(t *testing.T) {
 	a, cfg, ctx := application(t)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(cfg.DocumentsDirectory, "hello.md"), []byte("# hello.md"), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(cfg.DocumentsDirectory, "hello.md"), []byte("# hello.md"), 0o600))
 	_, _, err := a.Queue(ctx, "title", "hello.md")
 	testcheck.NoError(t, err)
 	task, err := a.Run(ctx, "title")
@@ -694,7 +694,7 @@ func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 		t.Fatalf("next task used a retired validator: %v", called)
 	}
 	called = nil
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "large.md"), bytes.Repeat([]byte("&"), 2<<20), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "large.md"), bytes.Repeat([]byte("&"), 2<<20), 0o600))
 	_, _, err = app.Queue(ctx, "too-large", "large.md")
 	testcheck.NoError(t, err)
 	task, err := app.Run(ctx, "too-large")
@@ -722,7 +722,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	testcheck.NoError(t, initial.Close(ctx))
 	const controlFrameBytes = 1 << 20
 	source := "# Published\n" + strings.Repeat("a", controlFrameBytes)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte(source), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "hello.md"), []byte(source), 0o600))
 	directory := t.TempDir()
 	store, err := document.OpenPublicationStore(directory)
 	testcheck.NoError(t, err)
@@ -832,7 +832,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatalf("download status %d, headers %v, bytes %d, error %v", response.Code, response.Header(), response.Body.Len(), err)
 	}
 	content[0] ^= 1
-	testcheck.NoError(t, os.WriteFile(artifactPath, content, 0600))
+	testcheck.NoError(t, os.WriteFile(artifactPath, content, 0o600))
 	response = get(restored, download.Path, token)
 	if response.Code != http.StatusInternalServerError || response.Header().Get("Content-Disposition") != "" || response.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("changed artifact escaped integrity checks: %d, %v", response.Code, response.Header())
@@ -843,7 +843,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Fatal("a data-plane failure rewrote the business conclusion")
 	}
 	beginUpdate(t, ctx, restored, "settled-publication", "2", document.ConverterReady)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "untitled.md"), []byte("Body without a title."), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "untitled.md"), []byte("Body without a title."), 0o600))
 	const rejected = "rejected-publication"
 	_, _, err = restored.Queue(ctx, rejected, "untitled.md")
 	testcheck.NoError(t, err)

@@ -358,7 +358,7 @@ func TestListenerCloseDoesNotUnlinkAReplacedPath(t *testing.T) {
 	listener, err := server.Listen(path)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.Remove(path))
-	testcheck.NoError(t, os.WriteFile(path, []byte("another owner's file"), 0600))
+	testcheck.NoError(t, os.WriteFile(path, []byte("another owner's file"), 0o600))
 	original, err := os.Lstat(path)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, listener.Close())

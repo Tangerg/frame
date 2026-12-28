@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	executableSnapshotMode   os.FileMode = 0500
+	executableSnapshotMode   os.FileMode = 0o500
 	executableSnapshotPrefix             = "executable-"
 )
 

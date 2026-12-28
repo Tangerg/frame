@@ -19,9 +19,11 @@ type reconstructionDriver struct{ contract frame.Contract[string] }
 
 func (reconstructionDriver) Profile() frame.Profile { return "consumer.realm" }
 func (reconstructionDriver) RealmBound() bool       { return true }
+
 func (d reconstructionDriver) Prepare(_ context.Context, setup framehost.Setup) ([]frame.ExportValue, error) {
 	return []frame.ExportValue{frame.Export("value", d.contract).Value(string(setup.Realm()))}, nil
 }
+
 func TestCapturedRealmReconstruction(t *testing.T) {
 	descriptor := []byte(`{"protocol":"artifact-reconstruction"}`)
 	contract, err := frame.BindContract[string](frame.ContractRef{Name: "artifact.reconstruction", Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: value.Hash(descriptor)}, descriptor)
@@ -55,6 +57,7 @@ func TestCapturedRealmReconstruction(t *testing.T) {
 		}
 	}
 }
+
 func TestPortableContractAndTypedCall(t *testing.T) {
 	method, err := frame.NewTypedMethod[string, string](frame.MethodConfig{Name: "replace", Kind: frame.Command})
 	noError(t, err)
@@ -85,9 +88,10 @@ func TestPortableContractAndTypedCall(t *testing.T) {
 	}
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
-	noError(t, os.WriteFile(source, contract.Descriptor(), 0600))
+	noError(t, os.WriteFile(source, contract.Descriptor(), 0o600))
 	noError(t, contractgen.Generate(contractgen.GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: contractgen.GoOutput{Path: filepath.Join(directory, "types.go"), Package: "editor"}}))
 }
+
 func TestPlugin(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
 	noError(t, err)
@@ -127,6 +131,7 @@ func TestPlugin(t *testing.T) {
 	_, err = host.Close(t.Context())
 	noError(t, err)
 }
+
 func TestDurableAuthority(t *testing.T) {
 	admission := framehost.NewAdmission()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "frame.db"), Admission: admission})
@@ -144,6 +149,7 @@ func TestDurableAuthority(t *testing.T) {
 		t.Fatal("undeclared owner admitted")
 	}
 }
+
 func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 	store, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "restoration.db"), Admission: framehost.NewAdmission()})
 	noError(t, err)
@@ -181,6 +187,7 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 		t.Fatalf("restoration advanced a competing record: %+v", current)
 	}
 }
+
 func TestDistributionAuthority(t *testing.T) {
 	store, err := distribution.Open(distribution.Config{
 		Directory: t.TempDir(), Admission: framehost.NewAdmission(),

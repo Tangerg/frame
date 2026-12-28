@@ -140,6 +140,7 @@ func (w Work) Own(resource Resource, dependencies ...ResourceHandle) (ResourceHa
 func (w Work) Cleanup(name string, closeResource func() error, dependencies ...ResourceHandle) (ResourceHandle, error) {
 	return w.Own(cleanupResource(name, closeResource), dependencies...)
 }
+
 func (l *lifetimeRecord) Go(ctx context.Context, run func(context.Context)) error {
 	if run == nil {
 		return fmt.Errorf("%w: the function to run is nil", ErrInvalid)

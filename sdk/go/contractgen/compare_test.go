@@ -66,9 +66,12 @@ func TestFiniteComparisonRequiresAConclusiveValidation(t *testing.T) {
 }
 
 func TestContractComparisonExplainsFieldsAndFindsSafeFlatRelaxation(t *testing.T) {
-	method := frame.MethodDescriptor{Name: "read", Kind: frame.Query,
+	method := frame.MethodDescriptor{
+		Name:   "read",
+		Kind:   frame.Query,
 		Input:  jsontext.Value(`{"type":"integer","minimum":2,"maximum":40}`),
-		Output: jsontext.Value(`{"type":"object","required":["a/b"],"properties":{"a/b":{"type":"string"}},"additionalProperties":false}`)}
+		Output: jsontext.Value(`{"type":"object","required":["a/b"],"properties":{"a/b":{"type":"string"}},"additionalProperties":false}`),
+	}
 	before := capability(t, method)
 	method.Kind = frame.Command
 	method.Input = jsontext.Value(`{"type":"integer","minimum":1,"maximum":40}`)

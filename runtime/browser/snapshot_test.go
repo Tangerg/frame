@@ -123,6 +123,7 @@ type snapshotMetadataDriver struct {
 
 func (snapshotMetadataDriver) Profile() frame.Profile { return "snapshot-metadata" }
 func (snapshotMetadataDriver) RealmBound() bool       { return true }
+
 func (d snapshotMetadataDriver) Prepare(context.Context, framehost.Setup) ([]frame.ExportValue, error) {
 	return []frame.ExportValue{{Name: "metadata", Contract: d.point, Metadata: d.metadata, Value: "content"}}, nil
 }

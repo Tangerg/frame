@@ -84,6 +84,7 @@ const orderedUses = useRecords + ` ORDER BY id`
 func (s *storeAuthority) Uses(ctx context.Context) ([]UseRecord, error) {
 	return readRecords(ctx, s, orderedUses, (*protectedRecord).use)
 }
+
 func (s *storeAuthority) Use(ctx context.Context, id string) (UseRecord, error) {
 	return readRecord(ctx, s, useByID, (*protectedRecord).use, id)
 }

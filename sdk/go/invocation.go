@@ -44,6 +44,7 @@ func ValidCommandID(id string) bool {
 func (i Invocation) Member() string         { return i.member }
 func (i Invocation) Input() framevalue.JSON { return i.input }
 func (i Invocation) CommandID() string      { return i.commandID }
+
 func (i Invocation) Kind() MethodKind {
 	if i.commandID != "" {
 		return Command

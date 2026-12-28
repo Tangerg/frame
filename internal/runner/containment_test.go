@@ -40,9 +40,9 @@ func testContainedDescendantExit(t *testing.T, config Config, proof string) {
 	testcheck.NoError(t, err)
 	awaitOriginalChild := observeOriginalChild(t, accepted.PID)
 	testcheck.NoError(t, waitForTreeFixture(ctx, filepath.Join(dir, treeReady)))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, treeReleaseParent), nil, 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, treeReleaseParent), nil, 0o600))
 	awaitOriginalChild()
-	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, treeProbe), nil, 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, treeProbe), nil, 0o600))
 	testcheck.NoError(t, waitForTreeFixture(ctx, filepath.Join(dir, treeAlive)))
 	before, err := server.Inspect(ctx, request.AttemptRef)
 	if err != nil || before.State != Running || before.ProofID != "" {
@@ -70,11 +70,11 @@ func TestTreePeer(t *testing.T) {
 		defer cancel()
 		testcheck.NoError(t, waitForTreeFixture(ctx, treeReleaseParent))
 	case "descendant":
-		testcheck.NoError(t, os.WriteFile(treeReady, nil, 0600))
+		testcheck.NoError(t, os.WriteFile(treeReady, nil, 0o600))
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		testcheck.NoError(t, waitForTreeFixture(ctx, treeProbe))
-		testcheck.NoError(t, os.WriteFile(treeAlive, nil, 0600))
+		testcheck.NoError(t, os.WriteFile(treeAlive, nil, 0o600))
 		<-ctx.Done()
 	}
 }

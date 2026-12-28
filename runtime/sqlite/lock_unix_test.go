@@ -27,7 +27,7 @@ func TestDatabaseAuthoritiesInOneDirectoryRemainIndependent(t *testing.T) {
 
 func TestDatabaseAuthorityRejectsHardLinkAliases(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
-	testcheck.NoError(t, os.WriteFile(path, nil, 0600))
+	testcheck.NoError(t, os.WriteFile(path, nil, 0o600))
 	alias := filepath.Join(filepath.Dir(path), "alias.db")
 	testcheck.NoError(t, os.Link(path, alias))
 	for _, name := range []string{path, alias} {

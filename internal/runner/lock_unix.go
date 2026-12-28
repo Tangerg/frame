@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 )
 
-const nonOwnerWritePermissions os.FileMode = 0022
+const nonOwnerWritePermissions os.FileMode = 0o022
 
 func verifyAuthorityPath(path string) error {
 	for current := path; ; current = filepath.Dir(current) {

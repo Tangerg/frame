@@ -54,7 +54,7 @@ func TestInstalledManagedGoWorker(t *testing.T) {
 				if invocation.Input() != waiting {
 					return invocation.Input(), nil
 				}
-				if err := os.WriteFile(started, nil, 0600); err != nil {
+				if err := os.WriteFile(started, nil, 0o600); err != nil {
 					return value.JSON{}, err
 				}
 				<-ctx.Done()

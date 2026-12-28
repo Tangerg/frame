@@ -20,7 +20,7 @@ func TestSourceRejectsFIFOWithoutWaitingForWriter(t *testing.T) {
 			ctx := authorContext(t)
 			config, output, _ := authorFiles(t)
 			pipe := filepath.Join(config.SourceDirectory, "source.fifo")
-			testcheck.NoError(t, syscall.Mkfifo(pipe, 0600))
+			testcheck.NoError(t, syscall.Mkfifo(pipe, 0o600))
 			var want error = syscall.ENOTDIR
 			if source == "directory" {
 				config.SourceDirectory = pipe
@@ -58,7 +58,7 @@ func TestUnlinkedViewCannotRemoveItsNamesSuccessor(t *testing.T) {
 	path := view.file.Name()
 	_, err = os.Lstat(path)
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "the view was published at a mutable path")
-	testcheck.NoError(t, os.WriteFile(path, []byte("successor"), 0600))
+	testcheck.NoError(t, os.WriteFile(path, []byte("successor"), 0o600))
 	testcheck.NoError(t, view.WithReader(ctx, func(_ context.Context, reader io.Reader) error {
 		content, err := io.ReadAll(reader)
 		if err == nil && string(content) != expectedArticle {

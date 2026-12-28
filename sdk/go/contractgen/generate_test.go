@@ -37,7 +37,7 @@ func TestGenerateAdmitsTheCompleteSourceBeforeCallingItsDecoder(t *testing.T) {
 	for _, excess := range []int{0, 2} {
 		path := filepath.Join(t.TempDir(), "source.json")
 		data := append(bytes.Clone(atLimit), bytes.Repeat([]byte(" "), excess)...)
-		testcheck.NoError(t, os.WriteFile(path, data, 0600))
+		testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 		decoded := false
 		err := Generate(GenerateConfig{Source: path, Decode: func(input []byte) (Publication, error) {
 			decoded = true
@@ -69,11 +69,11 @@ func TestInvalidGoOutputPreservesEveryDestination(t *testing.T) {
 		t.Run(output.Path+"/"+output.Package+"/"+output.Prefix, func(t *testing.T) {
 			directory := t.TempDir()
 			source := filepath.Join(directory, "source.json")
-			testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
+			testcheck.NoError(t, os.WriteFile(source, descriptor, 0o600))
 			original := []byte("original output")
 			destinations := []string{"schema.json", "methods.generated.ts", "types.go"}
 			for _, destination := range destinations {
-				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, destination), original, 0600))
+				testcheck.NoError(t, os.WriteFile(filepath.Join(directory, destination), original, 0o600))
 			}
 			if output.Path != "" {
 				output.Path = filepath.Join(directory, output.Path)
@@ -102,7 +102,7 @@ func TestFeatureConsumerGenerationAcceptsAnUndocumentedMethod(t *testing.T) {
 	data, err := featureDescriptor(method.Descriptor())
 	testcheck.NoError(t, err)
 	source := filepath.Join(directory, "capability.generated.json")
-	testcheck.NoError(t, os.WriteFile(source, data, 0644))
+	testcheck.NoError(t, os.WriteFile(source, data, 0o644))
 	projection := filepath.Join(directory, "consumer", "contract.generated.go")
 	testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: GoOutput{Path: projection, Package: "consumer"}}))
 	retained, err := os.ReadFile(source)
@@ -129,7 +129,7 @@ func TestFeatureCanonicalDescriptorCanGenerateConsumers(t *testing.T) {
 	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.json")
-	testcheck.NoError(t, os.WriteFile(source, canonical, 0600))
+	testcheck.NoError(t, os.WriteFile(source, canonical, 0o600))
 	testcheck.NoError(t, Generate(GenerateConfig{Source: source, TypeScriptDirectory: directory, Go: GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}))
 }
 
@@ -140,7 +140,7 @@ func TestGenerateNeverOverwritesItsDescriptor(t *testing.T) {
 	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	source := filepath.Join(directory, "capability.generated.json")
-	testcheck.NoError(t, os.WriteFile(source, data, 0600))
+	testcheck.NoError(t, os.WriteFile(source, data, 0o600))
 	projection := filepath.Join(directory, "consumer", "types.go")
 	err = Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, Go: GoOutput{Path: projection, Package: "consumer"}})
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "descriptor in the output directory")
@@ -161,7 +161,7 @@ func TestGenerateReplacesTheFilesOfAnEarlierRun(t *testing.T) {
 		testcheck.NoError(t, err)
 		data, err := featureDescriptor(method.Descriptor())
 		testcheck.NoError(t, err)
-		testcheck.NoError(t, os.WriteFile(source, data, 0600))
+		testcheck.NoError(t, os.WriteFile(source, data, 0o600))
 		testcheck.NoError(t, Generate(GenerateConfig{Source: source, Go: GoOutput{Path: output, Package: "consumer"}}))
 		generated, err := os.ReadFile(output)
 		testcheck.NoError(t, err)
@@ -209,7 +209,7 @@ const second:MethodOutputs["second/read"]=output;
 const wrong: MethodOutputs["__proto__"] = {JSONNumber:42};
 void [input,output,first,second,wrong];
 `
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0o600))
 	runTypeScriptConsumer(t, directory)
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"))
 	if output, err := command.CombinedOutput(); err != nil {
@@ -336,6 +336,7 @@ type featureInput struct {
 	Status   featureStatus `json:"status"`
 	Revision int64         `json:"revision"`
 }
+
 type featureOutput struct {
 	Accepted bool `json:"accepted"`
 }

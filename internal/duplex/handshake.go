@@ -72,8 +72,11 @@ func DecodeHello(raw jsontext.Value) (int64, error) {
 
 func Describe(limit int64, unit frame.UnitID, exports, imports map[string]frame.Capability) (framevalue.JSON, error) {
 	return framevalue.EncodeJSON(description{
-		hello: hello{Protocol: currentWire().Protocol, MaxFrameBytes: limit}, Unit: string(unit),
-		Exports: identities(exports), Imports: identities(imports)})
+		hello:   hello{Protocol: currentWire().Protocol, MaxFrameBytes: limit},
+		Unit:    string(unit),
+		Exports: identities(exports),
+		Imports: identities(imports),
+	})
 }
 
 func identities(contracts map[string]frame.Capability) map[string]string {

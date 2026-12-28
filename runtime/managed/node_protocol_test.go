@@ -73,9 +73,8 @@ await serve({
 	hello := func(limit any) any { return map[string]any{"protocol": profile.Protocol, "maxFrameBytes": limit} }
 	contract, err := frame.NewPortableContract[frame.Service]("1", service)
 	testcheck.NoError(t, err)
-	source := frame.UnitRef{ReleaseRef: frame.ReleaseRef{
-		InstallationID: "example", Release: framevalue.Hash(descriptor),
-	}, UnitID: "provider"}.Export("upstream", contract.Ref())
+	release := frame.ReleaseRef{InstallationID: "example", Release: framevalue.Hash(descriptor)}
+	source := frame.UnitRef{ReleaseRef: release, UnitID: "provider"}.Export("upstream", contract.Ref())
 	prepare := func(offers any) any { return map[string]any{"imports": map[string]any{"providers": offers}} }
 	grant := prepare([]any{map[string]any{"handle": "bound", "source": source}})
 	for index, request := range []struct {

@@ -35,10 +35,12 @@ type Import struct {
 	Source  frame.ExportRef
 	Service frame.Service
 }
+
 type Setup struct {
 	Lifetime frame.Lifetime
 	Imports  map[string][]Import
 }
+
 type Prepared struct {
 	Exports  map[string]frame.Service
 	Activate func(context.Context) error

@@ -22,8 +22,8 @@ func authorFixture(t *testing.T) browserauthor.Artifact {
 	directory := t.TempDir()
 	declaration := filepath.Join(directory, "manifest.json")
 	module := filepath.Join(directory, "plugin.mjs")
-	testcheck.NoError(t, os.WriteFile(declaration, []byte(`{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"view","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`), 0600))
-	testcheck.NoError(t, os.WriteFile(module, []byte("export const units = [{id: 'view', imports: {}, exports: {}}];\n"), 0600))
+	testcheck.NoError(t, os.WriteFile(declaration, []byte(`{"package":"test","version":"dev","artifacts":[{"path":"plugin.mjs"}],"units":[{"id":"view","profile":"browser-js","module":{"entry":"plugin.mjs"}}]}`), 0o600))
+	testcheck.NoError(t, os.WriteFile(module, []byte("export const units = [{id: 'view', imports: {}, exports: {}}];\n"), 0o600))
 	artifact, err := browserauthor.ReadArtifact(t.Context(), directory)
 	testcheck.NoError(t, err)
 	return artifact

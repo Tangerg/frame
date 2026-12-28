@@ -49,9 +49,11 @@ const pendingAttempts = attemptRecords + ` WHERE acknowledged=0 ORDER BY id`
 func (s *storeAuthority) Attempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
 	return readRecords(ctx, s, orderedAttempts, (*protectedRecord).attempt)
 }
+
 func (s *storeAuthority) PendingAttempts(ctx context.Context) ([]framehost.AttemptRecord, error) {
 	return readRecords(ctx, s, pendingAttempts, (*protectedRecord).attempt)
 }
+
 func (s *storeAuthority) Attempt(ctx context.Context, id string) (framehost.AttemptRecord, error) {
 	return readRecord(ctx, s, attemptByID, (*protectedRecord).attempt, id)
 }

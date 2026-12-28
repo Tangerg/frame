@@ -436,11 +436,13 @@ type standaloneQuery struct {
 func databaseQuery(database sqlite.Database, ctx context.Context, statement string) standaloneQuery {
 	return standaloneQuery{database, ctx, statement}
 }
+
 func (q standaloneQuery) Scan(dest ...any) error {
 	return q.database.Read(q.ctx, func(reader sqlite.Reader) error {
 		return reader.QueryRowContext(q.ctx, q.statement).Scan(dest...)
 	})
 }
+
 func execDatabase(database sqlite.Database, ctx context.Context, statement string, args ...any) (result sql.Result, err error) {
 	err = database.RunInTx(ctx, func(ctx context.Context) error {
 		var err error

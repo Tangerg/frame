@@ -22,6 +22,7 @@ func ParseNumber(data []byte) (Number, error) {
 
 func (n Number) String() string               { return n.document.String() }
 func (n Number) MarshalJSON() ([]byte, error) { return n.document.MarshalJSON() }
+
 func (n Number) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return n.document.MarshalJSONTo(encoder)
 }
@@ -34,4 +35,5 @@ func (n *Number) UnmarshalJSON(data []byte) error {
 	*n = parsed
 	return nil
 }
+
 func (Number) JSONSchemaModel() any { return jsonv1.Number("0") }

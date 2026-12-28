@@ -148,4 +148,7 @@ func orderWrappers(candidates []framehost.Candidate[AroundMetadata, Around]) ([]
 	return candidates, nil
 }
 
-func (e Engine) Close(ctx context.Context) error { _, err := e.host.Close(ctx); return err }
+func (e Engine) Close(ctx context.Context) error {
+	_, err := e.host.Close(ctx)
+	return err
+}

@@ -21,7 +21,7 @@ func unreadyDaemon(t *testing.T) *Daemon {
 	t.Helper()
 	directory := listenerDirectory(t)
 	executable := filepath.Join(directory, "unready")
-	testcheck.NoError(t, os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0700))
+	testcheck.NoError(t, os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0o700))
 	daemon, err := NewDaemon(DaemonConfig{Executable: executable, Directory: directory, StartTimeout: 100 * time.Millisecond})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {

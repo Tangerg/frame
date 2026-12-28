@@ -63,6 +63,7 @@ type realmResult struct {
 	data *framevalue.JSON
 	err  error
 }
+
 type pendingRequest struct {
 	method realmMethod
 	result chan realmResult

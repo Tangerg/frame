@@ -40,7 +40,7 @@ func (c *unixControl) current() (os.FileInfo, error) {
 }
 
 func (c *unixControl) verify() error {
-	const nonOwnerSocketPermissions os.FileMode = 0077
+	const nonOwnerSocketPermissions os.FileMode = 0o077
 	info, err := c.current()
 	if err != nil {
 		return err

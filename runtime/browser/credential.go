@@ -15,7 +15,10 @@ const credentialSeparator = "."
 
 type realmSigner [sha256.Size]byte
 
-func newRealmSigner() (key realmSigner) { rand.Read(key[:]); return key }
+func newRealmSigner() (key realmSigner) {
+	rand.Read(key[:])
+	return key
+}
 
 func (s *realmSigner) token(realm framehost.RealmID) string {
 	claim := base64.RawURLEncoding.EncodeToString([]byte(realm))

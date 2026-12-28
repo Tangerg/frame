@@ -38,6 +38,7 @@ func (a answer) read(result any) error {
 type cancelParams struct {
 	ID string `json:"id"`
 }
+
 type dispatch func(context.Context, string, jsontext.Value) (framevalue.JSON, error)
 
 type pendingRequest struct {

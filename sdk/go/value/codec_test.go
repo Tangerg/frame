@@ -33,6 +33,7 @@ func (encoderOnly) JSONSchemaModel() any           { return "" }
 type unmodeledCodec string
 
 func (v unmodeledCodec) MarshalJSON() ([]byte, error) { return json.Marshal(string(v)) }
+
 func (v *unmodeledCodec) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, (*string)(v))
 }
@@ -40,9 +41,11 @@ func (v *unmodeledCodec) UnmarshalJSON(raw []byte) error {
 type pointerModel string
 
 func (v pointerModel) MarshalJSON() ([]byte, error) { return json.Marshal(string(v)) }
+
 func (v *pointerModel) UnmarshalJSON(raw []byte) error {
 	return json.Unmarshal(raw, (*string)(v))
 }
+
 func (*pointerModel) JSONSchemaModel() any { return "" }
 
 func TestCustomCodecsRequireBothDirectionsAndAnOwnedModel(t *testing.T) {
@@ -95,9 +98,11 @@ var errBoundaryCodec = errors.New("test: admitted value reached its codec")
 const boundaryRecordJSON = `{"id":"original","phase":"ready","items":[],"pair":[true,false],"count":127}`
 
 func (boundaryCodec) JSONSchemaModel() any { return boundaryRecord{} }
+
 func (boundaryCodec) MarshalJSON() ([]byte, error) {
 	return []byte(boundaryRecordJSON), nil
 }
+
 func (*boundaryCodec) UnmarshalJSON([]byte) error { return errBoundaryCodec }
 
 func TestFieldProjectionUsesTheCodecsWireModel(t *testing.T) {
@@ -386,6 +391,7 @@ func TestAllocatableEmbeddedFieldsShareSchemaAndCodec(t *testing.T) {
 type restrictedMapKey string
 
 func (key restrictedMapKey) MarshalText() ([]byte, error) { return []byte(key), nil }
+
 func (key *restrictedMapKey) UnmarshalText(raw []byte) error {
 	if string(raw) != "allowed" {
 		return errors.New("key is outside the domain")
@@ -393,6 +399,7 @@ func (key *restrictedMapKey) UnmarshalText(raw []byte) error {
 	*key = restrictedMapKey(raw)
 	return nil
 }
+
 func (restrictedMapKey) JSONSchemaModel() any { return mapKeyModel("") }
 
 type mapKeyModel string
@@ -681,9 +688,11 @@ type wrappedNumber struct{ framevalue.Number }
 type modeledJSON struct{ document framevalue.JSON }
 
 func (v modeledJSON) MarshalJSON() ([]byte, error) { return v.document.MarshalJSON() }
+
 func (v *modeledJSON) UnmarshalJSON(raw []byte) error {
 	return v.document.UnmarshalJSON(raw)
 }
+
 func (modeledJSON) JSONSchemaModel() any { return jsonv1.RawMessage{} }
 
 type streamingJSON struct{ document framevalue.JSON }
@@ -691,6 +700,7 @@ type streamingJSON struct{ document framevalue.JSON }
 func (v streamingJSON) MarshalJSONTo(encoder *jsontext.Encoder) error {
 	return encoder.WriteValue(v.document.Bytes())
 }
+
 func (v *streamingJSON) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	raw, err := decoder.ReadValue()
 	if err != nil {
@@ -698,6 +708,7 @@ func (v *streamingJSON) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	}
 	return v.document.UnmarshalJSON(raw)
 }
+
 func (streamingJSON) JSONSchemaModel() any { return jsonv1.RawMessage{} }
 
 func modelRoundTrip[T any](t *testing.T, raw, expected string) {
@@ -846,10 +857,12 @@ type modelWithoutCodec string
 func (modelWithoutCodec) JSONSchemaModel() any { return jsonv1.RawMessage{} }
 
 func (v opaqueText) MarshalText() ([]byte, error) { return []byte(v), nil }
+
 func (v *opaqueText) UnmarshalText(raw []byte) error {
 	*v = opaqueText(raw)
 	return nil
 }
+
 func (opaqueText) JSONSchemaModel() any { return jsonv1.RawMessage{} }
 
 func TestTextCodecCannotClaimAnOpaqueWireModel(t *testing.T) {
@@ -1130,6 +1143,7 @@ func TestSchemaProfileEditsStayWithItsCaller(t *testing.T) {
 type textIdentifier string
 
 func (v textIdentifier) MarshalText() ([]byte, error) { return []byte(v), nil }
+
 func (v *textIdentifier) UnmarshalText(raw []byte) error {
 	if len(raw) == 0 {
 		return errors.New("identifier is required")

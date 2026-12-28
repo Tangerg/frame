@@ -130,6 +130,7 @@ func (s Setup) Own(resource frame.Resource, dependencies ...frame.ResourceHandle
 	}
 	return s.work.Own(resource, dependencies...)
 }
+
 func (s Setup) Cleanup(name string, closeResource func() error, dependencies ...frame.ResourceHandle) (frame.ResourceHandle, error) {
 	if s.setupCall == nil {
 		return frame.ResourceHandle{}, errNoSetup

@@ -163,8 +163,14 @@ type delayedCancellation struct {
 
 func (*delayedCancellation) Deadline() (time.Time, bool) { return time.Time{}, false }
 func (p *delayedCancellation) Done() <-chan struct{}     { return p.done }
-func (p *delayedCancellation) Err() error                { p.mu.Lock(); defer p.mu.Unlock(); return p.err }
-func (*delayedCancellation) Value(any) any               { return nil }
+
+func (p *delayedCancellation) Err() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.err
+}
+
+func (*delayedCancellation) Value(any) any { return nil }
 
 func (p *delayedCancellation) AfterFunc(callback func()) func() bool {
 	p.mu.Lock()

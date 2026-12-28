@@ -40,7 +40,7 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 	data, err := json.Marshal(capability.Descriptor())
 	testcheck.NoError(t, err)
 	source := filepath.Join(directory, "capability.json")
-	testcheck.NoError(t, os.WriteFile(source, data, 0600))
+	testcheck.NoError(t, os.WriteFile(source, data, 0o600))
 	testcheck.NoError(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: filepath.Join(directory, "schema"), TypeScriptDirectory: directory, Go: GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}}))
 	return capability
 }
@@ -82,7 +82,7 @@ func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
 	}
 	consumer.WriteString("}\n")
 	test := filepath.Join(directory, "consumer_test.go")
-	testcheck.NoError(t, os.WriteFile(test, []byte(consumer.String()), 0600))
+	testcheck.NoError(t, os.WriteFile(test, []byte(consumer.String()), 0o600))
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), test)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated consumer: %s\n%v", output, err)
@@ -146,12 +146,12 @@ const invalidAdditional: RequiredAdditionalOutput = {id:42};
 const missingApplicatorId: ApplicatorOutput = {};
 void [array,union,open,input,nested,exact,invalidNumber,nullable,nullableRecord,requiredAdditional,applicator,missingId,scalar,missingDetail,impossible,contradictory,forbidden,missingNullableId,invalidAdditional,missingApplicatorId,bothUnions,oneUnion];
 `
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(source), 0o600))
 	declarations, err := TypeScriptDeclarations(service)
 	testcheck.NoError(t, err)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "declarations.ts"), declarations, 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "declarations.ts"), declarations, 0o600))
 	consumer := strings.Replace(source, "./methods.generated.js", "./declarations.js", 1)
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "standalone.ts"), []byte(consumer), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "standalone.ts"), []byte(consumer), 0o600))
 	runTypeScriptConsumer(t, directory, "standalone.ts")
 }
 
@@ -168,7 +168,7 @@ func runTypeScriptConsumer(t *testing.T, directory string, additional ...string)
 	data, err := json.Marshal(config)
 	testcheck.NoError(t, err)
 	path := filepath.Join(directory, "tsconfig.json")
-	testcheck.NoError(t, os.WriteFile(path, data, 0600))
+	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 	command := exec.CommandContext(t.Context(), filepath.Join(root, "node_modules", ".bin", "tsc"), "-p", path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated TypeScript consumer (run npm ci first): %s\n%v", output, err)
@@ -218,7 +218,7 @@ func TestGenerationResolvesLocalPointersAndPreservesTheirPredicates(t *testing.T
 		t.Fatalf("referenced Go consumer: %s %v", output, err)
 	}
 	ts := `import type * as C from "./methods.generated.js"; const recursive:C.RecursiveOutput=[[],[[]]]; const escaped:C.EscapedOutput="ok"; const nested:C.NestedOutput="ok"; const legacy:C.LegacyOutput="ok"; const nullable:C.NullableReferenceOutput=null; void [recursive,escaped,nested,legacy,nullable];`
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(ts), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(ts), 0o600))
 	runTypeScriptConsumer(t, directory)
 }
 
@@ -289,7 +289,7 @@ func TestEnums(t *testing.T) {
 }
 `
 	test := filepath.Join(directory, "consumer_test.go")
-	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0600))
+	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0o600))
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), test)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go enum consumer: %s\n%v", output, err)
@@ -309,7 +309,7 @@ const invalidExclusive: ExclusiveOutput = "denied";
 const invalidImpossible: ImpossibleOutput = "denied";
 void [review,other,exclusive,open,invalidReview,invalidOther,invalidExclusive,invalidImpossible];
 `
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0o600))
 	runTypeScriptConsumer(t, directory)
 }
 
@@ -344,7 +344,7 @@ func TestGeneratedConsumersPreserveIndependentSchemaScopes(t *testing.T) {
 	testcheck.ErrorIs(t, err, nil, "original descriptor")
 	directory := t.TempDir()
 	source := filepath.Join(directory, "source.json")
-	testcheck.NoError(t, os.WriteFile(source, descriptor, 0600))
+	testcheck.NoError(t, os.WriteFile(source, descriptor, 0o600))
 	goOutput := GoOutput{Path: filepath.Join(directory, "types.go"), Package: "consumer"}
 	testcheck.ErrorIs(t, Generate(GenerateConfig{Source: source, ArtifactDirectory: directory, TypeScriptDirectory: directory, Go: goOutput}), nil, "independently admitted schema documents")
 	var bundle struct {
@@ -420,7 +420,7 @@ func TestScopedValues(t *testing.T) {
 }
 `
 	test := filepath.Join(directory, "consumer_test.go")
-	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0600))
+	testcheck.NoError(t, os.WriteFile(test, []byte(goConsumer), 0o600))
 	command := exec.CommandContext(t.Context(), "go", "test", goOutput.Path, test)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated Go scopes: %s\n%v", output, err)
@@ -441,7 +441,7 @@ const wrongOutput: MethodOutputs["first"] = true;
 const wrongReference: MethodOutputs["fourth"] = {value:true,copy:"text"};
 void [input,output,chunk,streaming,recursive,text,boolean,wrongInput,wrongOutput,wrongReference];
 `
-	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "consumer.ts"), []byte(typeScriptConsumer), 0o600))
 	runTypeScriptConsumer(t, directory)
 }
 
@@ -510,7 +510,7 @@ const invalidMirror: Mirror = "refused";
 void [original,mirrored,invalid,invalidMirror];
 `),
 	} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), body, 0600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), body, 0o600))
 	}
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
 	if output, err := command.CombinedOutput(); err != nil {
@@ -586,7 +586,7 @@ const wrong: ReadOutput["middle"] = 42;
 void [output,wrong];
 `),
 	} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), data, 0600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), data, 0o600))
 	}
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
 	if output, err := command.CombinedOutput(); err != nil {
@@ -647,7 +647,7 @@ const wrong: ReadOutput = 42;
 void [value,wrong];
 `,
 	} {
-		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(source), 0600))
+		testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), []byte(source), 0o600))
 	}
 	command := exec.CommandContext(t.Context(), "go", "test", filepath.Join(directory, "types.go"), filepath.Join(directory, "consumer_test.go"))
 	if output, err := command.CombinedOutput(); err != nil {

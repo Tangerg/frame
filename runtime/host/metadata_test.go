@@ -283,6 +283,7 @@ type wireMetadataDriver struct {
 }
 
 func (wireMetadataDriver) Profile() frame.Profile { return "test.wire-metadata" }
+
 func (d wireMetadataDriver) Prepare(context.Context, framehost.Setup) ([]frame.ExportValue, error) {
 	return []frame.ExportValue{{Name: "member", Contract: d.point, Metadata: d.metadata, Value: "original value"}}, nil
 }
@@ -514,6 +515,7 @@ var activeMetadataAccess atomic.Pointer[metadataAccessHook]
 
 func (m accessCodecMetadata) MarshalJSON() ([]byte, error) { return jsonv1.Marshal(string(m)) }
 func (accessCodecMetadata) JSONSchemaModel() any           { return "" }
+
 func (m *accessCodecMetadata) UnmarshalJSON(raw []byte) error {
 	var decoded string
 	if err := jsonv1.Unmarshal(raw, &decoded); err != nil {

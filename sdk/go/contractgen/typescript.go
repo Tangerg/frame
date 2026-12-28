@@ -224,6 +224,7 @@ func unionOf(parts []string) string {
 	}
 	return strings.Join(members, " | ")
 }
+
 func intersectionOf(parts []string) string {
 	var members []string
 	for _, part := range parts {

@@ -74,13 +74,13 @@ func (d *databaseOwner) admitTransaction() error {
 	d.lifecycleMu.Lock()
 	defer d.lifecycleMu.Unlock()
 	if d.closing {
-		return d.closedError()
+		return d.closedErrorLocked()
 	}
 	d.transactions.Add(1)
 	return nil
 }
 
-func (d *databaseOwner) closedError() error {
+func (d *databaseOwner) closedErrorLocked() error {
 	if d.failure == nil {
 		return fmt.Errorf("%w: the SQLite database", frame.ErrClosed)
 	}
@@ -103,7 +103,7 @@ func (d *databaseOwner) transactionFailure() error {
 	d.lifecycleMu.Lock()
 	defer d.lifecycleMu.Unlock()
 	if d.failure != nil {
-		return d.closedError()
+		return d.closedErrorLocked()
 	}
 	return nil
 }

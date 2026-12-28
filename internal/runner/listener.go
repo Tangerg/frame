@@ -27,10 +27,10 @@ func (l *controlListener) Addr() net.Addr            { return l.endpoint.Addr() 
 func (l *controlListener) Close() error {
 	l.owner.mu.Lock()
 	defer l.owner.mu.Unlock()
-	return l.close()
+	return l.closeLocked()
 }
 
-func (l *controlListener) close() error {
+func (l *controlListener) closeLocked() error {
 	if l.closed {
 		return l.closeErr
 	}
@@ -42,7 +42,7 @@ func (l *controlListener) close() error {
 	return l.closeErr
 }
 
-func (l *controlListener) released() bool {
+func (l *controlListener) releasedLocked() bool {
 	return l.closed && (l.served == nil || l.served.Completed())
 }
 
@@ -63,10 +63,10 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 	if s.shutdown.Started() {
 		return nil, errRunnerClosed
 	}
-	if s.listener != nil && !s.listener.released() {
+	if s.listener != nil && !s.listener.releasedLocked() {
 		return nil, fmt.Errorf("%w: the runner already listens", ErrConflict)
 	}
-	if err := s.verifyDirectory(); err != nil {
+	if err := s.verifyDirectoryLocked(); err != nil {
 		return nil, err
 	}
 	listener, verify, err := listenControl(s.directory, socket)
@@ -74,8 +74,8 @@ func (s *Server) Listen(socket string) (net.Listener, error) {
 		return nil, err
 	}
 	owned := &controlListener{owner: s, endpoint: listener, verify: verify}
-	if err := s.verifyDirectory(); err != nil {
-		return nil, errors.Join(err, owned.close())
+	if err := s.verifyDirectoryLocked(); err != nil {
+		return nil, errors.Join(err, owned.closeLocked())
 	}
 	s.listener = owned
 	return s.listener, nil
@@ -94,7 +94,7 @@ func (s *Server) admitServe(ctx context.Context, listener net.Listener) (context
 	if owned != s.listener || owned.served != nil {
 		return nil, nil, fmt.Errorf("%w: the listener has already been served", ErrConflict)
 	}
-	if err := s.verifyDirectory(); err != nil {
+	if err := s.verifyDirectoryLocked(); err != nil {
 		return nil, nil, err
 	}
 	if owned.verify != nil {

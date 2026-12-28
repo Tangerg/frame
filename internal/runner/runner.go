@@ -193,7 +193,8 @@ func Open(config Config) (_ *Server, err error) {
 	if err := server.restoreReceipts(); err != nil {
 		return nil, fmt.Errorf("runner: read the exit receipts: %w", err)
 	}
-	if err := server.persist(); err != nil {
+	// Nobody else has the server yet, so there is no lock to take.
+	if err := server.persistLocked(); err != nil {
 		return nil, fmt.Errorf("runner: write the journal: %w", err)
 	}
 	return server, nil
@@ -248,34 +249,34 @@ func (s *Server) Fence(_ context.Context, epoch uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shutdown.Started() || epoch < s.journal.Epoch {
-		return s.fenced(epoch)
+		return s.fencedLocked(epoch)
 	}
-	if err := s.verifyDirectory(); err != nil {
+	if err := s.verifyDirectoryLocked(); err != nil {
 		return err
 	}
 	if epoch == s.journal.Epoch && s.phase != authorityFencing {
 		if s.phase == authorityAdmitting {
 			return nil
 		}
-		return s.fenced(epoch)
+		return s.fencedLocked(epoch)
 	}
 	s.phase = authorityFencing
 	s.journal.Epoch = epoch
-	if err := s.persist(); err != nil {
+	if err := s.persistLocked(); err != nil {
 		return err
 	}
 	s.phase = authorityAdmitting
 	return nil
 }
 
-func (s *Server) fenced(epoch uint64) error {
+func (s *Server) fencedLocked(epoch uint64) error {
 	if s.shutdown.Started() {
 		return fmt.Errorf("%w: the runner is closing", ErrFenced)
 	}
 	return fmt.Errorf("%w: the runner starts no process for epoch %d; its last epoch is %d", ErrFenced, epoch, s.journal.Epoch)
 }
 
-func (s *Server) requireNewEpoch() {
+func (s *Server) requireNewEpochLocked() {
 	if s.phase == authorityAdmitting {
 		s.phase = authorityFenced
 	}
@@ -294,7 +295,7 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ Observati
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if previous, found, err := s.replayLaunch(request, digest); err != nil || found {
+	if previous, found, err := s.replayLaunchLocked(request, digest); err != nil || found {
 		return previous, err
 	}
 	if err := s.admitLaunchLocked(ctx, request); err != nil {
@@ -304,15 +305,15 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ Observati
 	full := len(s.journal.Attempts) >= s.config.MaxAttempts
 	s.journal.Attempts[request.AttemptID] = storedAttempt{Observation: observation, RequestDigest: digest}
 	if full {
-		return s.failedStart(request.AttemptID, fmt.Errorf("%w: the runner already tracks %d attempts", frame.ErrCapacity, s.config.MaxAttempts))
+		return s.failedStartLocked(request.AttemptID, fmt.Errorf("%w: the runner already tracks %d attempts", frame.ErrCapacity, s.config.MaxAttempts))
 	}
-	if err := s.persist(); err != nil {
-		s.requireNewEpoch()
-		return s.failedStart(request.AttemptID, fmt.Errorf("runner: record the attempt: %w", err))
+	if err := s.persistLocked(); err != nil {
+		s.requireNewEpochLocked()
+		return s.failedStartLocked(request.AttemptID, fmt.Errorf("runner: record the attempt: %w", err))
 	}
 	path, err := s.snapshotExecutable(request)
 	if err != nil {
-		return s.failedStart(request.AttemptID, fmt.Errorf("runner: copy the executable: %w", err))
+		return s.failedStartLocked(request.AttemptID, fmt.Errorf("runner: copy the executable: %w", err))
 	}
 	started := false
 	defer func() {
@@ -321,14 +322,14 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ Observati
 		}
 	}()
 	if err := frame.ContextError(ctx); err != nil {
-		return s.failedStart(request.AttemptID, fmt.Errorf("runner: the launch was canceled before the process started: %w", err))
+		return s.failedStartLocked(request.AttemptID, fmt.Errorf("runner: the launch was canceled before the process started: %w", err))
 	}
-	if err := s.verifyDirectory(); err != nil {
-		return s.failedStart(request.AttemptID, err)
+	if err := s.verifyDirectoryLocked(); err != nil {
+		return s.failedStartLocked(request.AttemptID, err)
 	}
 	live, spawnErr := spawn(filepath.Join(s.config.Directory, path), request, s.config)
 	if live == nil {
-		return s.failedStart(request.AttemptID, fmt.Errorf("runner: start %s: %w", request.Command, spawnErr))
+		return s.failedStartLocked(request.AttemptID, fmt.Errorf("runner: start %s: %w", request.Command, spawnErr))
 	}
 	started = true
 	s.processes[request.AttemptID] = live
@@ -337,10 +338,10 @@ func (s *Server) Launch(ctx context.Context, request LaunchRequest) (_ Observati
 	record := s.journal.Attempts[request.AttemptID]
 	record.Observation = observation
 	s.journal.Attempts[request.AttemptID] = record
-	launchErr := errors.Join(spawnErr, s.persist())
+	launchErr := errors.Join(spawnErr, s.persistLocked())
 	if launchErr != nil {
-		s.requireNewEpoch()
-		launchErr = errors.Join(launchErr, live.requestClose())
+		s.requireNewEpochLocked()
+		launchErr = errors.Join(launchErr, live.requestCloseLocked())
 	}
 	go s.wait(request.AttemptID, live, path)
 	if launchErr != nil {
@@ -354,9 +355,9 @@ func (s *Server) admitLaunchLocked(ctx context.Context, request LaunchRequest) e
 		return fmt.Errorf("%w: the attempt belongs to another runner", ErrFenced)
 	}
 	if s.shutdown.Started() || s.phase != authorityAdmitting || request.Epoch != s.journal.Epoch {
-		return s.fenced(request.Epoch)
+		return s.fencedLocked(request.Epoch)
 	}
-	if err := s.verifyDirectory(); err != nil {
+	if err := s.verifyDirectoryLocked(); err != nil {
 		return err
 	}
 	return frame.ContextError(ctx)
@@ -393,8 +394,8 @@ func spawn(path string, request LaunchRequest, config Config) (*process, error) 
 	return &process{command: command, group: group, kill: func() error { return group.kill(command) }, stdin: stdin, stdout: stdout, done: make(chan struct{})}, err
 }
 
-func (s *Server) replayLaunch(request LaunchRequest, digest framevalue.Digest) (Observation, bool, error) {
-	old, found, err := s.lookupAttempt(request.AttemptID)
+func (s *Server) replayLaunchLocked(request LaunchRequest, digest framevalue.Digest) (Observation, bool, error) {
+	old, found, err := s.lookupAttemptLocked(request.AttemptID)
 	if err != nil || !found {
 		return Observation{}, false, err
 	}
@@ -403,7 +404,7 @@ func (s *Server) replayLaunch(request LaunchRequest, digest framevalue.Digest) (
 		live != nil && !slices.Equal(live.command.Env, request.Env) {
 		return Observation{}, true, fmt.Errorf("%w: attempt %s was launched with a different request", ErrConflict, request.AttemptID)
 	}
-	observation, err := s.observeAttempt(old)
+	observation, err := s.observeAttemptLocked(old)
 	return observation, true, err
 }
 
@@ -413,21 +414,21 @@ func (s *Server) Inspect(_ context.Context, ref AttemptRef) (Observation, error)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.inspect(ref)
+	return s.inspectLocked(ref)
 }
 
-func (s *Server) inspect(ref AttemptRef) (Observation, error) {
-	item, err := s.originalAttempt(ref)
+func (s *Server) inspectLocked(ref AttemptRef) (Observation, error) {
+	item, err := s.originalAttemptLocked(ref)
 	if err != nil {
 		return Observation{}, err
 	}
-	return s.observeAttempt(item)
+	return s.observeAttemptLocked(item)
 }
 
-func (s *Server) observeAttempt(item storedAttempt) (Observation, error) {
+func (s *Server) observeAttemptLocked(item storedAttempt) (Observation, error) {
 	if item.uncommitted {
-		if err := s.persist(); err != nil {
-			s.requireNewEpoch()
+		if err := s.persistLocked(); err != nil {
+			s.requireNewEpochLocked()
 			const reason = "the end of the process is not stored"
 			return Observation{AttemptRef: item.Observation.AttemptRef, State: Unknown, Reason: reason}, fmt.Errorf("%w: %s: %w", ErrUnknown, reason, err)
 		}
@@ -440,7 +441,7 @@ func (s *Server) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation,
 		return Observation{}, err
 	}
 	s.mu.Lock()
-	observation, err := s.inspect(ref)
+	observation, err := s.inspectLocked(ref)
 	if err != nil {
 		s.mu.Unlock()
 		return observation, err
@@ -458,7 +459,7 @@ func (s *Server) CloseAttempt(ctx context.Context, ref AttemptRef) (Observation,
 		s.mu.Unlock()
 		return observation, ErrUnknown
 	}
-	if err := live.requestClose(); err != nil {
+	if err := live.requestCloseLocked(); err != nil {
 		s.mu.Unlock()
 		return observation, err
 	}
@@ -496,13 +497,13 @@ func (s *Server) wait(id string, live *process, path string) {
 		delete(s.processes, id)
 	} else {
 		live.closeState = processWaitUnconfirmed
-		s.requireNewEpoch()
+		s.requireNewEpochLocked()
 		item.Observation.State = Unknown
 		item.Observation.ExitCode = nil
 		item.Observation.ProofID = ""
 		item.Observation.Reason = "the runner could not wait for the end of the process: " + err.Error()
 	}
-	_, _ = s.publishTerminal(item.Observation)
+	_, _ = s.publishTerminalLocked(item.Observation)
 	if exited && live.stdout != nil {
 		_ = live.stdout.Close()
 		live.stdout = nil
@@ -514,16 +515,16 @@ func (s *Server) wait(id string, live *process, path string) {
 	s.mu.Unlock()
 }
 
-func (s *Server) failedStart(id string, cause error) (Observation, error) {
+func (s *Server) failedStartLocked(id string, cause error) (Observation, error) {
 	item := s.journal.Attempts[id]
 	item.Observation.State = NotCreated
 	item.Observation.ProofID = rand.Text()
 	item.Observation.Reason = cause.Error()
-	observed, err := s.publishTerminal(item.Observation)
+	observed, err := s.publishTerminalLocked(item.Observation)
 	return observed, errors.Join(cause, err)
 }
 
-func (s *Server) publishTerminal(observation Observation) (Observation, error) {
+func (s *Server) publishTerminalLocked(observation Observation) (Observation, error) {
 	item := s.journal.Attempts[observation.AttemptID]
 	if item.Observation.AttemptRef != observation.AttemptRef || (item.Observation.State != Starting && item.Observation.State != Running) {
 		return Observation{}, fmt.Errorf("%w: the attempt %s cannot end in the state %s", ErrConflict, observation.AttemptID, item.Observation.State)
@@ -531,17 +532,17 @@ func (s *Server) publishTerminal(observation Observation) (Observation, error) {
 	item.Observation = observation
 	item.uncommitted = true
 	s.journal.Attempts[observation.AttemptID] = item
-	return s.observeAttempt(item)
+	return s.observeAttemptLocked(item)
 }
 
-func (s *Server) verifyDirectory() error {
+func (s *Server) verifyDirectoryLocked() error {
 	original, err := s.directory.Stat(".")
 	if err != nil {
 		return err
 	}
 	current, err := os.Lstat(s.config.Directory)
 	if err != nil || !os.SameFile(original, current) {
-		s.requireNewEpoch()
+		s.requireNewEpochLocked()
 		return errors.Join(fmt.Errorf("%w: the state directory %s was replaced", ErrFenced, s.config.Directory), err)
 	}
 	return verifyAuthorityPath(s.config.Directory)

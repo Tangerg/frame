@@ -221,7 +221,7 @@ func (e *execution) close(ctx context.Context) (frame.ReleaseState, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cleanedUp = true
-	if err := e.settle(ctx); err != nil {
+	if err := e.settleLocked(ctx); err != nil {
 		if settlementInterrupted(err) {
 			go e.awaitRunner(context.WithoutCancel(ctx))
 		}
@@ -258,7 +258,7 @@ func (e *execution) awaitRunner(ctx context.Context) {
 	}
 }
 
-func (e *execution) settle(ctx context.Context) error {
+func (e *execution) settleLocked(ctx context.Context) error {
 	if !e.dispatched {
 		return e.protection.Settle(ctx, undispatchedProof(e.attempt))
 	}
@@ -315,7 +315,7 @@ func (d *Driver) Reconcile(ctx context.Context, id string) error {
 	if !e.cleanedUp {
 		return fmt.Errorf("%w: attempt %s is not closed yet", frame.ErrInvalid, id)
 	}
-	if err := e.settle(ctx); err != nil {
+	if err := e.settleLocked(ctx); err != nil {
 		return err
 	}
 	if err := e.resource.ConfirmReleased(nil); err != nil {

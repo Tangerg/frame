@@ -64,7 +64,7 @@ func loadJournal(directory *os.Root, maxAttempts int) (journal, error) {
 	return loaded, nil
 }
 
-func (s *Server) persist() error {
+func (s *Server) persistLocked() error {
 	projection := journal{Epoch: s.journal.Epoch, Attempts: make(map[string]storedAttempt, len(s.journal.Attempts))}
 	for id, item := range s.journal.Attempts {
 		if item.Observation.State == NotCreated {

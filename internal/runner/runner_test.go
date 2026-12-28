@@ -459,12 +459,12 @@ func TestFailedStartRequiresDurableExitBeforePublishingProof(t *testing.T) {
 		Observation:   Observation{AttemptRef: AttemptRef{AttemptID: r.AttemptID, Epoch: r.Epoch, RunnerID: r.RunnerID}, State: Starting},
 		RequestDigest: digest,
 	}
-	err = s.persist()
+	err = s.persistLocked()
 	s.mu.Unlock()
 	testcheck.NoError(t, err)
 	restore := interruptJournal(t, s)
 	s.mu.Lock()
-	o, err := s.failedStart(r.AttemptID, errors.New("fixture refused start"))
+	o, err := s.failedStartLocked(r.AttemptID, errors.New("fixture refused start"))
 	original := s.journal.Attempts[r.AttemptID].Observation.clone()
 	s.mu.Unlock()
 	if !errors.Is(err, ErrUnknown) || o.State != Unknown || o.ProofID != "" {

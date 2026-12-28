@@ -367,7 +367,7 @@ func readFrames(channel io.Reader, maximum int) frameRead {
 	reader := newFrameReader(io.NopCloser(channel), maximum)
 	var read frameRead
 	for {
-		data, err := reader.readFrame()
+		data, err := reader.readFrameLocked()
 		if err != nil {
 			read.err = err
 			return read

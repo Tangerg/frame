@@ -53,7 +53,7 @@ func (s *Server) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 	if s.shutdown.Started() || s.phase != authorityAdmitting || s.id != request.RunnerID || s.journal.Epoch <= request.Epoch {
 		return AbsenceProof{}, unproven
 	}
-	if _, exists, err := s.lookupAttempt(request.AttemptID); err != nil || exists {
+	if _, exists, err := s.lookupAttemptLocked(request.AttemptID); err != nil || exists {
 		return AbsenceProof{}, errors.Join(unproven, err)
 	}
 	return AbsenceProof{AttemptRef: request, FenceEpoch: s.journal.Epoch}, nil

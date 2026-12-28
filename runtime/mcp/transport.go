@@ -96,7 +96,7 @@ func (r *frameReader) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	if len(r.pending) == 0 && r.err == nil {
-		r.pending, r.err = r.readFrame()
+		r.pending, r.err = r.readFrameLocked()
 	}
 	if r.err != nil {
 		r.pending, r.lines = nil, nil
@@ -110,7 +110,7 @@ func (r *frameReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (r *frameReader) readFrame() ([]byte, error) {
+func (r *frameReader) readFrameLocked() ([]byte, error) {
 	line, err := boundedio.ReadLine(r.lines, r.maximum)
 	if errors.Is(err, boundedio.ErrTooLarge) {
 		return nil, frameSizeError(r.maximum)

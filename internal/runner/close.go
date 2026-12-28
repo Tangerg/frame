@@ -16,7 +16,7 @@ const (
 	processWaitUnconfirmed
 )
 
-func (p *process) requestClose() error {
+func (p *process) requestCloseLocked() error {
 	switch p.closeState {
 	case processWaitUnconfirmed:
 		return ErrUnknown
@@ -66,7 +66,7 @@ func (s *Server) releaseAuthority() (diagnostic, err error) {
 	s.mu.Lock()
 	joining := make([]<-chan struct{}, 0, len(s.processes))
 	for _, child := range s.processes {
-		if err := child.requestClose(); err != nil {
+		if err := child.requestCloseLocked(); err != nil {
 			diagnostic = errors.Join(diagnostic, err)
 			continue
 		}
@@ -81,7 +81,7 @@ func (s *Server) releaseAuthority() (diagnostic, err error) {
 		if !item.uncommitted {
 			continue
 		}
-		if err := s.persist(); err != nil {
+		if err := s.persistLocked(); err != nil {
 			s.mu.Unlock()
 			return nil, errors.Join(ErrUnknown, diagnostic, err)
 		}
@@ -93,7 +93,7 @@ func (s *Server) releaseAuthority() (diagnostic, err error) {
 	}
 	listener := s.listener
 	if listener != nil {
-		diagnostic = errors.Join(diagnostic, listener.close())
+		diagnostic = errors.Join(diagnostic, listener.closeLocked())
 	}
 	s.mu.Unlock()
 	if listener != nil && listener.served != nil {

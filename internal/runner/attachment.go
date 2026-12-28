@@ -62,7 +62,7 @@ func (a *attachment) closeUnconnected() {
 func (s *Server) attach(ref AttemptRef, control net.Conn) (*attachment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	live, err := s.attachableProcess(ref)
+	live, err := s.attachableProcessLocked(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func (s *Server) attach(ref AttemptRef, control net.Conn) (*attachment, error) {
 func (s *Server) attachStream(ref AttemptRef, connection net.Conn) (*attachment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	live, err := s.attachableProcess(ref)
+	live, err := s.attachableProcessLocked(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -88,14 +88,14 @@ func (s *Server) attachStream(ref AttemptRef, connection net.Conn) (*attachment,
 	return live.attachment, live.attachment.bindStream(connection)
 }
 
-func (s *Server) attachableProcess(ref AttemptRef) (*process, error) {
+func (s *Server) attachableProcessLocked(ref AttemptRef) (*process, error) {
 	if err := ref.Validate(); err != nil {
 		return nil, err
 	}
 	if s.shutdown.Started() {
 		return nil, errRunnerClosed
 	}
-	item, err := s.originalAttempt(ref)
+	item, err := s.originalAttemptLocked(ref)
 	if err != nil {
 		return nil, err
 	}

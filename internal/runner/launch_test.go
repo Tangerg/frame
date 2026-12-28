@@ -282,11 +282,14 @@ func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *test
 	testcheck.NoError(t, server.AcknowledgeExit(t.Context(), receipt))
 	digest, err := request.durableIdentity()
 	testcheck.NoError(t, err)
+	server.mu.Lock()
 	server.journal.Attempts[request.AttemptID] = storedAttempt{Observation: Observation{AttemptRef: AttemptRef{AttemptID: request.AttemptID, Epoch: request.Epoch, RunnerID: request.RunnerID}, State: Starting}, RequestDigest: digest}
-	testcheck.NoError(t, server.persist())
+	err = server.persistLocked()
+	server.mu.Unlock()
+	testcheck.NoError(t, err)
 	restore := interruptJournal(t, server)
 	server.mu.Lock()
-	result, err := server.failedStart(request.AttemptID, frame.ErrCapacity)
+	result, err := server.failedStartLocked(request.AttemptID, frame.ErrCapacity)
 	original := server.journal.Attempts[request.AttemptID].Observation
 	server.mu.Unlock()
 	if !errors.Is(err, ErrUnknown) || result.ProofID != "" {
@@ -297,7 +300,7 @@ func TestDurableNonCreationReceiptSurvivesAnInterruptedJournalProjection(t *test
 	testcheck.NoError(t, err)
 	projection := &Server{config: server.config, directory: server.directory, journal: loaded}
 	testcheck.NoError(t, projection.restoreReceipts())
-	recovered, found, err := projection.lookupAttempt(request.AttemptID)
+	recovered, found, err := projection.lookupAttemptLocked(request.AttemptID)
 	if err != nil || !found || recovered.Observation.State != NotCreated || recovered.Observation.ProofID != original.ProofID {
 		t.Fatalf("disk reconstruction lost terminal receipt: %+v %v", recovered, err)
 	}

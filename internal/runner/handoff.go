@@ -47,15 +47,15 @@ func receiptPath(id string) string {
 	return filepath.Join(receiptDirectory, value.Hash([]byte(id)).String())
 }
 
-func (s *Server) lookupAttempt(id string) (storedAttempt, bool, error) {
+func (s *Server) lookupAttemptLocked(id string) (storedAttempt, bool, error) {
 	if item, ok := s.journal.Attempts[id]; ok {
 		return item, true, nil
 	}
 	return s.readReceipt(id)
 }
 
-func (s *Server) originalAttempt(ref AttemptRef) (storedAttempt, error) {
-	item, exists, err := s.lookupAttempt(ref.AttemptID)
+func (s *Server) originalAttemptLocked(ref AttemptRef) (storedAttempt, error) {
+	item, exists, err := s.lookupAttemptLocked(ref.AttemptID)
 	if err != nil {
 		return storedAttempt{}, err
 	}
@@ -120,9 +120,9 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shutdown.Started() {
-		return s.fenced(receipt.Epoch)
+		return s.fencedLocked(receipt.Epoch)
 	}
-	item, found, err := s.lookupAttempt(receipt.AttemptID)
+	item, found, err := s.lookupAttemptLocked(receipt.AttemptID)
 	if err != nil {
 		return err
 	}
@@ -142,9 +142,9 @@ func (s *Server) AcknowledgeExit(ctx context.Context, receipt ExitReceipt) error
 		return err
 	}
 	delete(s.journal.Attempts, receipt.AttemptID)
-	if err := s.persist(); err != nil {
+	if err := s.persistLocked(); err != nil {
 		s.journal.Attempts[receipt.AttemptID] = item
-		s.requireNewEpoch()
+		s.requireNewEpochLocked()
 		return err
 	}
 	return nil

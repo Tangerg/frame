@@ -3,7 +3,7 @@ package browser_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -24,7 +24,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type testMetadata struct {
@@ -33,7 +33,7 @@ type testMetadata struct {
 type testModules struct{}
 
 func (testModules) Module(context.Context, framehost.UnitBinding) (browser.Artifact, error) {
-	return browser.Artifact{Path: "/plugins/test.js", Digest: value.Hash([]byte("test-module"))}, nil
+	return browser.Artifact{Path: "/plugins/test.js", Digest: framevalue.Hash([]byte("test-module"))}, nil
 }
 
 func activate(ctx context.Context, host framehost.Host, request framehost.PlanRequest) (framehost.BindingPlan, error) {
@@ -91,7 +91,7 @@ func openBridgeEnvironment(t *testing.T, storeConfig sqlite.Config, cleanup bool
 	bridge, err := browser.NewBridge(t.Context(), config)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RegisterDriver(bridge))
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("test-browser-plugin")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{{Name: "preview", Contract: first.Ref()}, {Name: "theme", Contract: second.Ref()}}}}}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("test-browser-plugin")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{{Name: "preview", Contract: first.Ref()}, {Name: "theme", Contract: second.Ref()}}}}}})
 	testcheck.NoError(t, err)
 	e := &bridgeEnvironment{t: t, ctx: ctx, store: store, host: host, log: log, bridge: bridge, first: first, second: second, plugin: plugin}
 	if cleanup {
@@ -246,9 +246,9 @@ func TestBridgeExactPlanCaptureUseAndProof(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "store.db"), true)
 	plan := e.start("first")
 	testcheck.Equal(t, plan.Unit.ConfigurationJSON, "{}", "opaque installation configuration was sent to the Realm")
-	wire, err := json.Marshal(plan)
+	wire, err := jsonv1.Marshal(plan)
 	testcheck.NoError(t, err)
-	privateDigest := value.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`))
+	privateDigest := framevalue.Hash([]byte(`{"privateCredential":"must-not-reach-js"}`))
 	if bytes.Contains(wire, []byte("must-not-reach-js")) || bytes.Contains(wire, []byte(privateDigest.String())) {
 		t.Fatal("plan exposed the private installation configuration or its digest")
 	}
@@ -450,7 +450,7 @@ func TestControlHTTPAuthenticationAndStrictInput(t *testing.T) {
 	}
 	response := call(e.credentials.Token, `{"protocol":"another","method":"poll","input":{"unknown":true}}`)
 	var problem browser.HTTPProblem
-	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+	testcheck.NoError(t, jsonv1.Unmarshal(response.Body.Bytes(), &problem))
 	if response.Code != http.StatusConflict || problem.Code != "contract_mismatch" || !strings.Contains(problem.Message, "another control protocol") {
 		t.Fatalf("Runtime of another protocol was not told so: %d %+v", response.Code, problem)
 	}
@@ -473,7 +473,7 @@ func TestBridgeRecoveryHelper(t *testing.T) {
 	if os.Getenv("FRAME_BRIDGE_DESTROYED") == "1" {
 		testcheck.NoError(t, e.store.MarkRealmDestroyed(e.ctx, e.credentials.Realm))
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan, Use: acquired}); err != nil {
+	if err := jsonv1.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan, Use: acquired}); err != nil {
 		os.Exit(4)
 	}
 	os.Exit(0)
@@ -488,7 +488,7 @@ func TestHostReconstructionAcceptsOriginalProofWithoutRecreation(t *testing.T) {
 		t.Fatalf("helper: %v %s", err, output)
 	}
 	var fixture recoveryFixture
-	testcheck.NoError(t, json.Unmarshal(output, &fixture))
+	testcheck.NoError(t, jsonv1.Unmarshal(output, &fixture))
 	e := openBridge(t, path, false)
 	t.Cleanup(func() { _ = e.store.Close() })
 	credentials, err := e.bridge.ResumeRealm(e.ctx, fixture.Credentials.Realm, fixture.Credentials.ResumeToken)
@@ -569,7 +569,7 @@ func TestDocumentDestructionReleasesOnlyItsOriginalRealm(t *testing.T) {
 		t.Fatalf("wrong original proof: %+v %v", record, err)
 	}
 	var witnessed framehost.RealmID
-	if err := json.Unmarshal(record.Proof.Evidence, &witnessed); err != nil || witnessed != credentials.Realm {
+	if err := jsonv1.Unmarshal(record.Proof.Evidence, &witnessed); err != nil || witnessed != credentials.Realm {
 		t.Fatalf("wrong document generation: %+v %v", witnessed, err)
 	}
 }
@@ -611,7 +611,7 @@ func TestTheNextHostSettlesADestroyedDocument(t *testing.T) {
 				t.Fatalf("original host: %v %s", err, output)
 			}
 			var original recoveryFixture
-			testcheck.NoError(t, json.Unmarshal(output, &original))
+			testcheck.NoError(t, jsonv1.Unmarshal(output, &original))
 
 			e := openBridge(t, path, true)
 			if environment == nil {
@@ -767,7 +767,7 @@ func TestControlHTTPRejectsInvalidShapeBeforeDispatch(t *testing.T) {
 			response := httptest.NewRecorder()
 			e.bridge.Handler().ServeHTTP(response, request)
 			var problem browser.HTTPProblem
-			testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+			testcheck.NoError(t, jsonv1.Unmarshal(response.Body.Bytes(), &problem))
 			if response.Code != http.StatusBadRequest || problem.Code != "invalid_plan" {
 				t.Fatalf("invalid request admitted: status=%d body=%s", response.Code, response.Body.String())
 			}
@@ -789,7 +789,7 @@ func TestUnknownOutcomeIsNotReportedAsARefusal(t *testing.T) {
 	}
 	testcheck.NoError(t, e.host.Admission().Recover(e.ctx, func(context.Context) error { return nil }))
 	var problem browser.HTTPProblem
-	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+	testcheck.NoError(t, jsonv1.Unmarshal(response.Body.Bytes(), &problem))
 	testcheck.Equal(t, problem.Code, "outcome_unknown", "refusal joined to an unknown outcome")
 }
 
@@ -804,14 +804,14 @@ func TestAPageLearnsItsOwnMistakesAndTheHostLogsOtherCauses(t *testing.T) {
 		response := httptest.NewRecorder()
 		e.bridge.Handler().ServeHTTP(response, ask)
 		var problem browser.HTTPProblem
-		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &problem))
+		testcheck.NoError(t, jsonv1.Unmarshal(response.Body.Bytes(), &problem))
 		return problem
 	}
 	if problem := ask(e.ctx, "admit", `{"useId":"use"}`); !strings.Contains(problem.Message, "executionId") || e.log.Len() != 0 {
 		t.Errorf("a mistake of the page: answer=%+v, log=%q", problem, e.log)
 	}
 	request.Command = e.command()
-	repeated, err := json.Marshal(request)
+	repeated, err := jsonv1.Marshal(request)
 	testcheck.NoError(t, err)
 	if problem := ask(e.ctx, "publish", string(repeated)); problem.Code != "invalid_plan" || strings.Contains(problem.Message, request.Export.Name) ||
 		!strings.Contains(e.log.String(), "level=WARN") || !strings.Contains(e.log.String(), request.Export.Name) {
@@ -862,18 +862,18 @@ func TestControlHTTPSeparatesReadFailureFromByteLimit(t *testing.T) {
 func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 	var samples []struct {
-		Method string          `json:"method"`
-		Body   json.RawMessage `json:"body"`
+		Method string            `json:"method"`
+		Body   jsonv1.RawMessage `json:"body"`
 	}
-	capture := func(method string, input any) json.RawMessage {
+	capture := func(method string, input any) jsonv1.RawMessage {
 		t.Helper()
 		response := controlReply(t, e.bridge, e.credentials.Token, method, input)
 		if response.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", method, response.Code, response.Body.String())
 		}
 		sample := struct {
-			Method string          `json:"method"`
-			Body   json.RawMessage `json:"body"`
+			Method string            `json:"method"`
+			Body   jsonv1.RawMessage `json:"body"`
 		}{Method: method, Body: bytes.Clone(response.Body.Bytes())}
 		samples = append(samples, sample)
 		return sample.Body
@@ -886,7 +886,7 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	capture("poll", browser.PollRequest{})
 	capture("snapshot", []frame.ContractRef{e.first.Ref()})
 	var acquired browser.AcquiredUse
-	testcheck.NoError(t, json.Unmarshal(capture("acquire", e.selectionRequest(plan)), &acquired))
+	testcheck.NoError(t, jsonv1.Unmarshal(capture("acquire", e.selectionRequest(plan)), &acquired))
 	capture("admit", acquired.Scope())
 	dynamic := e.dynamicMember(plan)
 	capture("publish", dynamic)
@@ -894,11 +894,11 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	capture("prove", acquired.Scope())
 
 	var err error
-	e.plugin, err = frame.Define(frame.Definition{Revision: value.Hash([]byte("no-export-unit")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.BrowserJS}}}})
+	e.plugin, err = frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("no-export-unit")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.BrowserJS}}}})
 	testcheck.NoError(t, err)
 	plan, activated = e.pendingUnit("no-exports")
 	var received browser.Poll
-	testcheck.NoError(t, json.Unmarshal(capture("poll", browser.PollRequest{}), &received))
+	testcheck.NoError(t, jsonv1.Unmarshal(capture("poll", browser.PollRequest{}), &received))
 	if len(received.Plans) != 1 || received.Plans[0].ExecutionID != plan.ExecutionID {
 		t.Fatalf("missing pending plan for unit without exports: %+v", received)
 	}
@@ -911,7 +911,7 @@ func TestControlResponsesMatchGeneratedRuntime(t *testing.T) {
 	testcheck.NoError(t, browser.WriteControlProtocol(io.Discard, &generated))
 	module := filepath.Join(t.TempDir(), "protocol.generated.ts")
 	testcheck.NoError(t, os.WriteFile(module, generated.Bytes(), 0600))
-	input, err := json.Marshal(samples)
+	input, err := jsonv1.Marshal(samples)
 	testcheck.NoError(t, err)
 	command := exec.CommandContext(t.Context(), "node", "--import", "../../scripts/testdata/sdk-source.mjs", "--input-type=module", "-e", `
 import assert from "node:assert/strict";

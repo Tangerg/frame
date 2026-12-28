@@ -5,7 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -22,7 +22,7 @@ import (
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	"github.com/Tangerg/frame/runtime/distribution"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testing.T) {
@@ -32,11 +32,11 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 		Package: "example.theme", Version: "1.0.0",
 		Artifacts:    []distribution.Artifact{{Path: "theme.css"}},
 		Units:        []distribution.Unit{{ID: "theme", Profile: frame.StaticResource, Resources: []string{"theme.css"}}},
-		Dependencies: []distribution.Dependency{{Package: "example.dependency", Release: value.Hash([]byte("original dependency"))}},
+		Dependencies: []distribution.Dependency{{Package: "example.dependency", Release: framevalue.Hash([]byte("original dependency"))}},
 	}
 	writeManifest := func() {
 		t.Helper()
-		data, err := json.Marshal(manifest)
+		data, err := jsonv1.Marshal(manifest)
 		testcheck.NoError(t, err)
 		testcheck.NoError(t, os.WriteFile(filepath.Join(source, distribution.ManifestName), data, 0600))
 	}
@@ -45,18 +45,18 @@ func TestPackageAndVerifyPreserveTheExactArtifactAndRefusePartialOutput(t *testi
 	var output bytes.Buffer
 	testcheck.NoError(t, runPackage([]string{"--source", source, "--out", archive}, &output))
 	var report packageReceipt
-	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &report))
+	testcheck.NoError(t, jsonv1.Unmarshal(output.Bytes(), &report))
 	if len(report.Manifest.Dependencies) != 1 || report.Manifest.Dependencies[0] != manifest.Dependencies[0] {
 		t.Fatal("package command lost canonical manifest dependencies")
 	}
 	data, err := os.ReadFile(archive)
-	if err != nil || report.ArchiveDigest != value.Hash(data) {
+	if err != nil || report.ArchiveDigest != framevalue.Hash(data) {
 		t.Fatalf("archive receipt: %v, %v", report.ArchiveDigest, err)
 	}
 	output.Reset()
 	testcheck.NoError(t, runVerify([]string{archive, "--digest", report.ArchiveDigest.String()}, &output))
 	var verified inspection
-	if err := json.Unmarshal(output.Bytes(), &verified); err != nil || verified.ReleaseDigest != report.ReleaseDigest {
+	if err := jsonv1.Unmarshal(output.Bytes(), &verified); err != nil || verified.ReleaseDigest != report.ReleaseDigest {
 		t.Fatalf("verified identity: %v, %v", verified.ReleaseDigest, err)
 	}
 	testcheck.ErrorIs(t, runPackage([]string{"--source", source, "--out", archive}, &output), os.ErrExist, "overwrote an existing artifact")
@@ -95,7 +95,7 @@ func TestVerificationReportsTheTrustThatItEstablished(t *testing.T) {
 	source := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "theme.css"), []byte("x"), 0600))
 	manifest := distribution.Manifest{Package: "theme", Version: "1", Artifacts: []distribution.Artifact{{Path: "theme.css"}}, Units: []distribution.Unit{{ID: "theme", Profile: frame.StaticResource, Resources: []string{"theme.css"}}}}
-	data, err := json.Marshal(manifest)
+	data, err := jsonv1.Marshal(manifest)
 	testcheck.NoError(t, err)
 	input := filepath.Join(source, distribution.ManifestName)
 	testcheck.NoError(t, os.WriteFile(input, data, 0600))
@@ -105,16 +105,16 @@ func TestVerificationReportsTheTrustThatItEstablished(t *testing.T) {
 	output.Reset()
 	testcheck.NoError(t, runInspect([]string{archive}, &output))
 	var result inspection
-	if err = json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "not_assessed" {
+	if err = jsonv1.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "not_assessed" {
 		t.Fatal(result, err)
 	}
 	policy := filepath.Join(source, "trust.json")
-	data, err = json.Marshal(publisherPolicy{Archives: []value.Digest{result.ArchiveDigest}})
+	data, err = jsonv1.Marshal(publisherPolicy{Archives: []framevalue.Digest{result.ArchiveDigest}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.WriteFile(policy, data, 0600))
 	output.Reset()
 	testcheck.NoError(t, runVerify([]string{archive, "--policy", policy}, &output))
-	if err = json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "pinned_archive" {
+	if err = jsonv1.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != "pinned_archive" {
 		t.Fatal(result, err)
 	}
 	testcheck.NoError(t, os.WriteFile(policy, []byte(`{"allowedArchiveDigests":[]}`), 0600))
@@ -138,7 +138,7 @@ func TestVerificationReportsTheTrustThatItEstablished(t *testing.T) {
 	options := []string{archive, "--publisher-key", public, "--signature", signature}
 	output.Reset()
 	testcheck.NoError(t, runVerify(options, &output))
-	if err := json.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != publisherSignedArchive {
+	if err := jsonv1.Unmarshal(output.Bytes(), &result); err != nil || result.PublisherTrust != publisherSignedArchive {
 		t.Fatalf("signature was not reported: %+v, %v", result, err)
 	}
 	another, _, err := ed25519.GenerateKey(rand.Reader)
@@ -167,7 +167,7 @@ func TestContractFlagFailureHasOneJSONDiagnostic(t *testing.T) {
 		Version int
 		Code    string
 	}
-	if err := json.Unmarshal(stderr.Bytes(), &diagnostic); err != nil || diagnostic.Version != 1 || diagnostic.Code != "invalid_request" {
+	if err := jsonv1.Unmarshal(stderr.Bytes(), &diagnostic); err != nil || diagnostic.Version != 1 || diagnostic.Code != "invalid_request" {
 		t.Fatalf("diagnostic %q: %v", stderr.String(), err)
 	}
 	testcheck.Equal(t, strings.Index(stderr.String(), "\n"), stderr.Len()-1, "the only newline ends the diagnostic")
@@ -177,7 +177,7 @@ func TestInspectionReportsAReleaseThatNoHostHasJudged(t *testing.T) {
 	source := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, "plugin"), []byte("not a runnable program\n"), 0700))
 	dependency := frame.ContractRef{
-		Name: "example/dependency", Version: "1", Digest: value.Hash([]byte("dependency descriptor")),
+		Name: "example/dependency", Version: "1", Digest: framevalue.Hash([]byte("dependency descriptor")),
 		Kind: frame.ServiceKind, Mode: frame.PortableMode,
 	}
 	manifest := distribution.Manifest{
@@ -200,7 +200,7 @@ func TestInspectionReportsAReleaseThatNoHostHasJudged(t *testing.T) {
 	var output bytes.Buffer
 	testcheck.NoError(t, runInspect([]string{path}, &output))
 	var result inspection
-	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &result))
+	testcheck.NoError(t, jsonv1.Unmarshal(output.Bytes(), &result))
 	if result.ReleaseDigest != release.Digest || len(result.Manifest.Units[0].Imports) != 1 {
 		t.Fatalf("inspection misreported the release: %+v", result)
 	}
@@ -279,7 +279,7 @@ func TestArchiveOutputFailurePreservesOperationalCause(t *testing.T) {
 		Artifacts: []distribution.Artifact{{Path: "theme.css"}},
 		Units:     []distribution.Unit{{ID: "theme", Profile: frame.StaticResource, Resources: []string{"theme.css"}}},
 	}
-	data, err := json.Marshal(manifest)
+	data, err := jsonv1.Marshal(manifest)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, distribution.ManifestName), data, 0600))
 	archive := filepath.Join(t.TempDir(), "theme.zip")

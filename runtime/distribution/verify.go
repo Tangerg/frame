@@ -11,18 +11,18 @@ import (
 	"os"
 	"slices"
 
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
 type VerifiedArchive struct {
-	ArchiveDigest value.Digest
+	ArchiveDigest framevalue.Digest
 	Release       Release
 }
 
 // VerifyArchive refuses an archive that does not match expected, unless
 // expected is nil. It neither stores the release nor asks Trust.
-func VerifyArchive(ctx context.Context, name string, expected *value.Digest, limits Limits) (VerifiedArchive, error) {
+func VerifyArchive(ctx context.Context, name string, expected *framevalue.Digest, limits Limits) (VerifiedArchive, error) {
 	limits, err := limits.resolve()
 	if err != nil {
 		return VerifiedArchive{}, err
@@ -78,7 +78,7 @@ func openEntry(entry *zip.File, use func(io.Reader) error) error {
 	return errors.Join(use(input), input.Close())
 }
 
-func (s *storeAuthority) Inspect(ctx context.Context, digest value.Digest) (Release, error) {
+func (s *storeAuthority) Inspect(ctx context.Context, digest framevalue.Digest) (Release, error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return Release{}, err
@@ -87,7 +87,7 @@ func (s *storeAuthority) Inspect(ctx context.Context, digest value.Digest) (Rele
 	return s.inspect(ctx, digest)
 }
 
-func (s *storeAuthority) inspect(ctx context.Context, digest value.Digest) (Release, error) {
+func (s *storeAuthority) inspect(ctx context.Context, digest framevalue.Digest) (Release, error) {
 	root, err := s.openRelease(digest)
 	if err != nil {
 		return Release{}, err
@@ -96,7 +96,7 @@ func (s *storeAuthority) inspect(ctx context.Context, digest value.Digest) (Rele
 	return s.validateRelease(ctx, root, digest)
 }
 
-func (s *storeAuthority) validateRelease(ctx context.Context, root *os.Root, digest value.Digest) (Release, error) {
+func (s *storeAuthority) validateRelease(ctx context.Context, root *os.Root, digest framevalue.Digest) (Release, error) {
 	release, err := validateTree(ctx, root, s.limits, sealedTree)
 	if err != nil {
 		return Release{}, err
@@ -213,7 +213,7 @@ func (a Artifact) checkInfo(info fs.FileInfo, admission treeAdmission) error {
 }
 
 func (a Artifact) checkContent(ctx context.Context, input io.Reader) error {
-	digest := value.NewDigester()
+	digest := framevalue.NewDigester()
 	if _, err := copyBounded(ctx, digest, input, a.Size); err != nil {
 		return err
 	}

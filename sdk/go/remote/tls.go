@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/frame/internal/mtls"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
@@ -26,7 +26,7 @@ var ErrUnauthorized = errors.New("remote: the client certificate is not the appr
 type ServerConfig struct {
 	Identity          tls.Certificate
 	ClientCAs         *x509.CertPool
-	ClientCertificate value.Digest
+	ClientCertificate framevalue.Digest
 	HandshakeTimeout  time.Duration
 }
 
@@ -48,7 +48,7 @@ func NewServer(config ServerConfig) (*Server, error) {
 		MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{identity},
 		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: config.ClientCAs.Clone(),
 		VerifyConnection: func(state tls.ConnectionState) error {
-			if len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 || value.Hash(state.PeerCertificates[0].Raw) != approved {
+			if len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 || framevalue.Hash(state.PeerCertificates[0].Raw) != approved {
 				return ErrUnauthorized
 			}
 			return nil

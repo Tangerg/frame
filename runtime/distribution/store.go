@@ -10,12 +10,12 @@ import (
 
 	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type Source struct {
 	Location      string
-	ArchiveDigest value.Digest
+	ArchiveDigest framevalue.Digest
 }
 
 // Trust refuses a release by returning an error. It is asked at every import
@@ -27,7 +27,7 @@ type Config struct {
 	Admission framehost.Admission
 	Limits    Limits
 	Trust     Trust
-	Retained  func(context.Context, value.Digest) (bool, error)
+	Retained  func(context.Context, framevalue.Digest) (bool, error)
 }
 
 // Store is a handle. Its copies share one directory and one Close.
@@ -43,9 +43,9 @@ type storeAuthority struct {
 	admission  framehost.Admission
 	limits     Limits
 	trust      Trust
-	retained   func(context.Context, value.Digest) (bool, error)
+	retained   func(context.Context, framevalue.Digest) (bool, error)
 	mu         sync.Mutex
-	leases     map[value.Digest]int
+	leases     map[framevalue.Digest]int
 	operations int
 	phase      storePhase
 	released   *operation.Completion[struct{}]
@@ -53,7 +53,7 @@ type storeAuthority struct {
 
 // Digest is the Identity of the Manifest.
 type Release struct {
-	Digest   value.Digest
+	Digest   framevalue.Digest
 	Manifest Manifest
 }
 
@@ -76,7 +76,7 @@ func Open(config Config) (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
-	store := &storeAuthority{directory: directory, admission: config.Admission, limits: limits, trust: config.Trust, retained: config.Retained, leases: map[value.Digest]int{}, released: operation.NewCompletion[struct{}]()}
+	store := &storeAuthority{directory: directory, admission: config.Admission, limits: limits, trust: config.Trust, retained: config.Retained, leases: map[framevalue.Digest]int{}, released: operation.NewCompletion[struct{}]()}
 	if err := store.openOwner(); err != nil {
 		return Store{}, err
 	}
@@ -85,7 +85,7 @@ func Open(config Config) (Store, error) {
 
 // Path does not check that the release is stored. Reading or running it needs a
 // Lease.
-func (s *storeAuthority) Path(digest value.Digest) (string, error) {
+func (s *storeAuthority) Path(digest framevalue.Digest) (string, error) {
 	done, err := s.beginOperation(leaseOperation)
 	if err != nil {
 		return "", err

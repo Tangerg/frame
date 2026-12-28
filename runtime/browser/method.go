@@ -5,7 +5,7 @@ import (
 	"reflect"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type methodEffect uint8
@@ -21,7 +21,7 @@ type controlPayload struct {
 }
 
 func payload[T any]() controlPayload {
-	return controlPayload{reflect.TypeFor[T](), value.SchemaFor[T]}
+	return controlPayload{reflect.TypeFor[T](), framevalue.SchemaFor[T]}
 }
 
 type controlMethod struct {

@@ -16,7 +16,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestUseOwnershipIsRecheckedAfterPreparation(t *testing.T) {
@@ -309,11 +309,11 @@ func TestHostRejectsForeignDependencyLifetime(t *testing.T) {
 
 func TestRetentionReadKeepsItsOwnersWhileAnotherOwnerRegisters(t *testing.T) {
 	admission := framehost.NewAdmission()
-	releases := []value.Digest{value.Hash(nil)}
+	releases := []framevalue.Digest{framevalue.Hash(nil)}
 	registerFirst := sync.OnceValue(func() error {
 		return admission.RegisterUseOwner(ownerHolding("a-first", releases...))
 	})
-	original := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
+	original := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
 		return releases, registerFirst()
 	}}
 	testcheck.NoError(t, admission.RegisterUseOwner(original))
@@ -336,16 +336,16 @@ func TestRetentionReadKeepsItsOwnersWhileAnotherOwnerRegisters(t *testing.T) {
 func TestUseOwnerRegistrationCapturesIdentityAndReader(t *testing.T) {
 	admission := framehost.NewAdmission()
 	owners := []framehost.UseOwner{
-		ownerHolding("owner-z", value.Hash([]byte("z"))),
-		ownerHolding("owner-a", value.Hash([]byte("a"))),
+		ownerHolding("owner-z", framevalue.Hash([]byte("z"))),
+		ownerHolding("owner-a", framevalue.Hash([]byte("a"))),
 	}
 	testHost(t, framehost.Config{Authority: admission, UseOwners: owners})
 	clear(owners)
 	got, err := admission.Retained(t.Context(), "installation")
 	testcheck.NoError(t, err)
 	want := []framehost.RetainedDependency{
-		{OwnerID: "owner-a", Dependency: frame.ReleaseRef{InstallationID: "installation", Release: value.Hash([]byte("a"))}},
-		{OwnerID: "owner-z", Dependency: frame.ReleaseRef{InstallationID: "installation", Release: value.Hash([]byte("z"))}},
+		{OwnerID: "owner-a", Dependency: frame.ReleaseRef{InstallationID: "installation", Release: framevalue.Hash([]byte("a"))}},
+		{OwnerID: "owner-z", Dependency: frame.ReleaseRef{InstallationID: "installation", Release: framevalue.Hash([]byte("z"))}},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("retained = %+v, want %+v", got, want)
@@ -975,7 +975,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 				descriptor := []byte(`{"protocol":"realm-value-test"}`)
 				contract, err := frame.NewContract[string]("test.realm-value", "1")
 				if mode == frame.PortableMode {
-					contract, err = frame.BindContract[string](frame.ContractRef{Name: "test.realm-value", Version: "1", Kind: frame.ServiceKind, Mode: mode, Digest: value.Hash(descriptor)}, descriptor)
+					contract, err = frame.BindContract[string](frame.ContractRef{Name: "test.realm-value", Version: "1", Kind: frame.ServiceKind, Mode: mode, Digest: framevalue.Hash(descriptor)}, descriptor)
 				}
 				testcheck.NoError(t, err)
 				driver := realmValueDriver{contract: contract, bound: bound}
@@ -984,7 +984,7 @@ func TestExactRootUsesItsDriverRealmWhenOtherRealmsAreReady(t *testing.T) {
 					return accepted.Clone(), nil
 				}})
 				testcheck.NoError(t, host.Register(contract))
-				plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("realm-value-test")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "value", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}}})
+				plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("realm-value-test")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "value", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}}})
 				testcheck.NoError(t, err)
 				_, err = host.Install(ctx, framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
 				testcheck.NoError(t, err)

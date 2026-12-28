@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -17,20 +17,20 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	modernc "modernc.org/sqlite"
 )
 
 func testConfig(path string, admission framehost.Admission) Config {
-	return Config{Path: path, Admission: admission, Owners: []OwnerSchema{{ID: "documents", Statements: []string{`CREATE TABLE documents (id TEXT PRIMARY KEY,installation TEXT NOT NULL,release TEXT NOT NULL,active INTEGER NOT NULL)`}, References: func(ctx context.Context, tx Reader, id frame.InstallationID) ([]value.Digest, error) {
+	return Config{Path: path, Admission: admission, Owners: []OwnerSchema{{ID: "documents", Statements: []string{`CREATE TABLE documents (id TEXT PRIMARY KEY,installation TEXT NOT NULL,release TEXT NOT NULL,active INTEGER NOT NULL)`}, References: func(ctx context.Context, tx Reader, id frame.InstallationID) ([]framevalue.Digest, error) {
 		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT release FROM documents WHERE installation=? AND active=1`, id)
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
-		var result []value.Digest
+		var result []framevalue.Digest
 		for rows.Next() {
-			var release value.Digest
+			var release framevalue.Digest
 			if err := rows.Scan(&release); err != nil {
 				return nil, err
 			}
@@ -61,7 +61,7 @@ func TestSubmissionAtomicBindingAndStableConclusion(t *testing.T) {
 	mutations := 0
 	settlement, err := owner.Commit(ctx, id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
 		mutations++
-		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('a','converter',?,1)`, value.Hash([]byte("release")))
+		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('a','converter',?,1)`, framevalue.Hash([]byte("release")))
 		return []byte("document:a"), err
 	})
 	if err != nil || settlement.State != framehost.Committed {
@@ -99,7 +99,7 @@ func TestCanceledMutationSettlesBeforeAdmissionReopens(t *testing.T) {
 	testcheck.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	settlement, err := owner.Commit(ctx, id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
-		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('cancelled','converter',?,1)`, value.Hash(nil))
+		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('cancelled','converter',?,1)`, framevalue.Hash(nil))
 		cancel()
 		return nil, err
 	})
@@ -238,7 +238,7 @@ func TestCurrentReferencesDoNotUseOldWALSnapshot(t *testing.T) {
 	id, err := owner.Prepare(ctx, []byte("wal"))
 	testcheck.NoError(t, err)
 	_, err = owner.Commit(ctx, id, []byte("wal"), func(ctx context.Context, tx Executor) ([]byte, error) {
-		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('wal','converter',?,1)`, value.Hash(nil))
+		_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('wal','converter',?,1)`, framevalue.Hash(nil))
 		return nil, err
 	})
 	testcheck.NoError(t, err)
@@ -260,7 +260,7 @@ func TestCrashSettlementUsesOriginalIntent(t *testing.T) {
 			command.Stderr = &stderr
 			testcheck.NoError(t, command.Start())
 			var id SubmissionID
-			if err := json.NewDecoder(bufio.NewReader(stdout)).Decode(&id); err != nil {
+			if err := jsonv1.NewDecoder(bufio.NewReader(stdout)).Decode(&id); err != nil {
 				_ = command.Process.Kill()
 				_ = command.Wait()
 				t.Fatalf("child identity: %v %s", err, stderr.String())
@@ -309,11 +309,11 @@ func TestSQLiteCrashChild(t *testing.T) {
 	if err != nil {
 		panic(err)
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(id); err != nil {
+	if err := jsonv1.NewEncoder(os.Stdout).Encode(id); err != nil {
 		panic(err)
 	}
 	_, err = owner.Commit(context.Background(), id, []byte("crash"), func(ctx context.Context, tx Executor) ([]byte, error) {
-		_, err := tx.ExecContext(context.Background(), `INSERT INTO documents VALUES('crash','converter',?,1)`, value.Hash(nil))
+		_, err := tx.ExecContext(context.Background(), `INSERT INTO documents VALUES('crash','converter',?,1)`, framevalue.Hash(nil))
 		if err != nil {
 			return nil, err
 		}
@@ -330,8 +330,8 @@ func TestSQLiteCrashChild(t *testing.T) {
 
 func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 	store, _, admission := testStore(t)
-	source := frame.UnitRef{InstallationID: "converter", Release: value.Hash([]byte("release")), UnitID: "backend"}
-	attempt := framehost.Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}, Realm: "runner-1", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	source := frame.UnitRef{InstallationID: "converter", Release: framevalue.Hash([]byte("release")), UnitID: "backend"}
+	attempt := framehost.Attempt{ID: "attempt-1", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: framevalue.Hash(nil)}}, Realm: "runner-1", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	_, err := store.RecordAttempt(context.Background(), attempt)
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, admission.CheckUnused(context.Background(), "converter"), nil, "idle execution became a business reference")
@@ -340,7 +340,7 @@ func TestExecutionProtectionOutlivesBusinessAndEpoch(t *testing.T) {
 		t.Fatalf("execution protection: %v %v", dependencies, err)
 	}
 	widened := attempt
-	widened.Units = []framehost.UnitBinding{{Source: source, Configuration: value.Hash([]byte("changed"))}}
+	widened.Units = []framehost.UnitBinding{{Source: source, Configuration: framevalue.Hash([]byte("changed"))}}
 	_, err = store.RecordAttempt(context.Background(), widened)
 	testcheck.ErrorIs(t, err, ErrConflict, "widened execution")
 	admission.RequireRecovery(errors.New("host restarted"))
@@ -382,8 +382,8 @@ func TestInitialStoreRefusesAnyForeignSchemaObject(t *testing.T) {
 func TestProtectionQueriesExcludeProvenHistory(t *testing.T) {
 	store, _, a := testStore(t)
 	ctx := t.Context()
-	ref := frame.UnitRef{InstallationID: "one", Release: value.Hash([]byte("release")), UnitID: "u"}
-	binding := framehost.BindingSnapshot{Roots: []frame.ExportRef{}, UnitRoots: []frame.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}}
+	ref := frame.UnitRef{InstallationID: "one", Release: framevalue.Hash([]byte("release")), UnitID: "u"}
+	binding := framehost.BindingSnapshot{Roots: []frame.ExportRef{}, UnitRoots: []frame.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: framevalue.Hash(nil)}}}
 	active := framehost.Attempt{ID: "active", Epoch: store.Epoch(), Source: ref, Units: binding.Units, Realm: "runner", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	_, err := store.RecordAttempt(ctx, active)
 	testcheck.NoError(t, err)
@@ -492,8 +492,8 @@ func TestReadScopeKeepsSQLitePragmaCaseInsensitivity(t *testing.T) {
 
 func TestLocalExitPreservesMaximumLengthAttemptIdentity(t *testing.T) {
 	store, _, _ := testStore(t)
-	ref := frame.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
-	units := []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}
+	ref := frame.UnitRef{InstallationID: "provider", Release: framevalue.Hash(nil), UnitID: "main"}
+	units := []framehost.UnitBinding{{Source: ref, Configuration: framevalue.Hash(nil)}}
 	attempt := framehost.Attempt{ID: strings.Repeat("<", frame.MaxNameBytes), Epoch: store.Epoch(), Source: ref, Units: units, Realm: "runner", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	proof := attempt.LocalExit("not-started", `{"started":false}`)
 	_, err := store.RecordAttempt(t.Context(), attempt)
@@ -507,8 +507,8 @@ func TestLocalExitPreservesMaximumLengthAttemptIdentity(t *testing.T) {
 
 func TestExitEvidenceIsBoundedByTheProofNotTheRequestBudget(t *testing.T) {
 	store, _, _ := testStore(t)
-	ref := frame.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
-	units := []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}
+	ref := frame.UnitRef{InstallationID: "provider", Release: framevalue.Hash(nil), UnitID: "main"}
+	units := []framehost.UnitBinding{{Source: ref, Configuration: framevalue.Hash(nil)}}
 	attempt := framehost.Attempt{ID: "bounded", Epoch: store.Epoch(), Source: ref, Units: units, Realm: "runner", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	_, err := store.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)

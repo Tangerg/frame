@@ -1,12 +1,12 @@
 package author
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/runtime/host"
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
@@ -21,20 +21,20 @@ func WriteRegistrations(path string, declarations ...frame.Declaration) error {
 	registrations := lo.Map(declarations, func(declaration frame.Declaration, _ int) contractRegistration {
 		return contractRegistration{Ref: declaration.Ref(), Descriptor: string(declaration.Descriptor())}
 	})
-	data, err := json.MarshalIndent(registrations, "", "  ")
+	data, err := jsonv1.MarshalIndent(registrations, "", "  ")
 	if err != nil {
 		return err
 	}
 	return localfile.WriteGenerated(path, append(data, '\n'))
 }
 
-func RegisterContracts(path string, h host.Host) ([]frame.ContractRef, error) {
+func RegisterContracts(path string, h framehost.Host) ([]frame.ContractRef, error) {
 	data, err := localfile.ReadRegular(path, maxDeclarationBytes)
 	if err != nil {
 		return nil, err
 	}
 	var registrations []contractRegistration
-	if err := value.DecodeValue(data, &registrations, path); err != nil {
+	if err := framevalue.DecodeValue(data, &registrations, path); err != nil {
 		return nil, err
 	}
 	declarations := make([]frame.Declaration, 0, len(registrations))

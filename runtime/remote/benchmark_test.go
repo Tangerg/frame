@@ -12,7 +12,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func BenchmarkRemoteReverseQuery(b *testing.B) {
@@ -51,7 +51,7 @@ func benchmarkReverseQuery(b *testing.B, size int, run func(func() error)) {
 	network := listen(b, func(ctx context.Context, conn net.Conn) error { return server.Serve(ctx, conn, unit) })
 	app := newApplication(b, contracts, network.address, certs.clientTLS(), prepareTimeout, echo)
 	use := app.acquire(b)
-	payload, err := value.EncodeJSON(strings.Repeat("x", size))
+	payload, err := framevalue.EncodeJSON(strings.Repeat("x", size))
 	testcheck.NoError(b, err)
 	query, err := frame.NewQueryInvocation(contracts.query.Method().Name(), payload)
 	testcheck.NoError(b, err)

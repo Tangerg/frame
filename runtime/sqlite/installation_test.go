@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestReopenedCatalogRequiresRestorationBeforeInstalling(t *testing.T) {
@@ -22,7 +22,7 @@ func TestReopenedCatalogRequiresRestorationBeforeInstalling(t *testing.T) {
 	store, err := Open(ctx, config)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	original, err := framehost.New(ctx, framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
@@ -60,7 +60,7 @@ func TestReopenedStoreNamesEverythingThatNeedsRecovery(t *testing.T) {
 	store, err := Open(ctx, testConfig(path, framehost.NewAdmission()))
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	host, err := framehost.New(ctx, framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
@@ -101,7 +101,7 @@ func TestInstallationConfigurationUsesTheRawByteLimit(t *testing.T) {
 	host, err := framehost.New(ctx, framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	const id frame.InstallationID = "worker"
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin})
@@ -129,7 +129,7 @@ func TestInstallationWriteRejectsEachChangedOriginalField(t *testing.T) {
 	store, err := Open(ctx, config)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, store.Close()) })
-	original := framehost.InstallationRecord{ID: "worker", Release: value.Hash([]byte("first")), Configuration: []byte{0, 0xff}, Enabled: true}
+	original := framehost.InstallationRecord{ID: "worker", Release: framevalue.Hash([]byte("first")), Configuration: []byte{0, 0xff}, Enabled: true}
 	commit := func(change framehost.InstallationChange, want framehost.CommitState) error {
 		t.Helper()
 		return admission.Admit(ctx, func(admitted context.Context) error {
@@ -140,7 +140,7 @@ func TestInstallationWriteRejectsEachChangedOriginalField(t *testing.T) {
 	}
 	testcheck.NoError(t, commit(framehost.InstallationChange{After: &original}, framehost.Committed))
 	for _, alter := range []func(*framehost.InstallationRecord){
-		func(record *framehost.InstallationRecord) { record.Release = value.Hash(nil) },
+		func(record *framehost.InstallationRecord) { record.Release = framevalue.Hash(nil) },
 		func(record *framehost.InstallationRecord) { record.Configuration = nil },
 		func(record *framehost.InstallationRecord) { record.Enabled = false },
 	} {
@@ -170,7 +170,7 @@ func TestTransitionIntentReachesTheOwnerProjection(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	ctx := t.Context()
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "worker", Plugin: plugin})
@@ -203,7 +203,7 @@ func TestCanceledInstallationRollsBackItsBusinessProjection(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	installation := framehost.InstallationConfig{ID: "example", Plugin: plugin}
 	_, err = host.Install(ctx, installation)
@@ -226,7 +226,7 @@ func TestInstallationCompletesProjectionAfterCommitCancelsTheCaller(t *testing.T
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -254,7 +254,7 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 		_, _ = host.Close(ctx)
 	})
 	var setups atomic.Int64
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("original-enable")), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("original-enable")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 			setups.Add(1)
@@ -296,7 +296,7 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 
 func TestStoreSchemaIdentityComparesInstalledLayoutAndOwnerGrants(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owners.db")
-	references := func(context.Context, Reader, frame.InstallationID) ([]value.Digest, error) {
+	references := func(context.Context, Reader, frame.InstallationID) ([]framevalue.Digest, error) {
 		return nil, nil
 	}
 	const left = `CREATE TABLE left_facts(value TEXT CHECK(value <> 'two  spaces'))`

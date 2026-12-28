@@ -21,7 +21,7 @@ import (
 	"github.com/Tangerg/frame/runtime/managed"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
@@ -40,7 +40,7 @@ type processTarget struct {
 	interpreter, entry string
 	diagnostics        io.Writer
 	toolchain          buildToolchain
-	launcherDigest     value.Digest
+	launcherDigest     framevalue.Digest
 	contract           frame.Contract[frame.Service]
 	export             string
 	probe              frame.Invocation
@@ -59,7 +59,7 @@ type scriptCandidate struct {
 
 type scriptInput struct {
 	data     []byte
-	revision value.Digest
+	revision framevalue.Digest
 }
 
 func runProcess(args []string) error {
@@ -109,7 +109,7 @@ func runProcess(args []string) error {
 		return err
 	}
 	p := &processTarget{directory: directory, diagnostics: os.Stderr,
-		interpreter: executable, entry: filepath.Join(directory, *entry), launcherDigest: value.Hash([]byte(scriptLauncher)),
+		interpreter: executable, entry: filepath.Join(directory, *entry), launcherDigest: framevalue.Hash([]byte(scriptLauncher)),
 		contract: contract, export: *name, probe: probe}
 	runtimeVersion, err := toolVersion(executable, directory, p.diagnostics)
 	if err != nil {
@@ -149,7 +149,7 @@ func readinessProbe(descriptorPath, version, method, input string) (frame.Contra
 	if err != nil {
 		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
-	data, err := value.ParseJSON([]byte(input))
+	data, err := framevalue.ParseJSON([]byte(input))
 	if err != nil {
 		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
 	}
@@ -242,7 +242,7 @@ func (p *processTarget) observeReload() (observedReload, error) {
 	if err != nil {
 		return observedReload{}, err
 	}
-	input := scriptInput{data: data, revision: value.Hash(data)}
+	input := scriptInput{data: data, revision: framevalue.Hash(data)}
 	return observedReload{revision: input.revision, run: func(d *development, op *reloadOperation) (reloadPhase, error) {
 		return d.reloadProcess(op, input)
 	}}, nil
@@ -290,13 +290,13 @@ func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding
 	return managed.Program{Command: filepath.Join(p.state, scriptLauncherFile), ExecutableDigest: p.launcherDigest, Args: []string{p.interpreter, current.entry}, Directory: p.directory}, nil
 }
 
-func (p *processTarget) query(ctx context.Context, host framehost.Host, unit frame.UnitRef) (*value.JSON, error) {
+func (p *processTarget) query(ctx context.Context, host framehost.Host, unit frame.UnitRef) (*framevalue.JSON, error) {
 	root := unit.Export(p.export, p.contract.Ref())
 	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	if err != nil {
 		return nil, err
 	}
-	var result value.JSON
+	var result framevalue.JSON
 	err = host.WithUse(ctx, p.scope, plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, root, func(ctx context.Context, service frame.Service) error {
 			var err error

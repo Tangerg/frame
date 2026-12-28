@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/frame/examples/buildcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const analyzerName = "import-policy"
@@ -31,7 +31,7 @@ func Define(analyzers frame.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyz
 		},
 		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			var policy Policy
-			if err := value.DecodeValue(setup.Configuration(), &policy, analyzerName); err != nil {
+			if err := framevalue.DecodeValue(setup.Configuration(), &policy, analyzerName); err != nil {
 				return nil, err
 			}
 			if policy.ForbiddenImport == "" {
@@ -40,7 +40,7 @@ func Define(analyzers frame.Point[buildcheck.AnalyzerMetadata, buildcheck.Analyz
 			return []frame.ExportValue{offer.Value(buildcheck.AnalyzerMetadata{Name: analyzerName, Required: true}, policy.analyze)}, nil
 		},
 	}
-	return frame.Define(frame.Definition{Revision: value.Hash(implementation), Units: []frame.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: framevalue.Hash(implementation), Units: []frame.Unit{unit}})
 }
 
 func (p Policy) analyze(ctx context.Context, input buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {

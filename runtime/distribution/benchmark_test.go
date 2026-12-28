@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func BenchmarkArchiveAdmission(b *testing.B) {
@@ -59,7 +59,7 @@ func BenchmarkArchiveAdmission(b *testing.B) {
 	}
 }
 
-func archiveFixture(b *testing.B, fileCount, bytesPerFile int) (string, value.Digest, value.Digest) {
+func archiveFixture(b *testing.B, fileCount, bytesPerFile int) (string, framevalue.Digest, framevalue.Digest) {
 	b.Helper()
 	directory := b.TempDir()
 	manifest := Manifest{Package: "benchmark.assets", Version: "1", Units: []Unit{{ID: "assets", Profile: frame.StaticResource}}}
@@ -80,5 +80,5 @@ func archiveFixture(b *testing.B, fileCount, bytesPerFile int) (string, value.Di
 	path := filepath.Join(b.TempDir(), "assets.zip")
 	testcheck.NoError(b, os.WriteFile(path, archive.Bytes(), 0600))
 	b.Logf("archive bytes = %d", archive.Len())
-	return path, value.Hash(archive.Bytes()), release.Digest
+	return path, framevalue.Hash(archive.Bytes()), release.Digest
 }

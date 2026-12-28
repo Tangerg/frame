@@ -2,9 +2,9 @@ package value
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"reflect"
@@ -50,7 +50,7 @@ func (v textAppenderOnly) AppendText(dst []byte) ([]byte, error) { return append
 
 type jsonEncoderOnly textEncoderOnly
 
-func (v jsonEncoderOnly) MarshalJSON() ([]byte, error) { return jsonv2.Marshal(v.Value) }
+func (v jsonEncoderOnly) MarshalJSON() ([]byte, error) { return json.Marshal(v.Value) }
 
 type jsonStreamEncoderOnly textEncoderOnly
 
@@ -226,7 +226,7 @@ func TestTypeAdmissionMatchesAnonymousFieldEncoding(t *testing.T) {
 		typeOf := reflect.StructOf([]reflect.StructField{{
 			Name: "RecursiveValue", Type: reflect.TypeFor[RecursiveValue](), Anonymous: true, Tag: tag,
 		}})
-		if err := jsonv2.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()); err == nil {
+		if err := json.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()); err == nil {
 			t.Fatalf("standard decoder admitted invalid embedded tag %s", tag)
 		}
 		if err := ValidateType(typeOf); err == nil {
@@ -280,7 +280,7 @@ func TestTypeAdmissionRejectsMalformedStandardFieldTags(t *testing.T) {
 			typeOf := reflect.StructOf([]reflect.StructField{{
 				Name: "Value", Type: reflect.TypeFor[string](), Tag: reflect.StructTag("json:" + strconv.Quote(declaration.tag)),
 			}})
-			if err := jsonv2.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()); err == nil {
+			if err := json.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()); err == nil {
 				t.Fatalf("standard decoder admitted malformed tag %q", declaration.tag)
 			}
 			if err := ValidateType(typeOf); err == nil {
@@ -319,12 +319,12 @@ func TestFieldProjectionMatchesStandardEncoding(t *testing.T) {
 			}})
 			original := reflect.New(typeOf)
 			original.Elem().Field(0).SetString("kept")
-			encoded, err := jsonv2.Marshal(original.Interface())
+			encoded, err := json.Marshal(original.Interface())
 			if err != nil {
 				t.Fatalf("standard encoder rejected valid tag %s: %v", declaration.tag, err)
 			}
 			var object map[string]string
-			testcheck.NoError(t, jsonv2.Unmarshal(encoded, &object))
+			testcheck.NoError(t, json.Unmarshal(encoded, &object))
 			if len(object) != 1 || object[declaration.wireName] != "kept" {
 				t.Fatalf("standard field name differs: %s", encoded)
 			}
@@ -344,7 +344,7 @@ func TestTypeAdmissionKeepsUnsupportedFieldOptionsClosed(t *testing.T) {
 	typeOf := reflect.StructOf([]reflect.StructField{{
 		Name: "Value", Type: reflect.TypeFor[string](), Tag: `json:"value,futureOption"`,
 	}})
-	testcheck.ErrorIs(t, jsonv2.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()), nil, "standard decoder no longer ignores this unknown option")
+	testcheck.ErrorIs(t, json.Unmarshal([]byte(`{}`), reflect.New(typeOf).Interface()), nil, "standard decoder no longer ignores this unknown option")
 	testcheck.Error(t, ValidateType(typeOf), "unsupported projection option was admitted")
 }
 
@@ -367,7 +367,7 @@ func TestTypeAdmissionRefusesEmbeddedCustomEncoders(t *testing.T) {
 		reflect.TypeFor[struct{ jsonStreamEncoderOnly }](),
 	} {
 		t.Run(embedded.Field(0).Type.Name(), func(t *testing.T) {
-			testcheck.Error(t, jsonv2.Unmarshal([]byte(`{"value":"kept"}`), reflect.New(embedded).Interface()), "standard decoder admitted an embedded custom encoder")
+			testcheck.Error(t, json.Unmarshal([]byte(`{"value":"kept"}`), reflect.New(embedded).Interface()), "standard decoder admitted an embedded custom encoder")
 			testcheck.Error(t, ValidateType(embedded), "admitted an embedded custom encoder")
 			named := reflect.StructOf([]reflect.StructField{{
 				Name: "Encoded", Type: embedded.Field(0).Type, Tag: `json:"encoded"`,
@@ -496,7 +496,7 @@ func FuzzStringEnumProjectionAgreesWithSchema(f *testing.F) {
 				continue
 			}
 			for _, member := range append(slices.Clone(projection.Values), "", "approved", "denied", "invented", "2026-11-12") {
-				encoded, err := json.Marshal(member)
+				encoded, err := jsonv1.Marshal(member)
 				testcheck.NoError(t, err)
 				admission := schema.Validate(encoded)
 				if errors.Is(admission, ErrLimit) {
@@ -541,13 +541,13 @@ func TestNumericLexemesAndArrayOrderRemainExact(t *testing.T) {
 	for _, value := range values {
 		input, err := ParseJSON([]byte(value))
 		testcheck.NoError(t, err)
-		encoded, err := jsonv2.Marshal(input)
+		encoded, err := json.Marshal(input)
 		if err != nil || string(encoded) != value || seen[input.Digest()] {
 			t.Fatalf("exact input collapsed or changed: %s, %s, %v", value, encoded, err)
 		}
 		seen[input.Digest()] = true
 		var restored JSON
-		if err := jsonv2.Unmarshal(encoded, &restored); err != nil || restored != input {
+		if err := json.Unmarshal(encoded, &restored); err != nil || restored != input {
 			t.Fatalf("round trip = %s, %v", restored.String(), err)
 		}
 	}
@@ -563,7 +563,7 @@ func TestInvalidOrMissingInputCannotAcquireIdentity(t *testing.T) {
 	if input.Validate() == nil || !input.Digest().IsZero() {
 		t.Fatal("missing input validated")
 	}
-	_, err := jsonv2.Marshal(input)
+	_, err := json.Marshal(input)
 	testcheck.Error(t, err, "missing input encoded")
 	_, err = EncodeJSON(jsontext.Value(`{"a":1,"a":2}`))
 	testcheck.Error(t, err, "duplicate raw members admitted")

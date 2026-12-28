@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -387,7 +387,7 @@ func TestJournalContainsNoEnvironmentSecrets(t *testing.T) {
 		t.Fatal("secret environment was persisted")
 	}
 	var value journal
-	testcheck.NoError(t, json.Unmarshal(data, &value))
+	testcheck.NoError(t, jsonv1.Unmarshal(data, &value))
 }
 
 func TestExplicitEmptyEnvironmentSurvivesTransport(t *testing.T) {

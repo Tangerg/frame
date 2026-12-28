@@ -28,7 +28,7 @@ import (
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
 	remotesdk "github.com/Tangerg/frame/sdk/go/remote"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
@@ -73,7 +73,7 @@ func (c certificates) clientTLS() remote.ClientTLS {
 
 func (c certificates) serverAdapter(t testing.TB) *remotesdk.Server {
 	t.Helper()
-	server, err := remotesdk.NewServer(remotesdk.ServerConfig{Identity: c.server, ClientCAs: c.roots, ClientCertificate: value.Hash(c.client.Certificate[0]), HandshakeTimeout: 5 * time.Second})
+	server, err := remotesdk.NewServer(remotesdk.ServerConfig{Identity: c.server, ClientCAs: c.roots, ClientCertificate: framevalue.Hash(c.client.Certificate[0]), HandshakeTimeout: 5 * time.Second})
 	testcheck.NoError(t, err)
 	return server
 }
@@ -176,14 +176,14 @@ func newApplication(t testing.TB, c contracts, address string, client remote.Cli
 	testcheck.NoError(t, h.Register(c.ref))
 	service, err := c.implement(handler)
 	testcheck.NoError(t, err)
-	hostPlugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("test host")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "native", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "host", Contract: c.ref.Ref()}}}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+	hostPlugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("test host")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "native", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "host", Contract: c.ref.Ref()}}}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 		return []frame.ExportValue{frame.Export("host", c.ref).Value(service)}, nil
 	}}}})
 	testcheck.NoError(t, err)
 	_, err = h.Install(waitContext(t), framehost.InstallationConfig{ID: "host", Plugin: hostPlugin, Enabled: true})
 	testcheck.NoError(t, err)
 	provider := frame.UnitRef{ReleaseRef: frame.ReleaseRef{InstallationID: "host", Release: hostPlugin.Revision()}, UnitID: "native"}.Export("host", c.ref.Ref())
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("test remote")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("test remote")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 		ID: "worker", Profile: remote.Profile, Imports: []frame.ImportDeclaration{{Slot: "host", Contract: c.ref.Ref(), Fixed: []frame.ExportRef{provider}}}, Exports: []frame.ExportDeclaration{{Name: "remote", Contract: c.ref.Ref()}},
 	}}}})
 	testcheck.NoError(t, err)
@@ -213,7 +213,9 @@ func (a application) prepare(ctx context.Context) (framehost.Use, error) {
 	return a.host.Acquire(ctx, plan, framehost.UseConfig{Owner: a.owner, Scope: a.scope})
 }
 
-func echo(_ context.Context, call frame.Invocation) (value.JSON, error) { return call.Input(), nil }
+func echo(_ context.Context, call frame.Invocation) (framevalue.JSON, error) {
+	return call.Input(), nil
+}
 
 func TestAuthenticatedConnectionCarriesBoundedCallsBothWays(t *testing.T) {
 	certs, c := makeCertificates(t), makeContracts(t)
@@ -231,7 +233,7 @@ func TestAuthenticatedConnectionCarriesBoundedCallsBothWays(t *testing.T) {
 		}}, nil
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
-	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, func(ctx context.Context, call frame.Invocation) (value.JSON, error) {
+	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, func(ctx context.Context, call frame.Invocation) (framevalue.JSON, error) {
 		reverse.Add(1)
 		return echo(ctx, call)
 	})
@@ -310,7 +312,7 @@ func TestServerRequiresAPresentStreamAndSigner(t *testing.T) {
 
 	certs.server.PrivateKey = (*ed25519.PrivateKey)(nil)
 	_, err = remotesdk.NewServer(remotesdk.ServerConfig{
-		Identity: certs.server, ClientCAs: certs.roots, ClientCertificate: value.Hash(certs.client.Certificate[0]),
+		Identity: certs.server, ClientCAs: certs.roots, ClientCertificate: framevalue.Hash(certs.client.Certificate[0]),
 		HandshakeTimeout: time.Second,
 	})
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "absent signer")
@@ -318,7 +320,7 @@ func TestServerRequiresAPresentStreamAndSigner(t *testing.T) {
 
 func TestUnauthenticatedConnectionCannotWaitWithoutBound(t *testing.T) {
 	certs, c := makeCertificates(t), makeContracts(t)
-	server, err := remotesdk.NewServer(remotesdk.ServerConfig{Identity: certs.server, ClientCAs: certs.roots, ClientCertificate: value.Hash(certs.client.Certificate[0]), HandshakeTimeout: 100 * time.Millisecond})
+	server, err := remotesdk.NewServer(remotesdk.ServerConfig{Identity: certs.server, ClientCAs: certs.roots, ClientCertificate: framevalue.Hash(certs.client.Certificate[0]), HandshakeTimeout: 100 * time.Millisecond})
 	testcheck.NoError(t, err)
 	var preparations atomic.Int32
 	unit := c.unit(func(context.Context, process.Setup) (process.Prepared, error) {
@@ -370,10 +372,10 @@ func TestDisconnectKeepsOriginalCommandUnknownAcrossNewSession(t *testing.T) {
 	unit := c.unit(func(_ context.Context, setup process.Setup) (process.Prepared, error) {
 		preparations.Add(1)
 		imports <- setup.Imports["host"][0].Service
-		service, err := c.implement(func(_ context.Context, call frame.Invocation) (value.JSON, error) {
+		service, err := c.implement(func(_ context.Context, call frame.Invocation) (framevalue.JSON, error) {
 			if call.Kind() == frame.Command {
 				if call.CommandID() != "original-command" {
-					return value.JSON{}, errors.New("command identity changed")
+					return framevalue.JSON{}, errors.New("command identity changed")
 				}
 				if calls.Add(1) == 1 {
 					close(started)
@@ -445,7 +447,7 @@ func TestDisconnectJoinsOriginalReverseHandlerBeforeLocalRelease(t *testing.T) {
 		return process.Prepared{Exports: map[string]frame.Service{"remote": setup.Imports["host"][0].Service}}, nil
 	})
 	network := listen(t, func(ctx context.Context, channel net.Conn) error { return server.Serve(ctx, channel, unit) })
-	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, func(_ context.Context, call frame.Invocation) (value.JSON, error) {
+	app := newApplication(t, c, network.address, certs.clientTLS(), prepareTimeout, func(_ context.Context, call frame.Invocation) (framevalue.JSON, error) {
 		close(started)
 		<-finish
 		return call.Input(), nil
@@ -532,7 +534,7 @@ func TestAuthoredTextInspectorUsesActualRemoteService(t *testing.T) {
 		report, inspectErr := client.Inspect(waitContext(t), "first\nsecond\n")
 		closeErr := client.Close(waitContext(t))
 		testcheck.NoError(t, errors.Join(inspectErr, closeErr))
-		if report.Label != label || report.Bytes != 13 || report.Lines != 2 || report.Digest != value.Hash([]byte("first\nsecond\n")) {
+		if report.Label != label || report.Bytes != 13 || report.Lines != 2 || report.Digest != framevalue.Hash([]byte("first\nsecond\n")) {
 			t.Fatalf("authored remote service returned %+v", report)
 		}
 		session := <-network.sessions
@@ -557,8 +559,8 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		unit := process.Unit{
 			ID: unitID, Exports: map[string]frame.Capability{output: contracts.api},
 			Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
-				service, err := contracts.implement(func(context.Context, frame.Invocation) (value.JSON, error) {
-					return value.EncodeJSON(label)
+				service, err := contracts.implement(func(context.Context, frame.Invocation) (framevalue.JSON, error) {
+					return framevalue.EncodeJSON(label)
 				})
 				return process.Prepared{Exports: map[string]frame.Service{output: service}}, err
 			},
@@ -587,7 +589,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 	authority, err := distribution.Open(distribution.Config{
 		Directory: t.TempDir(), Admission: gate,
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
-		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
+		Retained: func(context.Context, framevalue.Digest) (bool, error) { return false, nil },
 	})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() {
@@ -595,7 +597,7 @@ func TestArchivedTargetsAreIndependentAcrossConfigurationChanges(t *testing.T) {
 		testcheck.Check(t, authority.Remove(ctx, release.Digest))
 		testcheck.Check(t, authority.Close(ctx))
 	})
-	lease, err := authority.ImportArchive(ctx, archivePath, new(value.Hash(archive.Bytes())), nil)
+	lease, err := authority.ImportArchive(ctx, archivePath, new(framevalue.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)
 	defer lease.Close()
 	host, err := framehost.New(ctx, framehost.Config{Authority: gate, Drivers: []framehost.Driver{driver}})

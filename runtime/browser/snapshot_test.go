@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/runtime/browser"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func (e *bridgeEnvironment) snapshot(points ...frame.ContractRef) browser.Snapshot {
@@ -142,7 +142,7 @@ func TestSnapshotsReadTheOriginalEncodedPublication(t *testing.T) {
 		Exports: []frame.ExportDeclaration{{Name: "metadata", Contract: point.Ref()}},
 	}
 	plugin, err := frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("snapshot-metadata")), Units: []frame.Unit{{Declaration: unit}},
+		Revision: framevalue.Hash([]byte("snapshot-metadata")), Units: []frame.Unit{{Declaration: unit}},
 	})
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "metadata", Plugin: plugin, Enabled: true})

@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql/driver"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -21,7 +21,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestAttemptSettlementJoinsOriginalApproval(t *testing.T) {
@@ -92,7 +92,7 @@ func TestAttemptSettlementCannotReplaceOriginalRequest(t *testing.T) {
 	attempt := protectedAttempt(t, store)
 	changed := attempt
 	changed.Units = attempt.Binding().Clone().Units
-	changed.Units[0].Configuration = value.Hash([]byte("different original request"))
+	changed.Units[0].Configuration = framevalue.Hash([]byte("different original request"))
 	proof := changed.LocalExit("not-dispatched", "original creation was never dispatched")
 	testcheck.ErrorIs(t, store.SettleAttempt(t.Context(), changed, proof), ErrConflict, "another original request settled this attempt")
 	original, err := store.Attempt(t.Context(), attempt.ID)
@@ -248,7 +248,7 @@ func TestRefusedUseApprovalDoesNotCreateSettlementOrRecovery(t *testing.T) {
 			t.Errorf("host close: %+v, %v", outcome, err)
 		}
 	})
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("approval refusal")), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("approval refusal")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 		Setup:       func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil },
 	}}})
@@ -351,7 +351,7 @@ func TestUseApprovalSettlementMatchesOriginalCommit(t *testing.T) {
 			contract, err := frame.NewContract[string]("original.value", "1")
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, host.Register(contract))
-			plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("original")), Units: []frame.Unit{{
+			plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("original")), Units: []frame.Unit{{
 				Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 				Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 					return []frame.ExportValue{frame.Export("value", contract).Value("original")}, nil
@@ -442,13 +442,13 @@ func childAcceptanceConfig(path string, admission framehost.Admission) Config {
 			`CREATE TABLE parent_jobs (id TEXT PRIMARY KEY, active INTEGER NOT NULL, binding BLOB NOT NULL)`,
 			`CREATE TABLE child_jobs (id TEXT PRIMARY KEY, operation TEXT UNIQUE NOT NULL, parent TEXT NOT NULL REFERENCES parent_jobs(id), active INTEGER NOT NULL, binding BLOB NOT NULL)`,
 		},
-		References: func(ctx context.Context, tx Reader, installation frame.InstallationID) ([]value.Digest, error) {
+		References: func(ctx context.Context, tx Reader, installation frame.InstallationID) ([]framevalue.Digest, error) {
 			rows, err := tx.QueryContext(ctx, `SELECT binding FROM parent_jobs WHERE active=1 UNION ALL SELECT binding FROM child_jobs WHERE active=1`)
 			if err != nil {
 				return nil, err
 			}
 			defer rows.Close()
-			var retained []value.Digest
+			var retained []framevalue.Digest
 			for rows.Next() {
 				var encoded []byte
 				if err := rows.Scan(&encoded); err != nil {
@@ -510,7 +510,7 @@ func openChildAcceptance(t *testing.T, path string, initialize bool) *childAccep
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, f.host.Register(f.contract))
 	for _, id := range []frame.InstallationID{"parent-provider", "child-provider"} {
-		plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(id)), Units: []frame.Unit{{
+		plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(id)), Units: []frame.Unit{{
 			Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "run", Contract: f.contract.Ref()}}},
 			Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 				return []frame.ExportValue{frame.Export("run", f.contract).Value(func() string { f.calls.Add(1); return string(id) })}, nil
@@ -757,7 +757,7 @@ func TestDurableChildCrashRecoveryUsesOriginalAcceptanceAndOperation(t *testing.
 			})
 			t.Cleanup(kill)
 			var cut childCommitCut
-			if err := json.NewDecoder(bufio.NewReader(stdout)).Decode(&cut); err != nil {
+			if err := jsonv1.NewDecoder(bufio.NewReader(stdout)).Decode(&cut); err != nil {
 				kill()
 				t.Fatalf("child commit cut not reached: %v; stderr=%s", err, stderr.String())
 			}
@@ -819,7 +819,7 @@ func TestDurableChildCommitCutProcess(t *testing.T) {
 	cut := childCommitCut{Phase: phase, ID: id}
 	pause := func() {
 		cut.Calls = f.calls.Load()
-		testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(cut))
+		testcheck.NoError(t, jsonv1.NewEncoder(os.Stdout).Encode(cut))
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		t.Fatal("parent did not kill the original child commit at its declared cut")
 	}

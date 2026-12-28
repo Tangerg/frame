@@ -3,7 +3,7 @@
 package main
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -110,7 +110,7 @@ func eventEmitter() func(event) {
 	return func(value event) {
 		writes.Lock()
 		defer writes.Unlock()
-		if err := json.NewEncoder(os.Stdout).Encode(value); err != nil {
+		if err := jsonv1.NewEncoder(os.Stdout).Encode(value); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}

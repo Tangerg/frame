@@ -2,7 +2,7 @@ package value
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -171,7 +171,9 @@ func (d *schemaDocument) directMatch() func(jsontext.Value) bool {
 		return func(v jsontext.Value) bool { return v.Kind() == '{' }
 	case SchemaTypeNumber, SchemaTypeInteger:
 		bounds := interval(d.root, d.rootType)
-		return func(v jsontext.Value) bool { return v.Kind() == '0' && bounds.inside(json.Number(bytes.TrimSpace(v))) }
+		return func(v jsontext.Value) bool {
+			return v.Kind() == '0' && bounds.inside(jsonv1.Number(bytes.TrimSpace(v)))
+		}
 	}
 	return nil
 }
@@ -351,7 +353,7 @@ func (g *schemaGraph) admitPattern(pattern string) error {
 }
 
 func (g *schemaGraph) sizeConstraint(key string, field any) error {
-	number, _ := field.(json.Number)
+	number, _ := field.(jsonv1.Number)
 	size, ok := new(big.Rat).SetString(number.String())
 	if !ok || !size.IsInt() || size.Sign() < 0 || !size.Num().IsInt64() || size.Num().Int64() > g.limits.MaxSizeConstraint {
 		return fmt.Errorf("value: %s must be an integer from 0 to %d", key, g.limits.MaxSizeConstraint)
@@ -551,7 +553,7 @@ func equalityWeight(value any) uint64 {
 	switch value := value.(type) {
 	case string:
 		weight += uint64(len(value))
-	case json.Number:
+	case jsonv1.Number:
 		weight += uint64(len(value))
 	case []any:
 		for _, child := range value {

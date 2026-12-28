@@ -10,7 +10,7 @@ import (
 	"sync"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // Lease keeps a release stored until Close. Copies share one claim, so
@@ -31,7 +31,7 @@ func (s *storeAuthority) claimRelease(release Release, source *Source) Lease {
 	return Lease{claim: &leaseClaim{store: s, release: release, source: source}}
 }
 
-func (s *storeAuthority) Acquire(ctx context.Context, digest value.Digest) (_ Lease, err error) {
+func (s *storeAuthority) Acquire(ctx context.Context, digest framevalue.Digest) (_ Lease, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return Lease{}, err

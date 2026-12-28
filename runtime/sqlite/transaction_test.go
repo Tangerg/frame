@@ -6,7 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -881,7 +881,7 @@ func startTransactionCut(t *testing.T, phase string) (string, transactionCut, fu
 	}
 	t.Cleanup(kill)
 	var cut transactionCut
-	if err := json.NewDecoder(bufio.NewReader(stdout)).Decode(&cut); err != nil {
+	if err := jsonv1.NewDecoder(bufio.NewReader(stdout)).Decode(&cut); err != nil {
 		kill()
 		t.Fatalf("SQLite cut was not reached: %v; stderr=%s", err, stderr.String())
 	}
@@ -1027,7 +1027,7 @@ func TestSQLiteTransactionCutChild(t *testing.T) {
 	owner, _ := store.Owner("documents")
 	cut := transactionCut{Phase: phase}
 	pause := func() {
-		testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(cut))
+		testcheck.NoError(t, jsonv1.NewEncoder(os.Stdout).Encode(cut))
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		t.Fatal("parent did not SIGKILL the original owner at the declared cut")
 	}

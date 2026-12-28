@@ -13,7 +13,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestDriverRegistrationRequiresAnInstance(t *testing.T) {
@@ -110,7 +110,7 @@ func TestPortableExportsRequireTheDeclaredServiceBinding(t *testing.T) {
 	testcheck.NoError(t, err)
 	other, err := frame.NewCapability("test.receipts", method)
 	testcheck.NoError(t, err)
-	wrong, err := frame.Implement(other, method.Handle(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+	wrong, err := frame.Implement(other, method.Handle(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 		return invocation.Input(), nil
 	}))
 	testcheck.NoError(t, err)
@@ -259,7 +259,7 @@ func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 		descriptor []byte
 	}{{"changed reference", "test.other", capability.Identity().Bytes()}, {"invalid method", "test.admitted", malformed}} {
 		t.Run(sample.name, func(t *testing.T) {
-			ref := frame.ContractRef{Name: sample.reference, Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: value.Hash(sample.descriptor)}
+			ref := frame.ContractRef{Name: sample.reference, Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: framevalue.Hash(sample.descriptor)}
 			_, err := frame.BindContract[any](ref, sample.descriptor)
 			testcheck.ErrorIs(t, err, frame.ErrContractMismatch, "binding accepted an invalid capability")
 			_, err = frame.ParseDeclaration(ref, sample.descriptor)
@@ -459,16 +459,16 @@ func (e preparationFailure) Error() string { return string(e) }
 
 const metadataFailure preparationFailure = "original metadata callback failure"
 
-type panickingMetadataEncoder struct{ value.JSON }
+type panickingMetadataEncoder struct{ framevalue.JSON }
 
 func (panickingMetadataEncoder) MarshalJSONTo(*jsontext.Encoder) error { panic(metadataFailure) }
 
-type panickingMetadataDecoder struct{ value.JSON }
+type panickingMetadataDecoder struct{ framevalue.JSON }
 
 func (*panickingMetadataDecoder) UnmarshalJSON([]byte) error { panic(metadataFailure) }
 
 func TestMetadataCallbacksConcludeOriginalPreparation(t *testing.T) {
-	encoded, err := value.ParseJSON([]byte(`"metadata"`))
+	encoded, err := framevalue.ParseJSON([]byte(`"metadata"`))
 	testcheck.NoError(t, err)
 	t.Run("encoder panic", func(t *testing.T) {
 		testMetadataPreparationFailure(t, panickingMetadataEncoder{encoded}, metadataFailure)
@@ -589,7 +589,7 @@ func TestExportValidationSeesTheCompleteSetupResult(t *testing.T) {
 }
 
 type observedMetadata struct {
-	value.JSON
+	framevalue.JSON
 	encodes *atomic.Int64
 }
 
@@ -604,7 +604,7 @@ func TestScopeFencedDuringSetupRefusesMetadataCallback(t *testing.T) {
 	host := testHost(t, framehost.Config{})
 	point := metadataTestPoint[observedMetadata](t, host)
 	owner, grant := ownerAndScope(t, host)
-	encoded, err := value.ParseJSON([]byte(`"metadata"`))
+	encoded, err := framevalue.ParseJSON([]byte(`"metadata"`))
 	testcheck.NoError(t, err)
 	var encodes atomic.Int64
 	plugin := installNative(t, host, "provider", frame.Unit{

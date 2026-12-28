@@ -15,7 +15,7 @@ import (
 	"github.com/Tangerg/frame/internal/duplex"
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
@@ -81,7 +81,7 @@ func TestPreparationRequiresTheDeclaredServiceBinding(t *testing.T) {
 	testcheck.NoError(t, err)
 	other, err := frame.NewCapability("test.other", method)
 	testcheck.NoError(t, err)
-	wrong, err := frame.Implement(other, method.Handle(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+	wrong, err := frame.Implement(other, method.Handle(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 		return invocation.Input(), nil
 	}))
 	testcheck.NoError(t, err)
@@ -95,7 +95,7 @@ func TestPreparationRequiresTheDeclaredServiceBinding(t *testing.T) {
 			},
 		}}
 		ack, err := s.prepare(t.Context(), []byte(`{"imports":{}}`))
-		if ack != (value.JSON{}) || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.Is(err, frame.ErrContractMismatch) {
+		if ack != (framevalue.JSON{}) || !errors.Is(err, frame.ErrOutcomeUnknown) || !errors.Is(err, frame.ErrContractMismatch) {
 			t.Fatalf("preparation with binding %q returned %s, %v", service.Capability().Reference(), ack, err)
 		}
 	}
@@ -236,11 +236,11 @@ func TestLifetimeRejectionsStayBeforeHandlerDispatch(t *testing.T) {
 					testcheck.NoError(t, err)
 					defer work.Finish()
 				}
-				client := admissionClient(t, life, direction.callback, func(context.Context, frame.Invocation) (value.JSON, error) {
+				client := admissionClient(t, life, direction.callback, func(context.Context, frame.Invocation) (framevalue.JSON, error) {
 					t.Error("rejected command entered its handler")
-					return value.EncodeJSON("unexpected")
+					return framevalue.EncodeJSON("unexpected")
 				})
-				input, _ := value.EncodeJSON("input")
+				input, _ := framevalue.EncodeJSON("input")
 				invocation, err := frame.NewCommandInvocation("original-command", "write", input)
 				testcheck.NoError(t, err)
 				_, err = client.Invoke(t.Context(), invocation)
@@ -259,11 +259,11 @@ func TestDispatchedHandlerErrorsCannotClaimAdmissionRejection(t *testing.T) {
 			life := frame.NewLifetime(t.Context())
 			defer life.Close(context.Background())
 			var effects atomic.Int32
-			client := admissionClient(t, life, callback, func(context.Context, frame.Invocation) (value.JSON, error) {
+			client := admissionClient(t, life, callback, func(context.Context, frame.Invocation) (framevalue.JSON, error) {
 				effects.Add(1)
-				return value.JSON{}, cause
+				return framevalue.JSON{}, cause
 			})
-			input, _ := value.EncodeJSON("input")
+			input, _ := framevalue.EncodeJSON("input")
 			invocation, err := frame.NewCommandInvocation("original-command", "write", input)
 			testcheck.NoError(t, err)
 			_, err = client.Invoke(t.Context(), invocation)
@@ -353,7 +353,7 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- Serve(context.WithoutCancel(t.Context()), a, Unit{ID: "worker", Exports: exports, Prepare: func(context.Context, Setup) (Prepared, error) {
-			reader, err := frame.Implement(contract, method.Handle(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+			reader, err := frame.Implement(contract, method.Handle(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 				return invocation.Input(), nil
 			}))
 			return Prepared{Exports: map[string]frame.Service{"reader": reader}}, err
@@ -377,7 +377,7 @@ func TestServeRetainsTheCapabilityItDescribed(t *testing.T) {
 	exports["reader"] = replacementContract
 	testcheck.NoError(t, handshake.Prepare(ctx, client))
 	testcheck.NoError(t, client.Acknowledge(ctx, spec.Methods.Activate, struct{}{}))
-	input, err := value.EncodeJSON("content")
+	input, err := framevalue.EncodeJSON("content")
 	testcheck.NoError(t, err)
 	service, err := duplex.RemoteService(client, "reader", contract, nil)
 	testcheck.NoError(t, err)

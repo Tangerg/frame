@@ -3,7 +3,7 @@ package sqlite_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -16,14 +16,14 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestClosedStoreRefusesItsIssuedCapabilities(t *testing.T) {
 	store, err := sqlite.Open(t.Context(), sqlite.Config{
 		Path:      filepath.Join(t.TempDir(), "authority.db"),
 		Admission: framehost.NewAdmission(),
-		Owners: []sqlite.OwnerSchema{{ID: "business", References: func(context.Context, sqlite.Reader, frame.InstallationID) ([]value.Digest, error) {
+		Owners: []sqlite.OwnerSchema{{ID: "business", References: func(context.Context, sqlite.Reader, frame.InstallationID) ([]framevalue.Digest, error) {
 			return nil, nil
 		}}},
 	})
@@ -103,7 +103,7 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	contract, err := frame.NewContract[string]("value", "1")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(contract))
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}},
 		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 			return []frame.ExportValue{frame.Export("value", contract).Value("value")}, nil
@@ -135,7 +135,7 @@ func TestUseReleasePersistsOriginalCloseWithoutDiagnostics(t *testing.T) {
 	if !outcome.Released || !errors.Is(err, frame.ErrCloseFailed) {
 		t.Fatalf("local release did not retain its diagnostics: released=%t error=%v", outcome.Released, err)
 	}
-	encoded, err := json.Marshal(outcome)
+	encoded, err := jsonv1.Marshal(outcome)
 	if err != nil || len(encoded) <= requestBytes {
 		t.Fatalf("diagnostic fixture did not exceed request budget: bytes=%d error=%v", len(encoded), err)
 	}
@@ -157,7 +157,7 @@ func submissionInterruptionStore(t *testing.T) (sqlite.Store, sqlite.Owner, fram
 		Path: filepath.Join(t.TempDir(), "submission-interruption.db"), Admission: admission,
 		Owners: []sqlite.OwnerSchema{{
 			ID: "tasks", Statements: []string{`CREATE TABLE task_records(id TEXT PRIMARY KEY)`},
-			References: func(context.Context, sqlite.Reader, frame.InstallationID) ([]value.Digest, error) {
+			References: func(context.Context, sqlite.Reader, frame.InstallationID) ([]framevalue.Digest, error) {
 				return nil, nil
 			},
 		}},

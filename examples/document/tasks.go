@@ -14,7 +14,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
@@ -114,12 +114,12 @@ func taskSchema() sqlite.OwnerSchema {
 			AND json_type(CAST(result AS TEXT),'$.publication') IS 'object')),
 		CHECK(state = '%s' OR failure = '')
 	) STRICT`, states, Cancelled, Queued, Publishing, Completed, Publishing, Failed)
-	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id frame.InstallationID) ([]value.Digest, error) {
+	return sqlite.OwnerSchema{ID: taskOwnerID, ReclaimSettledOnCapacity: true, Statements: []string{taskTable, `CREATE TABLE document_bootstrap (singleton INTEGER PRIMARY KEY CHECK(singleton=1))`}, References: func(ctx context.Context, tx sqlite.Reader, id frame.InstallationID) ([]framevalue.Digest, error) {
 		tasks, err := retainedTasks(ctx, tx, id)
 		if err != nil {
 			return nil, err
 		}
-		return lo.Map(tasks, func(task TaskRetention, _ int) value.Digest { return task.Dependency.Release }), nil
+		return lo.Map(tasks, func(task TaskRetention, _ int) framevalue.Digest { return task.Dependency.Release }), nil
 	}}
 }
 
@@ -196,7 +196,7 @@ func (a App) captureTask(ctx context.Context, id string, source DocumentRef) (ta
 	}
 	definition := TaskDefinition{ID: id, Source: source, Policy: taskPolicy, Binding: binding}
 	if a.publisher != nil {
-		definition.Publication = &PublicationIntent{Publisher: a.publisher.Identity(), CommandID: value.Hash([]byte(rand.Text()))}
+		definition.Publication = &PublicationIntent{Publisher: a.publisher.Identity(), CommandID: framevalue.Hash([]byte(rand.Text()))}
 	}
 	request, err := json.Marshal(definition)
 	if err != nil {

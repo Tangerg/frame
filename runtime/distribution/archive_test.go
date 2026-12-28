@@ -18,7 +18,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestBoundedArchiveDirectory(t *testing.T) {
@@ -309,7 +309,7 @@ func TestExecutableInventoryOwnsPublishedPermissions(t *testing.T) {
 			store := storeFixture(t, nil)
 			archive := filepath.Join(t.TempDir(), "release.zip")
 			testcheck.NoError(t, os.WriteFile(archive, changed.Bytes(), privateFileMode))
-			digest := value.Hash(changed.Bytes())
+			digest := framevalue.Hash(changed.Bytes())
 			verified, verifyErr := VerifyArchive(t.Context(), archive, &digest, DefaultLimits())
 			lease, err := store.ImportArchive(t.Context(), archive, &digest, nil)
 			if (mode&fileExecuteMask != 0) != executable {

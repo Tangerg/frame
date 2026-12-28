@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/frame/runtime/browser"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
@@ -115,7 +115,7 @@ func readRequest(w http.ResponseWriter, r *http.Request, target any) bool {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}
-	if err := value.DecodeValue(data, target, "the request"); err != nil {
+	if err := framevalue.DecodeValue(data, target, "the request"); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}

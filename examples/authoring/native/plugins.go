@@ -10,7 +10,7 @@ import (
 
 	"github.com/Tangerg/frame/examples/document"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -34,7 +34,7 @@ type Configuration struct {
 
 func configuration(setup frame.Setup) (Configuration, error) {
 	var config Configuration
-	err := value.DecodeValue(setup.Configuration(), &config, "authored documents")
+	err := framevalue.DecodeValue(setup.Configuration(), &config, "authored documents")
 	return config, err
 }
 

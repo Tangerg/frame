@@ -17,7 +17,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/wasm"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/tetratelabs/wazero/sys"
 )
 
@@ -38,7 +38,7 @@ func TestArchiveTransformUsesExactContractAndFreshGuest(t *testing.T) {
 	}
 	_, err = fixture.query(use, strings.Repeat("a", guestInputLimit))
 	testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversize input reached the guest")
-	input, err := value.EncodeJSON([]string{strings.Repeat("a", guestInputLimit)})
+	input, err := framevalue.EncodeJSON([]string{strings.Repeat("a", guestInputLimit)})
 	testcheck.NoError(t, err)
 	invocation, err := frame.NewQueryInvocation(exportName, input)
 	testcheck.NoError(t, err)
@@ -146,10 +146,10 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	store, err := distribution.Open(distribution.Config{
 		Directory: t.TempDir(), Admission: gate,
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
-		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
+		Retained: func(context.Context, framevalue.Digest) (bool, error) { return false, nil },
 	})
 	testcheck.NoError(t, err)
-	var imported value.Digest
+	var imported framevalue.Digest
 	t.Cleanup(func() {
 		if imported.Validate() == nil {
 			testcheck.Check(t, store.Remove(cleanup, imported))
@@ -170,7 +170,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	var archive bytes.Buffer
 	_, err = distribution.Build(ctx, root, distribution.Manifest{
 		Package: "examples.wasm", Version: "1",
-		Artifacts: []distribution.Artifact{{Path: guestEntry, Digest: value.Hash(module), Size: int64(len(module))}},
+		Artifacts: []distribution.Artifact{{Path: guestEntry, Digest: framevalue.Hash(module), Size: int64(len(module))}},
 		Units: []distribution.Unit{{
 			ID: unitID, Profile: driver.Profile(), Module: &distribution.Module{Entry: guestEntry},
 			Exports: []distribution.Export{{ExportDeclaration: frame.ExportDeclaration{Name: exportName, Contract: contract.Ref()}}},
@@ -179,7 +179,7 @@ func installGuest(t *testing.T, module []byte, kind frame.MethodKind, driverFor 
 	testcheck.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "plugin.zip")
 	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
-	lease, err := store.ImportArchive(ctx, path, new(value.Hash(archive.Bytes())), nil)
+	lease, err := store.ImportArchive(ctx, path, new(framevalue.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)
 	imported = lease.Snapshot().Digest
 	defer lease.Close()

@@ -12,7 +12,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestRefusedPreparationRetainsNoRuntimeOrRealmObligation(t *testing.T) {
@@ -250,7 +250,7 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 			if !order.descriptorFirst {
 				registerDescriptor()
 			}
-			native, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("native-shared-contract")), Units: []frame.Unit{{
+			native, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("native-shared-contract")), Units: []frame.Unit{{
 				Declaration: frame.UnitDeclaration{ID: "view", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "shared", Contract: point.Ref()}}},
 				Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 					return []frame.ExportValue{frame.Offer("shared", point).Value(testMetadata{Label: "native"}, "native value")}, nil
@@ -274,7 +274,7 @@ func TestNativeAndBrowserShareContractWithRealmLocalValues(t *testing.T) {
 			}))
 			_, err = use.Close(e.ctx)
 			testcheck.NoError(t, err)
-			e.plugin, err = frame.Define(frame.Definition{Revision: value.Hash([]byte("browser-shared-contract")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+			e.plugin, err = frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("browser-shared-contract")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 				ID: "view", Profile: frame.BrowserJS,
 				Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "shared", Contract: point.Ref()}},
 			}}}})
@@ -294,7 +294,7 @@ func TestBrowserMetadataSurvivesGoTypeRegistrationAfterPublication(t *testing.T)
 	descriptor, err := frame.ParseDeclaration(point.Ref(), point.Descriptor())
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(descriptor))
-	e.plugin, err = frame.Define(frame.Definition{Revision: value.Hash([]byte("browser-late-projection")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+	e.plugin, err = frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("browser-late-projection")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 		ID: "view", Profile: frame.BrowserJS,
 		Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "shared", Contract: point.Ref()}},
 	}}}})
@@ -357,7 +357,7 @@ func TestRouteNamesTheUseThatCarriesAnEventBetweenItsMembers(t *testing.T) {
 	event, err := frame.NewEvent[string]("test.ping", "1")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(event))
-	e.plugin, err = frame.Define(frame.Definition{Revision: value.Hash([]byte("test-browser-emitter")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+	e.plugin, err = frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("test-browser-emitter")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 		ID: "view", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "ping", Contract: event.Ref()}},
 	}}}})
 	testcheck.NoError(t, err)

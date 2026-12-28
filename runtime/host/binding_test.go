@@ -12,13 +12,13 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestDefinitionValidatesExplicitProviders(t *testing.T) {
 	service, _ := frame.NewContract[string]("example.explicit", "1")
 	point, _ := frame.NewPoint[string, string]("example.explicit.point", "1")
-	provider := frame.ExportRef{InstallationID: "provider", Release: value.Hash([]byte("provider")), UnitID: "main", Export: "value", Contract: service.Ref()}
+	provider := frame.ExportRef{InstallationID: "provider", Release: framevalue.Hash([]byte("provider")), UnitID: "main", Export: "value", Contract: service.Ref()}
 	other := provider
 	other.Export = "other"
 	member := provider
@@ -43,7 +43,7 @@ func TestDefinitionValidatesExplicitProviders(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plugin, err := frame.Define(frame.Definition{
-				Revision: value.Hash([]byte(test.name)),
+				Revision: framevalue.Hash([]byte(test.name)),
 				Units: []frame.Unit{{
 					Declaration: frame.UnitDeclaration{ID: "consumer", Profile: frame.NativeGo, Imports: []frame.ImportDeclaration{{Slot: "input", Contract: test.contract, Optional: test.optional, Fixed: test.fixed}}},
 					Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
@@ -66,7 +66,7 @@ func TestDefinitionValidatesExplicitProviders(t *testing.T) {
 func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	contract, err := frame.NewContract[string]("example.file", "1")
 	testcheck.NoError(t, err)
-	provider := frame.ExportRef{InstallationID: "provider", Release: value.Hash([]byte("release")), UnitID: "main", Export: "read", Contract: contract.Ref()}
+	provider := frame.ExportRef{InstallationID: "provider", Release: framevalue.Hash([]byte("release")), UnitID: "main", Export: "read", Contract: contract.Ref()}
 	unit := frame.UnitDeclaration{ID: "worker", Profile: frame.NativeGo, Imports: []frame.ImportDeclaration{
 		{Slot: "auto", Contract: contract.Ref(), Optional: true},
 		{Slot: "absent", Contract: contract.Ref(), Optional: true, Fixed: []frame.ExportRef{}},
@@ -77,7 +77,7 @@ func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	wire, err := json.Marshal(unit)
 	testcheck.NoError(t, err)
 	var decoded frame.UnitDeclaration
-	testcheck.NoError(t, value.DecodeValue(wire, &decoded, "unit"))
+	testcheck.NoError(t, framevalue.DecodeValue(wire, &decoded, "unit"))
 	testcheck.NoError(t, decoded.Validate())
 	if decoded.Imports[0].Fixed != nil || decoded.Imports[1].Fixed == nil || len(decoded.Imports[1].Fixed) != 0 || len(decoded.Imports[2].Fixed) != 1 || decoded.Imports[2].Fixed[0] != provider {
 		t.Fatalf("unit lost its original import wiring: %s", wire)
@@ -85,11 +85,11 @@ func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 	pinned, err := json.Marshal(decoded.Imports[1])
 	testcheck.NoError(t, err)
 	var portable frame.ImportRequirement
-	if err := value.DecodeValue(pinned, &portable, "package import"); err == nil {
+	if err := framevalue.DecodeValue(pinned, &portable, "package import"); err == nil {
 		t.Fatalf("package import accepted Host wiring: %s", pinned)
 	}
 	ref := frame.UnitRef{InstallationID: "consumer", Release: provider.Release, UnitID: unit.ID}
-	record := framehost.BindingSnapshot{UnitRoots: []frame.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash([]byte("{}")), Imports: []framehost.ImportBinding{{ImportRequirement: decoded.Imports[1].ImportRequirement, Providers: []frame.ExportRef{}}}}}}
+	record := framehost.BindingSnapshot{UnitRoots: []frame.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: framevalue.Hash([]byte("{}")), Imports: []framehost.ImportBinding{{ImportRequirement: decoded.Imports[1].ImportRequirement, Providers: []frame.ExportRef{}}}}}}
 	retained, err := record.Canonical()
 	testcheck.NoError(t, err)
 	if bytes.Contains(retained.Bytes(), []byte(`"fixed"`)) {
@@ -119,7 +119,7 @@ func TestCanonicalBindingRetainsSharedProviderIdentity(t *testing.T) {
 	must(err)
 	must(host.Register(a, z, middle, point))
 	install := func(id string, unit frame.Unit) framehost.InstallationRecord {
-		p, e := frame.Define(frame.Definition{Revision: value.Hash([]byte(id)), Units: []frame.Unit{unit}})
+		p, e := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(id)), Units: []frame.Unit{unit}})
 		must(e)
 		r, e := host.Install(ctx, framehost.InstallationConfig{ID: frame.InstallationID(id), Plugin: p, Enabled: true})
 		must(e)
@@ -235,7 +235,7 @@ func TestBindingIdentitySurvivesPublicJSONRoundTrip(t *testing.T) {
 	testcheck.NoError(t, err)
 	for _, unitRoots := range [][]frame.UnitRef{nil, {}} {
 		original.UnitRoots = unitRoots
-		encoded, err := value.EncodeJSON(original)
+		encoded, err := framevalue.EncodeJSON(original)
 		testcheck.NoError(t, err)
 		decoded, err := framehost.ParseBinding(encoded.Bytes())
 		testcheck.NoError(t, err)
@@ -280,7 +280,7 @@ func TestBindingIdentityIncludesSelectionBoundaries(t *testing.T) {
 	f := newSelectionHandles(t)
 	candidates, err := framehost.Candidates(f.snapshot, f.point)
 	testcheck.NoError(t, err)
-	identity := func(split int) value.Digest {
+	identity := func(split int) framevalue.Digest {
 		first, err := framehost.Select(f.snapshot, f.point, "primary", candidates[:split]...)
 		testcheck.NoError(t, err)
 		rest, err := framehost.Select(f.snapshot, f.point, "remaining", candidates[split:]...)

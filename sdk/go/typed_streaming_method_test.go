@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestBoundMethodKeepsItsOwnersWireIdentity(t *testing.T) {
@@ -63,7 +63,7 @@ func TestTypedStreamingMemberDeliversChunksBeforeItsOutcome(t *testing.T) {
 	testcheck.NoError(t, err)
 	service, err := Implement(contract, implementation)
 	testcheck.NoError(t, err)
-	three, err := value.ParseJSON([]byte("3"))
+	three, err := framevalue.ParseJSON([]byte("3"))
 	testcheck.NoError(t, err)
 	if _, err := service.Invoke(t.Context(), commandInvocation(t, "unary", "count", three)); !errors.Is(err, ErrContractMismatch) {
 		t.Fatalf("a streaming member answered a unary call: %v", err)
@@ -106,7 +106,7 @@ func TestIgnoredDeliveryFailureCannotSettleALocalCommand(t *testing.T) {
 			})
 			testcheck.NoError(t, err)
 			if scenario == "wire handler" {
-				handler = method.Method().HandleStream(func(ctx context.Context, inv Invocation, emit Send[value.JSON]) (value.JSON, error) {
+				handler = method.Method().HandleStream(func(ctx context.Context, inv Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 					_ = emit(ctx, inv.Input())
 					return inv.Input(), nil
 				})

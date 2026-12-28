@@ -16,7 +16,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // ReadSourceManifest reads the manifest of a source tree. It may leave out the
@@ -111,7 +111,7 @@ func (c *Package) readArtifacts(ctx context.Context, input *os.Root, artifacts [
 		if err != nil {
 			return err
 		}
-		artifacts[i].Digest = value.Hash(data)
+		artifacts[i].Digest = framevalue.Hash(data)
 		artifacts[i].Size = int64(len(data))
 		c.files[artifact.Path] = archiveFile{data: data, mode: artifact.fileMode(unsealedTree)}
 	}

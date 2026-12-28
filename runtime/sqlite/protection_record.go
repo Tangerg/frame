@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 var errProtectionIntegrity = errors.New("sqlite: a stored attempt or Use is damaged")
@@ -36,7 +36,7 @@ func (r *protectedRecord) scan(row rowScanner, extra ...any) error {
 	if err := row.Scan(append(columns, extra...)...); err != nil {
 		return err
 	}
-	if value.Hash(r.request).String() != digest {
+	if framevalue.Hash(r.request).String() != digest {
 		return corruptProtection(r.id, errors.New("the request does not have its digest"))
 	}
 	return nil

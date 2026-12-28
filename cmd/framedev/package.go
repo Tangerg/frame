@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -26,7 +26,7 @@ const (
 type candidate struct {
 	artifact     browserauthor.Artifact
 	client       []byte
-	clientDigest value.Digest
+	clientDigest framevalue.Digest
 }
 
 func (c candidate) clientPath() string {
@@ -42,7 +42,7 @@ func captureCandidate(ctx context.Context, directory string) (candidate, error) 
 	if err != nil {
 		return candidate{}, err
 	}
-	return candidate{artifact: artifact, client: client, clientDigest: value.Hash(client)}, nil
+	return candidate{artifact: artifact, client: client, clientDigest: framevalue.Hash(client)}, nil
 }
 
 type authorBuild struct {

@@ -1,7 +1,7 @@
 package value
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"math"
 	"math/big"
 	"strconv"
@@ -58,7 +58,7 @@ func (d *schemaDocument) compileNumericItems() error {
 func (n numericItems) Validate(ctx *jsonschema.ValidatorContext, value any) {
 	items, _ := value.([]any)
 	for i, item := range items {
-		if number, ok := item.(json.Number); ok && n.inside(number) {
+		if number, ok := item.(jsonv1.Number); ok && n.inside(number) {
 			continue
 		}
 		if err := ctx.Validate(n.item, item, []string{strconv.Itoa(i)}); err != nil {
@@ -67,7 +67,7 @@ func (n numericItems) Validate(ctx *jsonschema.ValidatorContext, value any) {
 	}
 }
 
-func (n numberInterval) inside(number json.Number) bool {
+func (n numberInterval) inside(number jsonv1.Number) bool {
 	text := number.String()
 	if n.integer && strings.ContainsAny(text, ".eE") {
 		return false

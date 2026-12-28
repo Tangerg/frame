@@ -1,13 +1,13 @@
 package document
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
@@ -15,11 +15,11 @@ func BenchmarkPublicationArtifact(b *testing.B) {
 	for _, size := range []int{64 << 10, 2 << 20} {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			html := strings.Repeat("a", size)
-			want := PublicationReceipt{Digest: value.Hash([]byte(html)), Bytes: int64(size)}
-			id := value.Hash([]byte("publication benchmark"))
-			reference, err := json.Marshal(TaskResult{Publication: &want})
+			want := PublicationReceipt{Digest: framevalue.Hash([]byte(html)), Bytes: int64(size)}
+			id := framevalue.Hash([]byte("publication benchmark"))
+			reference, err := jsonv1.Marshal(TaskResult{Publication: &want})
 			testcheck.NoError(b, err)
-			inline, err := json.Marshal(TaskResult{Converted: Converted{HTML: html}})
+			inline, err := jsonv1.Marshal(TaskResult{Converted: Converted{HTML: html}})
 			testcheck.NoError(b, err)
 			if wire.ValidateFrameLimit(len(reference)) != nil ||
 				wire.ValidateFrameLimit(size) != nil && wire.ValidateFrameLimit(len(inline)) == nil {

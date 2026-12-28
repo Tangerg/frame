@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 var ErrSourceChanged = errors.New("document: the file has changed since its digest was taken")
@@ -55,22 +55,22 @@ func (r FileReader) Read(ctx context.Context, reference DocumentRef) (string, er
 	return text.String(), nil
 }
 
-func (r FileReader) capture(ctx context.Context, path string, text *strings.Builder) (_ value.Digest, err error) {
+func (r FileReader) capture(ctx context.Context, path string, text *strings.Builder) (_ framevalue.Digest, err error) {
 	if err := validateDocumentPath(path); err != nil {
-		return value.Digest{}, err
+		return framevalue.Digest{}, err
 	}
 	if err := frame.ContextError(ctx); err != nil {
-		return value.Digest{}, err
+		return framevalue.Digest{}, err
 	}
 	file, size, err := openRegularIn(r.root, path)
 	if err != nil {
-		return value.Digest{}, err
+		return framevalue.Digest{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	if size > r.maxBytes {
-		return value.Digest{}, errTooLarge
+		return framevalue.Digest{}, errTooLarge
 	}
-	digest := value.NewDigester()
+	digest := framevalue.NewDigester()
 	var output io.Writer = digest
 	if text != nil {
 		text.Grow(int(size))
@@ -81,10 +81,10 @@ func (r FileReader) capture(ctx context.Context, path string, text *strings.Buil
 		buffer = make([]byte, min(size, 32<<10))
 	}
 	if _, err := copyBounded(ctx, output, file, r.maxBytes, buffer); err != nil {
-		return value.Digest{}, err
+		return framevalue.Digest{}, err
 	}
 	if err := frame.ContextError(ctx); err != nil {
-		return value.Digest{}, err
+		return framevalue.Digest{}, err
 	}
 	return digest.Digest(), nil
 }

@@ -6,8 +6,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
+	jsonv1 "encoding/json"
+	json "encoding/json/v2"
 	"errors"
 	"io"
 	"io/fs"
@@ -184,12 +184,12 @@ func TestRepeatedImportUsesOneCanonicalRelease(t *testing.T) {
 	source, _, archive, _ := packageFixture(t)
 	store := storeFixture(t, nil)
 	first := installArchive(t, store, archive)
-	data, err := json.Marshal(first.Manifest)
+	data, err := jsonv1.Marshal(first.Manifest)
 	testcheck.NoError(t, err)
-	var input map[string]json.RawMessage
-	testcheck.NoError(t, json.Unmarshal(data, &input))
-	input["dependencies"] = json.RawMessage(`[]`)
-	data, err = json.Marshal(input)
+	var input map[string]jsonv1.RawMessage
+	testcheck.NoError(t, jsonv1.Unmarshal(data, &input))
+	input["dependencies"] = jsonv1.RawMessage(`[]`)
+	data, err = jsonv1.Marshal(input)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(source, ManifestName), data, 0600))
 	var trusted Release
@@ -415,7 +415,7 @@ func TestManifestDuplicateKeysAreRefused(t *testing.T) {
 	_, err := parseRelease([]byte(`{"package":"p","package":"p","version":"1","artifacts":[],"units":[]}`))
 	testcheck.Error(t, err, "duplicate member accepted")
 	_, _, _, release := packageFixture(t)
-	body, err := json.Marshal(release.Manifest)
+	body, err := jsonv1.Marshal(release.Manifest)
 	testcheck.NoError(t, err)
 	parsed, err := parseRelease(body)
 	testcheck.NoError(t, err)
@@ -479,7 +479,7 @@ func TestPublicationSealsTheTreeAndRefusesAnIncompleteRoot(t *testing.T) {
 
 func TestProductAdmissionReadsCapturedContentBeforePublication(t *testing.T) {
 	directory, _, archive, expected := packageFixture(t)
-	manifest, err := json.Marshal(expected.Manifest)
+	manifest, err := jsonv1.Marshal(expected.Manifest)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, ManifestName), manifest, 0600))
 	store := storeFixture(t, nil)
@@ -573,7 +573,7 @@ func TestExplicitNullPointMetadataSurvivesAuthorEncoding(t *testing.T) {
 	}
 	original, err := manifest.Identity()
 	testcheck.NoError(t, err)
-	encoded, err := jsonv2.Marshal(manifest)
+	encoded, err := json.Marshal(manifest)
 	testcheck.NoError(t, err)
 	decoded, err := parseRelease(encoded)
 	testcheck.NoError(t, err)
@@ -608,7 +608,7 @@ func TestManifestParsingValidatesItsArtifactAndContractInventory(t *testing.T) {
 			if manifest.Artifacts == nil {
 				manifest.Artifacts = []Artifact{}
 			}
-			encoded, err := jsonv2.Marshal(manifest)
+			encoded, err := json.Marshal(manifest)
 			testcheck.NoError(t, err)
 			_, err = parseRelease(encoded)
 			testcheck.ErrorIs(t, err, frame.ErrInvalid, "invalid inventory was admitted")

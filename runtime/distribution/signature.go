@@ -5,12 +5,12 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const archiveSignatureDomain = frame.ProtocolNamespace + "archive-signature/1\x00"
 
-func SignArchiveDigest(digest value.Digest, key ed25519.PrivateKey) ([]byte, error) {
+func SignArchiveDigest(digest framevalue.Digest, key ed25519.PrivateKey) ([]byte, error) {
 	if digest.IsZero() || len(key) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("%w: signing needs the digest of an archive and an Ed25519 private key", frame.ErrInvalid)
 	}
@@ -19,7 +19,7 @@ func SignArchiveDigest(digest value.Digest, key ed25519.PrivateKey) ([]byte, err
 
 // VerifyArchiveSignature needs the publisher's key from a source that the
 // application trusts, never from the archive itself.
-func VerifyArchiveSignature(digest value.Digest, key ed25519.PublicKey, signature []byte) error {
+func VerifyArchiveSignature(digest framevalue.Digest, key ed25519.PublicKey, signature []byte) error {
 	if digest.IsZero() || len(key) != ed25519.PublicKeySize {
 		return fmt.Errorf("%w: a signature check needs the digest of an archive and an Ed25519 public key", frame.ErrInvalid)
 	}

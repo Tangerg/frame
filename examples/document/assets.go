@@ -18,7 +18,7 @@ import (
 	"github.com/Tangerg/frame/runtime/distribution"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 //go:embed assets/preview.js assets/theme.css
@@ -37,7 +37,7 @@ const (
 	defaultPreviewPriority              = 10
 )
 
-func buildPreview(ctx context.Context, store distribution.Store, contracts Contracts, authorize func(value.Digest)) (distribution.Lease, error) {
+func buildPreview(ctx context.Context, store distribution.Store, contracts Contracts, authorize func(framevalue.Digest)) (distribution.Lease, error) {
 	directory, err := os.MkdirTemp("", "frame-document-package-")
 	if err != nil {
 		return distribution.Lease{}, err
@@ -84,7 +84,7 @@ func buildPreview(ctx context.Context, store distribution.Store, contracts Contr
 	if err := os.WriteFile(path, archive.Bytes(), privateFileMode); err != nil {
 		return distribution.Lease{}, err
 	}
-	digest := value.Hash(archive.Bytes())
+	digest := framevalue.Hash(archive.Bytes())
 	authorize(digest)
 	return store.ImportArchive(ctx, path, &digest, nil)
 }

@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	framehost "github.com/Tangerg/frame/runtime/host"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 var errMissingSubmission = errors.New("a stored submission is missing")
@@ -24,7 +24,7 @@ func (o Owner) scanSubmission(row rowScanner) (Settlement, []byte, error) {
 	if err != nil {
 		return Settlement{}, nil, err
 	}
-	settlement.Digest = value.Hash(request)
+	settlement.Digest = framevalue.Hash(request)
 	if digest != settlement.Digest.String() {
 		return Settlement{}, nil, o.corruptSubmission(fmt.Errorf("the stored request of submission %d does not have its digest", settlement.ID.Sequence))
 	}

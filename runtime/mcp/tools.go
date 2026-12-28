@@ -7,7 +7,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/transport"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -71,43 +71,43 @@ const commandIDMetadataKey = frame.ProtocolNamespace + "commandID"
 
 // ToolError reports that the tool itself failed. Result is the whole MCP
 // result.
-type ToolError struct{ Result value.JSON }
+type ToolError struct{ Result framevalue.JSON }
 
 func (*ToolError) Error() string {
 	return "mcp: the tool reported an error; see the Result of the ToolError"
 }
 
-func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (value.JSON, error) {
+func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (framevalue.JSON, error) {
 	name := invocation.Member()
 	params := &sdk.CallToolParams{Name: name, Arguments: invocation.Input().Bytes()}
 	if invocation.Kind() == frame.Command {
 		if err := params.Meta.Set(commandIDMetadataKey, invocation.CommandID()); err != nil {
-			return value.JSON{}, err
+			return framevalue.JSON{}, err
 		}
 	}
 	result, err := session.CallTool(ctx, params)
 	if err != nil {
-		return value.JSON{}, callError(ctx, err)
+		return framevalue.JSON{}, callError(ctx, err)
 	}
 	if result.NeedsInput() {
-		return value.JSON{}, fmt.Errorf("%w: the tool %s asked for more input", frame.ErrOutcomeUnknown, name)
+		return framevalue.JSON{}, fmt.Errorf("%w: the tool %s asked for more input", frame.ErrOutcomeUnknown, name)
 	}
-	reply, err := value.ParseJSON(result.Raw())
+	reply, err := framevalue.ParseJSON(result.Raw())
 	if err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	if result.IsError {
-		return value.JSON{}, &ToolError{Result: reply}
+		return framevalue.JSON{}, &ToolError{Result: reply}
 	}
 	if form == EnvelopeResult {
 		return reply, nil
 	}
 	if result.StructuredContent == nil {
-		return value.JSON{}, fmt.Errorf("%w: the tool %s returned no structuredContent", frame.ErrOutcomeUnknown, name)
+		return framevalue.JSON{}, fmt.Errorf("%w: the tool %s returned no structuredContent", frame.ErrOutcomeUnknown, name)
 	}
-	reply, err = value.EncodeJSON(result.StructuredContent)
+	reply, err = framevalue.EncodeJSON(result.StructuredContent)
 	if err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return reply, nil
 }

@@ -2,7 +2,7 @@ package browser_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/frame/runtime/browser"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestReadyReplayIsScopedToTheAuthenticatedRealm(t *testing.T) {
@@ -126,11 +126,11 @@ type foldedMetadata string
 
 func (foldedMetadata) JSONSchemaModel() any { return "" }
 func (m foldedMetadata) MarshalJSON() ([]byte, error) {
-	return json.Marshal(string(m))
+	return jsonv1.Marshal(string(m))
 }
 func (m *foldedMetadata) UnmarshalJSON(raw []byte) error {
 	var decoded string
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := jsonv1.Unmarshal(raw, &decoded); err != nil {
 		return err
 	}
 	*m = foldedMetadata(strings.ToLower(decoded))
@@ -141,11 +141,11 @@ type boundaryMetadata string
 
 func (boundaryMetadata) JSONSchemaModel() any { return "" }
 func (m boundaryMetadata) MarshalJSON() ([]byte, error) {
-	return json.Marshal(string(m))
+	return jsonv1.Marshal(string(m))
 }
 func (m *boundaryMetadata) UnmarshalJSON(raw []byte) error {
 	var decoded string
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := jsonv1.Unmarshal(raw, &decoded); err != nil {
 		return err
 	}
 	if readyMetadataBoundary != nil {
@@ -169,7 +169,7 @@ func TestReadyRevalidatesAfterMetadataPreparation(t *testing.T) {
 			testcheck.NoError(t, err)
 			testcheck.NoError(t, e.host.Register(point))
 			e.plugin, err = frame.Define(frame.Definition{
-				Revision: value.Hash([]byte("metadata-admission")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+				Revision: framevalue.Hash([]byte("metadata-admission")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 					ID: "view", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{
 						{Name: "preview", Contract: e.first.Ref()}, {Name: "theme", Contract: e.second.Ref()}, {Name: "guarded", Contract: point.Ref()},
 					},
@@ -214,7 +214,7 @@ func TestPortablePublicationsPreserveOriginalWireMetadata(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(service, point))
 	e.plugin, err = frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("precise-metadata")),
+		Revision: framevalue.Hash([]byte("precise-metadata")),
 		Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 			ID: "view", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{
 				{Name: "preview", Contract: e.first.Ref()},
@@ -253,7 +253,7 @@ func TestOptionalSlotInPolledPlanCarriesItsAbsentContract(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(service))
 	e.plugin, err = frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("optional-consumer")),
+		Revision: framevalue.Hash([]byte("optional-consumer")),
 		Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 			ID: "view", Profile: frame.BrowserJS,
 			Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}},
@@ -280,7 +280,7 @@ func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	optional, err := frame.NewContract[browser.Object]("test.optional", "1")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(optional))
-	consumer, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("optional-browser")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+	consumer, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("optional-browser")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 		ID: "view", Profile: frame.BrowserJS,
 		Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}},
 		Imports: []frame.ImportDeclaration{{Slot: "optional", Contract: optional.Ref(), Optional: true}},
@@ -293,7 +293,7 @@ func TestBridgeFreshPlanPreservesPreparationPremises(t *testing.T) {
 	root := frame.ExportRef{InstallationID: "consumer", Release: consumer.Revision(), UnitID: "view", Export: "preview", Contract: e.first.Ref()}
 	plan, err := e.host.Plan(e.ctx, framehost.PlanRequest{Realm: e.credentials.Realm, Roots: []frame.ExportRef{root}})
 	testcheck.NoError(t, err)
-	provider, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("late-provider")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}}}})
+	provider, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("late-provider")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.BrowserJS, Exports: []frame.ExportDeclaration{{Name: "optional", Contract: optional.Ref()}}}}}})
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "late", Plugin: provider, Enabled: true})
 	testcheck.NoError(t, err)
@@ -374,7 +374,7 @@ func TestBrowserActivationRefusesAnotherProfileBeforeSetup(t *testing.T) {
 	driver := otherDriver{&called}
 	testcheck.NoError(t, e.host.RegisterDriver(driver))
 	exports := []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}}
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("other-profiles")), Units: []frame.Unit{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("other-profiles")), Units: []frame.Unit{
 		{
 			Declaration: frame.UnitDeclaration{ID: "native", Profile: frame.NativeGo, Exports: exports},
 			Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {

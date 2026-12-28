@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -20,7 +20,7 @@ import (
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const assetPath = "/_development/assets/"
@@ -101,7 +101,7 @@ func openDevelopment(config options) (_ *development, returned error) {
 	d := &development{host: host, store: store, build: config.build, toolchain: config.build.toolchain, node: config.node, realmScript: config.realmScript, origin: origin, assets: assets, emit: config.emit, served: operation.NewCompletion[struct{}]()}
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
 	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Source: modules, Points: points, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
-		return json.Marshal(d.sourceConfiguration())
+		return jsonv1.Marshal(d.sourceConfiguration())
 	}})
 	if err != nil {
 		return nil, err
@@ -189,7 +189,7 @@ func (d *development) openRealm(candidate candidate) (*realmProcess, error) {
 
 var errNothingRuns = errors.New("no version of the plugin runs yet")
 
-func (d *development) query(ctx context.Context) (*value.JSON, error) {
+func (d *development) query(ctx context.Context) (*framevalue.JSON, error) {
 	d.mu.Lock()
 	if d.closing || (d.operation != nil && !d.operation.complete()) {
 		d.mu.Unlock()

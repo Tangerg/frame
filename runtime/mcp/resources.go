@@ -6,7 +6,7 @@ import (
 	"net/url"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -33,17 +33,17 @@ func approveTextResource(method frame.Method) (operation, error) {
 
 type textResource string
 
-func (uri textResource) read(ctx context.Context, session *sdk.ClientSession, _ frame.Invocation) (value.JSON, error) {
+func (uri textResource) read(ctx context.Context, session *sdk.ClientSession, _ frame.Invocation) (framevalue.JSON, error) {
 	reply, err := session.ReadResource(ctx, &sdk.ReadResourceParams{URI: string(uri)})
 	if err != nil {
-		return value.JSON{}, callError(ctx, err)
+		return framevalue.JSON{}, callError(ctx, err)
 	}
 	if reply.NeedsInput() || len(reply.Contents) != 1 || reply.Contents[0].URI != string(uri) || reply.Contents[0].Blob != nil {
-		return value.JSON{}, fmt.Errorf("%w: the MCP server did not answer with one text for %s", frame.ErrOutcomeUnknown, string(uri))
+		return framevalue.JSON{}, fmt.Errorf("%w: the MCP server did not answer with one text for %s", frame.ErrOutcomeUnknown, string(uri))
 	}
-	result, err := value.EncodeJSON(reply.Contents[0].Text)
+	result, err := framevalue.EncodeJSON(reply.Contents[0].Text)
 	if err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return result, nil
 }

@@ -3,7 +3,7 @@ package host_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -172,7 +172,7 @@ type metadataDocument struct {
 func (mutatingMetadata) JSONSchemaModel() any { return metadataDocument{} }
 
 func (m *mutatingMetadata) UnmarshalJSON(data []byte) error {
-	return json.Unmarshal(data, (*metadataDocument)(m))
+	return jsonv1.Unmarshal(data, (*metadataDocument)(m))
 }
 
 func TestMetadataEncodingCannotMutatePublication(t *testing.T) {
@@ -512,11 +512,11 @@ type metadataAccessHook struct {
 
 var activeMetadataAccess atomic.Pointer[metadataAccessHook]
 
-func (m accessCodecMetadata) MarshalJSON() ([]byte, error) { return json.Marshal(string(m)) }
+func (m accessCodecMetadata) MarshalJSON() ([]byte, error) { return jsonv1.Marshal(string(m)) }
 func (accessCodecMetadata) JSONSchemaModel() any           { return "" }
 func (m *accessCodecMetadata) UnmarshalJSON(raw []byte) error {
 	var decoded string
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := jsonv1.Unmarshal(raw, &decoded); err != nil {
 		return err
 	}
 	*m = accessCodecMetadata(decoded)

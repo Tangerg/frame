@@ -17,11 +17,11 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-func ownerHolding(id string, releases ...value.Digest) framehost.UseOwner {
-	return framehost.UseOwner{ID: id, Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
+func ownerHolding(id string, releases ...framevalue.Digest) framehost.UseOwner {
+	return framehost.UseOwner{ID: id, Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
 		return releases, nil
 	}}
 }
@@ -49,7 +49,7 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 		return nil, nil
 	}})
 	unavailable := errors.New("original business store is unavailable")
-	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
+	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
 		return nil, unavailable
 	}}
 	testcheck.NoError(t, host.Admission().RegisterUseOwner(owner))
@@ -76,8 +76,8 @@ func TestUnavailableUseOwnerFencesAdmissionUntilRecovered(t *testing.T) {
 
 func TestInvalidUseOwnerReleaseRequiresRecovery(t *testing.T) {
 	admission := framehost.NewAdmission()
-	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
-		return []value.Digest{{}}, nil
+	owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
+		return []framevalue.Digest{{}}, nil
 	}}
 	testcheck.NoError(t, admission.RegisterUseOwner(owner))
 	if err := admission.CheckUnused(t.Context(), "original"); !errors.Is(err, frame.ErrInvalid) || !errors.Is(err, framehost.ErrRecoveryRequired) {
@@ -100,7 +100,7 @@ func TestUseOwnerCancellationDoesNotHideConcurrentFailure(t *testing.T) {
 			requestCause := errors.New("caller ended its wait")
 			storageFailure := errors.New("business store read failed")
 			admission := framehost.NewAdmission()
-			owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
+			owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
 				cancel(requestCause)
 				failure := errors.Join(ctx.Err(), context.Cause(ctx))
 				if test.storageFail {
@@ -127,7 +127,7 @@ func TestUseOwnerCancellationDoesNotHideConcurrentFailure(t *testing.T) {
 func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 	a := framehost.NewAdmission()
 	entered, resume := make(chan struct{}), make(chan struct{})
-	original := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
+	original := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
 		close(entered)
 		<-resume
 		return nil, nil
@@ -138,7 +138,7 @@ func TestDestructiveReadSealsItsBusinessOwnerSet(t *testing.T) {
 		finished <- a.Admit(t.Context(), func(context.Context) error { return a.CheckUnused(t.Context(), "install") })
 	}()
 	<-entered
-	late := ownerHolding("late", value.Hash(nil))
+	late := ownerHolding("late", framevalue.Hash(nil))
 	err := a.RegisterUseOwner(late)
 	close(resume)
 	testcheck.ErrorIs(t, err, frame.ErrClosed, "late business owner entered destructive decision")
@@ -170,7 +170,7 @@ func reportAdditionalRecovery(admission framehost.Admission) []weak.Pointer[reco
 
 func TestRecoveryDiagnosticsRetainTheFirstCauseWithoutAccumulatingErrorGraphs(t *testing.T) {
 	admission := framehost.NewAdmission()
-	dependency := frame.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("original-release"))}
+	dependency := frame.ReleaseRef{InstallationID: "original", Release: framevalue.Hash([]byte("original-release"))}
 	testcheck.NoError(t, admission.RegisterUseOwner(ownerHolding("consumer.original", dependency.Release)))
 	first := &recoveryBudgetCause{detail: strings.Repeat("original failure ", 1000)}
 	var formats atomic.Int32
@@ -237,7 +237,7 @@ func TestScopeCapacityRetainsFencedGenerations(t *testing.T) {
 func TestUseOwnerCapacityDoesNotEvictOriginalBusinessReferences(t *testing.T) {
 	admission, err := framehost.NewAdmissionWithLimits(framehost.AdmissionLimits{MaxUseOwners: 1})
 	testcheck.NoError(t, err)
-	dependency := frame.ReleaseRef{InstallationID: "original", Release: value.Hash([]byte("release"))}
+	dependency := frame.ReleaseRef{InstallationID: "original", Release: framevalue.Hash([]byte("release"))}
 	original := ownerHolding("consumer.original", dependency.Release)
 	testcheck.NoError(t, admission.RegisterUseOwner(original))
 	testcheck.ErrorIs(t, admission.RegisterUseOwner(ownerHolding("consumer.another")), frame.ErrCapacity, "new owner bypassed its capacity")
@@ -293,7 +293,7 @@ func TestRestorationChecksTheWholeScopeBudgetBeforeProjection(t *testing.T) {
 	store := newRestorationStore()
 	host := testHost(t, framehost.Config{Authority: durableDouble{InstallationStore: store, ExecutionProtection: acceptedProtection{}, admission: admission}})
 	plugin, err := frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("restored")),
+		Revision: framevalue.Hash([]byte("restored")),
 		Units: []frame.Unit{{
 			Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 			Setup:       func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return nil, nil },
@@ -329,7 +329,7 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 			ctx := testContext(t)
 			admission := framehost.NewAdmission()
 			repaired := false
-			owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
+			owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
 				if !repaired {
 					panic(cause)
 				}

@@ -9,12 +9,12 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type View struct {
 	Installation     frame.InstallationID           `json:"installation"`
-	ExpectedRelease  value.Digest                   `json:"expectedRelease,omitzero"`
+	ExpectedRelease  framevalue.Digest              `json:"expectedRelease,omitzero"`
 	UseConflict      *UseConflict                   `json:"useConflict,omitempty"`
 	RetainedConflict *framehost.RetainedDependency  `json:"retainedConflict,omitempty"`
 	ImportFailure    *ImportFailure                 `json:"importFailure,omitempty"`

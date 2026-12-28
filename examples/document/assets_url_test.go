@@ -16,7 +16,7 @@ import (
 	"github.com/Tangerg/frame/runtime/distribution"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
@@ -33,7 +33,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	store, err := distribution.Open(distribution.Config{
 		Directory: filepath.Join(directory, "content"), Admission: admission,
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
-		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
+		Retained: func(context.Context, framevalue.Digest) (bool, error) { return false, nil },
 	})
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, store.Close(context.Background())) })
@@ -49,7 +49,7 @@ func TestModuleArtifactURLsPreserveLiteralFileNames(t *testing.T) {
 	testcheck.NoError(t, err)
 	archivePath := filepath.Join(directory, "plugin.zip")
 	testcheck.NoError(t, os.WriteFile(archivePath, archive.Bytes(), 0600))
-	lease, err := store.ImportArchive(t.Context(), archivePath, new(value.Hash(archive.Bytes())), nil)
+	lease, err := store.ImportArchive(t.Context(), archivePath, new(framevalue.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)
 	release := lease.Snapshot()
 	testcheck.NoError(t, lease.Close())

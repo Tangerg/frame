@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/runtime/distribution"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 var (
@@ -21,8 +21,8 @@ var (
 )
 
 type DocumentRef struct {
-	Path     string       `json:"path"`
-	Revision value.Digest `json:"revision"`
+	Path     string            `json:"path"`
+	Revision framevalue.Digest `json:"revision"`
 }
 
 func (r DocumentRef) validate() error {

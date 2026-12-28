@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type projectionWireFields struct {
@@ -101,9 +101,9 @@ func (c *modeledWireCode) UnmarshalJSON(raw []byte) error {
 }
 
 type modeledWireDTO struct {
-	Code    modeledWireCode `json:"code"`
-	Number  value.Number    `json:"number"`
-	Payload jsontext.Value  `json:"payload"`
+	Code    modeledWireCode   `json:"code"`
+	Number  framevalue.Number `json:"number"`
+	Payload jsontext.Value    `json:"payload"`
 }
 
 type nilWireModel struct{ modeledWireCode }
@@ -126,13 +126,13 @@ func (v *nullableWireJSON) UnmarshalJSON(raw []byte) error {
 func TestGeneratedTypeScriptConsumerPreservesCodecAndNullContracts(t *testing.T) {
 	t.Parallel()
 	var nested nestedWireDTO
-	testcheck.NoError(t, value.DecodeValue([]byte(`{"rows":[["cell"]],"content":"text","title":"title"}`), &nested, "request"))
-	testcheck.Error(t, value.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &nested, "request"), "required pointer accepted null")
+	testcheck.NoError(t, framevalue.DecodeValue([]byte(`{"rows":[["cell"]],"content":"text","title":"title"}`), &nested, "request"))
+	testcheck.Error(t, framevalue.DecodeValue([]byte(`{"rows":[],"content":"text","title":null}`), &nested, "request"), "required pointer accepted null")
 	var modeled modeledWireDTO
-	testcheck.NoError(t, value.DecodeValue([]byte(`{"code":"accepted","number":1.000000000000000000001e400,"payload":null}`), &modeled, "request"))
+	testcheck.NoError(t, framevalue.DecodeValue([]byte(`{"code":"accepted","number":1.000000000000000000001e400,"payload":null}`), &modeled, "request"))
 	var opaque nullableWireJSON
 	for _, wire := range []string{`"text"`, `42`, `[]`, `{}`, `null`} {
-		if err := value.DecodeValue([]byte(wire), &opaque, "payload"); err != nil {
+		if err := framevalue.DecodeValue([]byte(wire), &opaque, "payload"); err != nil {
 			t.Fatalf("opaque codec rejected %s: %v", wire, err)
 		}
 	}
@@ -235,7 +235,7 @@ const bigintSmall: integerWireDTO = {...wide, small: 1n};
 const nullWide: integerWireDTO = {...wide, signed: null};
 void [wide, safe, exponent, text, bigintSmall, nullWide];
 `)
-	encoded, err := value.EncodeJSON(integerWireDTO{Signed: math.MinInt64, Unsigned: math.MaxUint64, Native: 42, NativeUnsigned: 42, Small: math.MinInt32, SmallUnsigned: math.MaxUint32})
+	encoded, err := framevalue.EncodeJSON(integerWireDTO{Signed: math.MinInt64, Unsigned: math.MaxUint64, Native: 42, NativeUnsigned: 42, Small: math.MinInt32, SmallUnsigned: math.MaxUint32})
 	testcheck.NoError(t, err)
 	command := exec.CommandContext(t.Context(), "node", "--import", "../../scripts/testdata/sdk-source.mjs", "--input-type=module", "-e", `
 import assert from "node:assert/strict";
@@ -393,7 +393,7 @@ type httpProjectionValue struct {
 	Note     *string              `json:"note,omitempty"`
 	Proto    *string              `json:"__proto__,omitempty"`
 	Code     modeledWireCode      `json:"code"`
-	Number   value.Number         `json:"number"`
+	Number   framevalue.Number    `json:"number"`
 	Payload  nullableWireJSON     `json:"payload"`
 	Pair     [2]string            `json:"pair"`
 	Next     *httpProjectionValue `json:"next,omitempty"`
@@ -601,18 +601,18 @@ func TestProjectionAndDirectDecodeUseTheNestedTypeAdmission(t *testing.T) {
 		Phase capturedPhase `json:"phase"`
 	}
 	var result response
-	testcheck.NoError(t, value.DecodeValue([]byte(`{"phase":"ready"}`), &result, "result"))
+	testcheck.NoError(t, framevalue.DecodeValue([]byte(`{"phase":"ready"}`), &result, "result"))
 	phaseNames[0] = "changed"
 	defer func() { phaseNames[0] = "ready" }()
 
-	encoding, err := value.EncodingOf(reflect.TypeFor[*capturedPhase]())
+	encoding, err := framevalue.EncodingOf(reflect.TypeFor[*capturedPhase]())
 	testcheck.NoError(t, err)
 	if encoding.Model != reflect.TypeFor[capturedPhase]() || !slices.Equal(encoding.Enum, []string{"ready"}) {
 		t.Fatalf("pointer lost its admitted encoding: %+v", encoding)
 	}
 	encoding.Enum[0] = "edited"
 	var phase capturedPhase
-	if err := value.DecodeValue([]byte(`"ready"`), &phase, "phase"); err != nil || phase != result.Phase {
+	if err := framevalue.DecodeValue([]byte(`"ready"`), &phase, "phase"); err != nil || phase != result.Phase {
 		t.Errorf("standalone phase differs from its enclosing type: %q, %v", phase, err)
 	}
 	var out strings.Builder

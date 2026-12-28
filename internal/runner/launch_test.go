@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +22,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
@@ -45,7 +45,7 @@ func TestLaunchRejectsUnrepresentableProgramBeforeReservation(t *testing.T) {
 			testcheck.NoError(t, server.Fence(t.Context(), 1))
 			request := LaunchRequest{
 				AttemptRef: AttemptRef{AttemptID: "original", Epoch: 1, RunnerID: server.id},
-				Command:    executable, ExecutableDigest: value.Hash(program), Configuration: value.Hash(nil),
+				Command:    executable, ExecutableDigest: framevalue.Hash(program), Configuration: framevalue.Hash(nil),
 				Args: []string{"-test.run=^TestRunnerProcessHelper$"},
 			}
 			switch field {
@@ -107,7 +107,7 @@ func TestLaunchCancellationDuringSnapshotSettlesOriginalAttempt(t *testing.T) {
 	testcheck.NoError(t, err)
 	request := LaunchRequest{
 		AttemptRef: AttemptRef{AttemptID: "original-cancelled-launch", Epoch: 1, RunnerID: identity},
-		Command:    program, Args: []string{"-test.run=^TestRunnerProcessHelper$"}, ExecutableDigest: value.Hash(image), Configuration: value.Hash(nil),
+		Command:    program, Args: []string{"-test.run=^TestRunnerProcessHelper$"}, ExecutableDigest: framevalue.Hash(image), Configuration: framevalue.Hash(nil),
 	}
 	cause := errors.New("original launch cancelled while preparing its executable")
 	call, cancel := context.WithCancelCause(ctx)
@@ -847,7 +847,7 @@ func TestReservationFailureRetainsOriginalNonCreationEvidence(t *testing.T) {
 }
 
 func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
-	valid, err := json.Marshal(journal{Attempts: map[string]storedAttempt{}})
+	valid, err := jsonv1.Marshal(journal{Attempts: map[string]storedAttempt{}})
 	testcheck.NoError(t, err)
 	for _, test := range []struct {
 		name string
@@ -857,7 +857,7 @@ func TestOpenRejectsIncompleteJournalWithoutRewriting(t *testing.T) {
 		{name: "missing epoch", data: `{"attempts":{}}`},
 		{name: "null attempts", data: `{"epoch":7,"attempts":null}`},
 		{name: "former version member", data: `{"version":3,"epoch":7,"attempts":{}}`},
-		{name: "missing observation", data: fmt.Sprintf(`{"epoch":7,"attempts":{"original":{"requestDigest":%q}}}`, value.Hash(nil).String())},
+		{name: "missing observation", data: fmt.Sprintf(`{"epoch":7,"attempts":{"original":{"requestDigest":%q}}}`, framevalue.Hash(nil).String())},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config := Config{Directory: t.TempDir()}
@@ -898,8 +898,8 @@ func TestOpenValidatesAttemptEpochBeforeRestoringWait(t *testing.T) {
 		t.Run(fmt.Sprint(epoch), func(t *testing.T) {
 			config := Config{Directory: t.TempDir()}
 			observation := Observation{AttemptRef: AttemptRef{AttemptID: "original", Epoch: epoch, RunnerID: "prior-runner"}, State: Running, PID: 123}
-			original, err := json.Marshal(journal{Epoch: 1, Attempts: map[string]storedAttempt{
-				observation.AttemptID: {Observation: observation, RequestDigest: value.Hash(nil)},
+			original, err := jsonv1.Marshal(journal{Epoch: 1, Attempts: map[string]storedAttempt{
+				observation.AttemptID: {Observation: observation, RequestDigest: framevalue.Hash(nil)},
 			}})
 			testcheck.NoError(t, err)
 			path := filepath.Join(config.Directory, journalFilename)

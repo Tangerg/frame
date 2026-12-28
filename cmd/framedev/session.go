@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type eventKind string
@@ -26,12 +26,12 @@ const (
 )
 
 type event struct {
-	Kind        eventKind   `json:"kind"`
-	Operation   *reloadView `json:"operation,omitempty"`
-	ObservedAt  time.Time   `json:"observedAt,omitzero"`
-	Result      *value.JSON `json:"result,omitempty"`
-	Error       string      `json:"error,omitempty"`
-	Diagnostics *statusView `json:"diagnostics,omitempty"`
+	Kind        eventKind        `json:"kind"`
+	Operation   *reloadView      `json:"operation,omitempty"`
+	ObservedAt  time.Time        `json:"observedAt,omitzero"`
+	Result      *framevalue.JSON `json:"result,omitempty"`
+	Error       string           `json:"error,omitempty"`
+	Diagnostics *statusView      `json:"diagnostics,omitempty"`
 }
 
 func errorEventOf(err error) event { return event{Kind: errorEvent, Error: err.Error()} }

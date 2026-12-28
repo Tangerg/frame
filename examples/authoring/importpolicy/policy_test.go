@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/examples/buildcheck"
-	"github.com/Tangerg/frame/runtime/host"
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const sourceWithFormat = "package example\nimport \"fmt\"\n"
@@ -57,7 +57,7 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 	if strict.Release != relaxed.Release {
 		t.Fatal("installation settings changed the author release")
 	}
-	const frontendScope host.ScopeID = "workspace:frontend"
+	const frontendScope framehost.ScopeID = "workspace:frontend"
 	frontend, err := engine.Host().Admission().OpenScope(ctx, frontendScope)
 	noError(t, err)
 	backend, err := engine.Host().Admission().OpenScope(ctx, "workspace:backend")
@@ -68,11 +68,11 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 			t.Error(err)
 		}
 	})
-	acquire := func(installation host.InstallationRecord, scope host.ScopeGrant) host.Use {
+	acquire := func(installation framehost.InstallationRecord, scope framehost.ScopeGrant) framehost.Use {
 		t.Helper()
-		plan, err := engine.Host().Plan(ctx, host.PlanRequest{Roots: []frame.ExportRef{policyExport(engine, installation)}})
+		plan, err := engine.Host().Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{policyExport(engine, installation)}})
 		noError(t, err)
-		use, err := engine.Host().Acquire(ctx, plan, host.UseConfig{Owner: owner, Scope: scope})
+		use, err := engine.Host().Acquire(ctx, plan, framehost.UseConfig{Owner: owner, Scope: scope})
 		noError(t, err)
 		return use
 	}
@@ -98,9 +98,9 @@ func TestScopesShareAnAnalyzerAndInstallationsKeepSeparatePolicies(t *testing.T)
 		t.Fatal("the two installations did not establish separate instances")
 	}
 
-	check := func(use host.Use, installation host.InstallationRecord, want int) {
+	check := func(use framehost.Use, installation framehost.InstallationRecord, want int) {
 		t.Helper()
-		err := host.BorrowExport(ctx, use, policyExport(engine, installation), func(ctx context.Context, analyzer buildcheck.Analyzer) error {
+		err := framehost.BorrowExport(ctx, use, policyExport(engine, installation), func(ctx context.Context, analyzer buildcheck.Analyzer) error {
 			diagnostics, err := analyzer(ctx, engine.Source().Read())
 			if err == nil && len(diagnostics) != want {
 				t.Errorf("wrong diagnostics for %s: %+v", installation.ID, diagnostics)
@@ -136,7 +136,7 @@ func newEngine(t *testing.T, input string) buildcheck.Engine {
 	return engine
 }
 
-func installPolicy(t *testing.T, engine buildcheck.Engine, id frame.InstallationID, plugin *frame.Plugin, policy Policy) host.InstallationRecord {
+func installPolicy(t *testing.T, engine buildcheck.Engine, id frame.InstallationID, plugin *frame.Plugin, policy Policy) framehost.InstallationRecord {
 	t.Helper()
 	installation, err := engine.Host().Install(t.Context(), policyInstallation(t, id, plugin, policy))
 	noError(t, err)
@@ -144,22 +144,22 @@ func installPolicy(t *testing.T, engine buildcheck.Engine, id frame.Installation
 	return installation
 }
 
-func activatePolicy(t *testing.T, engine buildcheck.Engine, installation host.InstallationRecord) {
+func activatePolicy(t *testing.T, engine buildcheck.Engine, installation framehost.InstallationRecord) {
 	t.Helper()
-	plan, err := engine.Host().Plan(t.Context(), host.PlanRequest{Roots: []frame.ExportRef{policyExport(engine, installation)}})
+	plan, err := engine.Host().Plan(t.Context(), framehost.PlanRequest{Roots: []frame.ExportRef{policyExport(engine, installation)}})
 	noError(t, err)
 	_, err = engine.Host().Activate(t.Context(), plan)
 	noError(t, err)
 }
 
-func policyInstallation(t *testing.T, id frame.InstallationID, plugin *frame.Plugin, policy Policy) host.InstallationConfig {
+func policyInstallation(t *testing.T, id frame.InstallationID, plugin *frame.Plugin, policy Policy) framehost.InstallationConfig {
 	t.Helper()
-	configuration, err := value.EncodeJSON(policy)
+	configuration, err := framevalue.EncodeJSON(policy)
 	noError(t, err)
-	return host.InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration.Bytes(), Enabled: true}
+	return framehost.InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration.Bytes(), Enabled: true}
 }
 
-func policyExport(engine buildcheck.Engine, installation host.InstallationRecord) frame.ExportRef {
+func policyExport(engine buildcheck.Engine, installation framehost.InstallationRecord) frame.ExportRef {
 	return installation.Unit(analyzerName).Export(analyzerName, engine.Contracts().Analyzers.Ref())
 }
 

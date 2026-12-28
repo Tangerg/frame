@@ -6,7 +6,7 @@ import (
 	"io/fs"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // Inspect may refuse a verified release before the Store keeps it. The files
@@ -46,7 +46,7 @@ func (s *storeAuthority) ImportDirectory(ctx context.Context, directory string, 
 // ImportArchive refuses an archive that does not match expected, unless
 // expected is nil. Trust receives the measured digest in its Source. The
 // caller closes the Lease.
-func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, expected *value.Digest, inspect Inspect) (lease Lease, err error) {
+func (s *storeAuthority) ImportArchive(ctx context.Context, fileName string, expected *framevalue.Digest, inspect Inspect) (lease Lease, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return Lease{}, err

@@ -20,7 +20,7 @@ import (
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type buildOutputGate struct {
@@ -78,7 +78,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	expected, err := host.Install(t.Context(), framehost.InstallationConfig{ID: installationID, Plugin: captured.artifact.Plugin(), Enabled: true})
 	testcheck.NoError(t, err)
 	var providerCloses atomic.Int32
-	provider, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("shared-provider")), Units: []frame.Unit{{
+	provider, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("shared-provider")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "shared", Profile: frame.NativeGo},
 		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			_, err := setup.Cleanup("shared provider", func() error { providerCloses.Add(1); return nil })
@@ -101,7 +101,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	originalRealm := unreachableRealm(errors.New("unexpected retirement dispatch"))
 	d := &development{host: host, owner: t.Context(), realm: originalRealm,
 		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
-	observed := value.Hash([]byte("original source"))
+	observed := framevalue.Hash([]byte("original source"))
 	operation, err := d.reload(observedReload{revision: observed, run: (*development).reloadBrowser}, requestedReload)
 	testcheck.NoError(t, err)
 	<-gate.entered
@@ -112,7 +112,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if !errors.Is(err, context.Canceled) || waiting.Complete {
 		t.Fatalf("observer cancellation became completion: view=%+v error=%v", waiting, err)
 	}
-	joined, err := d.reload(observedReload{revision: value.Hash([]byte("changed source")), run: (*development).reloadBrowser}, watchedReload)
+	joined, err := d.reload(observedReload{revision: framevalue.Hash([]byte("changed source")), run: (*development).reloadBrowser}, watchedReload)
 	if err != nil || joined != operation {
 		t.Fatalf("pending update was redispatched: operation=%p joined=%p error=%v", operation, joined, err)
 	}
@@ -170,7 +170,7 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 	mux := http.NewServeMux()
 	modules.Mount(mux)
 	mux.HandleFunc(http.MethodGet+" "+clientPathPrefix, d.serveClient)
-	if artifact.Digest != value.Hash(original) || captured.clientDigest != value.Hash(originalClient) {
+	if artifact.Digest != framevalue.Hash(original) || captured.clientDigest != framevalue.Hash(originalClient) {
 		t.Fatal("a reported digest diverged from the captured bytes")
 	}
 	for _, asset := range []struct{ path, bytes string }{{artifact.Path, string(original)}, {captured.clientPath(), string(originalClient)}} {
@@ -330,8 +330,8 @@ func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
 	host, err := framehost.New(t.Context(), framehost.Config{})
 	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
-	firstRevision := value.Hash([]byte("first revision"))
-	nextRevision := value.Hash([]byte("second revision"))
+	firstRevision := framevalue.Hash([]byte("first revision"))
+	nextRevision := framevalue.Hash([]byte("second revision"))
 	terminal := make(chan struct{})
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })

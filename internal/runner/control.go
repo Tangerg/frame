@@ -11,7 +11,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/boundedio"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const maxControlBytes = 4 << 20
@@ -201,7 +201,7 @@ func describeFailure(err error) controlFailure {
 
 func decodeControl[T any](data []byte) (T, error) {
 	var decoded T
-	if err := value.DecodeValue(data, &decoded, "runner control"); err != nil {
+	if err := framevalue.DecodeValue(data, &decoded, "runner control"); err != nil {
 		return decoded, errors.Join(frame.ErrInvalid, err)
 	}
 	return decoded, nil

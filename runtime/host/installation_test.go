@@ -16,7 +16,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type observedInstallationStore struct {
@@ -58,11 +58,11 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 						config.Authority = installationAuthority(storage)
 					}
 					host := testHost(t, config)
-					original, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("original"))})
+					original, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("original"))})
 					testcheck.NoError(t, err)
 					_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: original})
 					testcheck.NoError(t, err)
-					replacement, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement"))})
+					replacement, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("replacement"))})
 					testcheck.NoError(t, err)
 					apply := func(ctx context.Context) error { return host.Uninstall(ctx, "original", nil) }
 					if operation.replace {
@@ -77,7 +77,7 @@ func TestInstallationRevalidatesAfterRetentionRead(t *testing.T) {
 						expected = context.Canceled
 						invalidate = func() { cancel(cause) }
 					}
-					owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]value.Digest, error) {
+					owner := framehost.UseOwner{ID: "consumer.documents", Held: func(context.Context, frame.InstallationID) ([]framevalue.Digest, error) {
 						invalidate()
 						return nil, nil
 					}}
@@ -115,7 +115,7 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 	contract, err := frame.NewContract[string]("native.definition", "1")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, h.Register(contract))
-	release := value.Hash([]byte("native-definition"))
+	release := framevalue.Hash([]byte("native-definition"))
 	define := func(result string) *frame.Plugin {
 		t.Helper()
 		plugin, err := frame.Define(frame.Definition{Revision: release, Units: []frame.Unit{{
@@ -146,7 +146,7 @@ func TestNativeReleaseKeepsOneOriginalDefinition(t *testing.T) {
 func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := testHost(t, framehost.Config{})
-		release := value.Hash([]byte("native-worker"))
+		release := framevalue.Hash([]byte("native-worker"))
 		declaration := frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo}
 		var resource frame.ResourceHandle
 		original, err := frame.Define(frame.Definition{Revision: release, Units: []frame.Unit{{
@@ -186,7 +186,7 @@ func TestRetiringInstanceRetainsItsReleaseDefinition(t *testing.T) {
 
 func TestDeclaredPlanCannotActivateReplacementNativeCode(t *testing.T) {
 	h := testHost(t, framehost.Config{})
-	release := value.Hash([]byte("native-plan"))
+	release := framevalue.Hash([]byte("native-plan"))
 	unit := frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo}
 	define := func(calls *int) *frame.Plugin {
 		t.Helper()
@@ -237,7 +237,7 @@ func TestDeclaredPlanCannotActivateReplacementDriver(t *testing.T) {
 	first := &planDriver{profile: frame.LocalProcess}
 	replacement := &planDriver{profile: frame.StaticResource}
 	h := testHost(t, framehost.Config{Drivers: []framehost.Driver{first, replacement}})
-	release := value.Hash([]byte("driver-plan"))
+	release := framevalue.Hash([]byte("driver-plan"))
 	const unitID frame.UnitID = "main"
 	install := func(profile frame.Profile) framehost.InstallationRecord {
 		t.Helper()
@@ -286,7 +286,7 @@ func TestInstallationRetainsItsCapturedPlugin(t *testing.T) {
 			testcheck.NoError(t, host.Register(contract))
 			define := func(revision, result string) *frame.Plugin {
 				t.Helper()
-				plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(revision)), Units: []frame.Unit{{
+				plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(revision)), Units: []frame.Unit{{
 					Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "result", Contract: contract.Ref()}}},
 					Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 						return []frame.ExportValue{frame.Export("result", contract).Value(result)}, nil
@@ -476,7 +476,7 @@ func TestRestorationCannotRollBackCommittedConfiguration(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(output))
 	prepared := make(chan []byte, 1)
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("restoration-original-authority")), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("restoration-original-authority")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "result", Contract: output.Ref()}}},
 		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			configuration := setup.Configuration()
@@ -956,7 +956,7 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 			prepared := make(chan string, 1)
 			var cleanups atomic.Int32
 			plugin, err := frame.Define(frame.Definition{
-				Revision: value.Hash([]byte("interrupted-installation")),
+				Revision: framevalue.Hash([]byte("interrupted-installation")),
 				Units: []frame.Unit{{
 					Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 					Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {

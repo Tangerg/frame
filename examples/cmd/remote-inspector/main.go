@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -19,7 +19,7 @@ import (
 	remoteauthor "github.com/Tangerg/frame/examples/authoring/remote"
 	"github.com/Tangerg/frame/runtime/remote"
 	remotesdk "github.com/Tangerg/frame/sdk/go/remote"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func main() {
@@ -69,7 +69,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		server, err := remotesdk.NewServer(remotesdk.ServerConfig{Identity: identity, ClientCAs: roots, ClientCertificate: value.Hash(client.Raw), HandshakeTimeout: *handshakeTimeout})
+		server, err := remotesdk.NewServer(remotesdk.ServerConfig{Identity: identity, ClientCAs: roots, ClientCertificate: framevalue.Hash(client.Raw), HandshakeTimeout: *handshakeTimeout})
 		if err != nil {
 			return err
 		}
@@ -131,5 +131,5 @@ func inspect(ctx context.Context, address string, credentials remote.ClientTLS, 
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(report)
+	return jsonv1.NewEncoder(os.Stdout).Encode(report)
 }

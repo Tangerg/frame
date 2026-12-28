@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // ErrOutcomeUnknown means the call may have taken effect.
@@ -15,8 +15,8 @@ var ErrOutcomeUnknown = errors.New("frame: outcome unknown")
 // during the call it was given to.
 type Send[Chunk any] func(context.Context, Chunk) error
 
-type Handler func(context.Context, Invocation) (value.JSON, error)
-type StreamHandler func(context.Context, Invocation, Send[value.JSON]) (value.JSON, error)
+type Handler func(context.Context, Invocation) (framevalue.JSON, error)
+type StreamHandler func(context.Context, Invocation, Send[framevalue.JSON]) (framevalue.JSON, error)
 
 type Implementation struct {
 	method Method
@@ -31,7 +31,7 @@ func (m Method) Handle(handler Handler) Implementation {
 	if !m.Valid() || m.Streaming() || handler == nil {
 		return Implementation{}
 	}
-	return Implementation{method: m, call: func(ctx context.Context, invocation Invocation, _ Send[value.JSON]) (value.JSON, error) {
+	return Implementation{method: m, call: func(ctx context.Context, invocation Invocation, _ Send[framevalue.JSON]) (framevalue.JSON, error) {
 		result, err := handler(ctx, invocation)
 		return result, handlerFailure(err)
 	}}
@@ -41,7 +41,7 @@ func (m Method) HandleStream(handler StreamHandler) Implementation {
 	if !m.Valid() || !m.Streaming() || handler == nil {
 		return Implementation{}
 	}
-	return Implementation{method: m, call: func(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
+	return Implementation{method: m, call: func(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 		result, err := handler.run(ctx, invocation, emit)
 		return result, handlerFailure(err)
 	}}
@@ -86,7 +86,7 @@ func Implement(contract Capability, members ...Implementation) (Service, error) 
 		}
 		calls[name] = member.call
 	}
-	return Service{&serviceBinding{contract: contract, call: func(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
+	return Service{&serviceBinding{contract: contract, call: func(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 		return calls[invocation.Member()](ctx, invocation, emit)
 	}}}, nil
 }
@@ -107,11 +107,11 @@ func (t Transport) Bind(contract Capability) (Service, error) {
 	return Service{&serviceBinding{contract: contract, maxInputBytes: t.MaxInputBytes, call: t.Call.run}}, nil
 }
 
-func (handler StreamHandler) run(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
+func (handler StreamHandler) run(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 	if emit == nil {
 		return handler(ctx, invocation, nil)
 	}
-	return RunStream(ctx, func(ctx context.Context, send Send[value.JSON]) (value.JSON, error) {
+	return RunStream(ctx, func(ctx context.Context, send Send[framevalue.JSON]) (framevalue.JSON, error) {
 		return handler(ctx, invocation, send)
 	}, emit)
 }
@@ -126,44 +126,44 @@ func (s Service) member(name string) boundMethod {
 	return boundMethod{method, s.binding}
 }
 
-func (s Service) Invoke(ctx context.Context, invocation Invocation) (value.JSON, error) {
+func (s Service) Invoke(ctx context.Context, invocation Invocation) (framevalue.JSON, error) {
 	return s.member(invocation.Member()).dispatch(ctx, invocation, nil)
 }
 
-func (s Service) Stream(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
+func (s Service) Stream(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 	if emit == nil {
-		return value.JSON{}, fmt.Errorf("%w: a stream needs a receiver", ErrInvalid)
+		return framevalue.JSON{}, fmt.Errorf("%w: a stream needs a receiver", ErrInvalid)
 	}
 	return s.member(invocation.Member()).dispatch(ctx, invocation, emit)
 }
 
-func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit Send[value.JSON]) (value.JSON, error) {
+func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 	method := b.method
 	if !method.Valid() {
-		return value.JSON{}, fmt.Errorf("%w: the service has no method %s", ErrContractMismatch, invocation.Member())
+		return framevalue.JSON{}, fmt.Errorf("%w: the service has no method %s", ErrContractMismatch, invocation.Member())
 	}
 	if method.Streaming() && emit == nil {
-		return value.JSON{}, fmt.Errorf("%w: method %s streams, so the call needs a receiver for its chunks", ErrContractMismatch, method.Name())
+		return framevalue.JSON{}, fmt.Errorf("%w: method %s streams, so the call needs a receiver for its chunks", ErrContractMismatch, method.Name())
 	}
 	if !method.Streaming() && emit != nil {
-		return value.JSON{}, fmt.Errorf("%w: method %s does not stream, so the call cannot have a receiver", ErrContractMismatch, method.Name())
+		return framevalue.JSON{}, fmt.Errorf("%w: method %s does not stream, so the call cannot have a receiver", ErrContractMismatch, method.Name())
 	}
 	if err := ContextError(ctx); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	if size, max := len(invocation.Input().String()), b.service.maxInputBytes; max != 0 && uint64(size) > uint64(max) {
-		return value.JSON{}, fmt.Errorf("%w: the input of method %s has %d bytes; the limit is %d", ErrCapacity, method.Name(), size, max)
+		return framevalue.JSON{}, fmt.Errorf("%w: the input of method %s has %d bytes; the limit is %d", ErrCapacity, method.Name(), size, max)
 	}
 	invocation, err := method.AdmitInvocation(invocation)
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	if err := ContextError(ctx); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
-	var send Send[value.JSON]
+	var send Send[framevalue.JSON]
 	if emit != nil {
-		send = func(ctx context.Context, chunk value.JSON) error {
+		send = func(ctx context.Context, chunk framevalue.JSON) error {
 			if err := method.ValidateChunk(chunk); err != nil {
 				return fmt.Errorf("%w: chunk of method %s: %w", ErrContractMismatch, method.Name(), err)
 			}
@@ -172,10 +172,10 @@ func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit S
 	}
 	result, err := b.service.call(ctx, invocation, send)
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	if err := method.ValidateOutput(result); err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w: result of method %s: %w", ErrOutcomeUnknown, ErrContractMismatch, method.Name(), err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w: result of method %s: %w", ErrOutcomeUnknown, ErrContractMismatch, method.Name(), err)
 	}
 	return result, nil
 }

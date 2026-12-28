@@ -8,7 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -109,7 +109,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	origin := "http://" + listener.Addr().String()
 	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return author })
 	bridge, err := browser.NewBridge(context.Background(), browser.BridgeConfig{Host: host, Source: modules, Points: []frame.ContractRef{contracts.Converters.Ref(), contracts.Validators.Ref()}, PublicConfiguration: func(context.Context, framehost.Setup) ([]byte, error) {
-		return json.Marshal(browserauthor.SourceConfiguration{AssetBase: origin + "/documents/"})
+		return jsonv1.Marshal(browserauthor.SourceConfiguration{AssetBase: origin + "/documents/"})
 	}})
 	if err != nil {
 		return err
@@ -128,7 +128,7 @@ func serve(state string, contracts document.Contracts, author browserauthor.Arti
 	release := frame.ReleaseRef{InstallationID: installed.ID, Release: installed.Release}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := json.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {
+	if err := jsonv1.NewEncoder(os.Stdout).Encode(browserauthor.Bootstrap{Origin: origin, Credentials: credentials}); err != nil {
 		return err
 	}
 	return browser.ServeWorkbench(ctx, listener, routes(bridge, modules, release, credentials))
@@ -180,7 +180,7 @@ func (a *activity) wait(w http.ResponseWriter, r *http.Request) {
 func (a *activity) report(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(activityHTTP.SuccessStatus)
-	_ = json.NewEncoder(w).Encode(ActivityView{a.started.Load(), a.cancelled.Load()})
+	_ = jsonv1.NewEncoder(w).Encode(ActivityView{a.started.Load(), a.cancelled.Load()})
 }
 
 func writeContracts(path string, contracts document.Contracts) error {
@@ -193,7 +193,7 @@ func writeContracts(path string, contracts document.Contracts) error {
 	); err != nil {
 		return err
 	}
-	refs, err := json.MarshalIndent(struct {
+	refs, err := jsonv1.MarshalIndent(struct {
 		Files      frame.ContractRef `json:"files"`
 		Converters frame.ContractRef `json:"converters"`
 		Validators frame.ContractRef `json:"validators"`

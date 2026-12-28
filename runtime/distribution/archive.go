@@ -12,16 +12,16 @@ import (
 
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type releaseArchive struct {
-	digest   value.Digest
+	digest   framevalue.Digest
 	manifest *zip.File
 	files    []*zip.File
 }
 
-func readArchive(ctx context.Context, name string, expected *value.Digest, limits Limits) (releaseArchive, error) {
+func readArchive(ctx context.Context, name string, expected *framevalue.Digest, limits Limits) (releaseArchive, error) {
 	data, digest, err := captureArchive(ctx, name, limits.MaxArchiveBytes, expected)
 	if err != nil {
 		return releaseArchive{}, err
@@ -65,22 +65,22 @@ func readArchive(ctx context.Context, name string, expected *value.Digest, limit
 	return archive, nil
 }
 
-func captureArchive(ctx context.Context, fileName string, limit int64, expected *value.Digest) (_ []byte, _ value.Digest, err error) {
+func captureArchive(ctx context.Context, fileName string, limit int64, expected *framevalue.Digest) (_ []byte, _ framevalue.Digest, err error) {
 	file, info, err := localfile.OpenRegular(fileName)
 	if err != nil {
-		return nil, value.Digest{}, err
+		return nil, framevalue.Digest{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	if info.Size() > limit {
-		return nil, value.Digest{}, archiveTooLarge(limit)
+		return nil, framevalue.Digest{}, archiveTooLarge(limit)
 	}
 	data, err := readBounded(ctx, file, info.Size(), limit)
 	if err != nil {
-		return nil, value.Digest{}, err
+		return nil, framevalue.Digest{}, err
 	}
-	digest := value.Hash(data)
+	digest := framevalue.Hash(data)
 	if expected != nil && digest != *expected {
-		return nil, value.Digest{}, fmt.Errorf("%w: the archive has the digest %s, not %s", ErrIntegrity, digest, *expected)
+		return nil, framevalue.Digest{}, fmt.Errorf("%w: the archive has the digest %s, not %s", ErrIntegrity, digest, *expected)
 	}
 	return data, digest, nil
 }

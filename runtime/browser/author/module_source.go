@@ -5,9 +5,9 @@ import (
 	"net/http"
 
 	"github.com/Tangerg/frame/runtime/browser"
-	"github.com/Tangerg/frame/runtime/host"
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -26,19 +26,19 @@ func NewModuleSource(installation frame.InstallationID, current func() Artifact)
 	return ModuleSource{installation: installation, current: current}
 }
 
-func (m ModuleSource) Module(_ context.Context, binding host.UnitBinding) (browser.Artifact, error) {
+func (m ModuleSource) Module(_ context.Context, binding framehost.UnitBinding) (browser.Artifact, error) {
 	if binding.Source.InstallationID != m.installation {
-		return browser.Artifact{}, host.ErrStaleBinding
+		return browser.Artifact{}, framehost.ErrStaleBinding
 	}
 	artifact := m.current()
 	release := artifact.Release()
 	if release.IsZero() || release != binding.Source.Release {
-		return browser.Artifact{}, host.ErrStaleBinding
+		return browser.Artifact{}, framehost.ErrStaleBinding
 	}
 	return browser.Artifact{Path: modulePrefix + moduleName(release), Digest: artifact.moduleDigest}, nil
 }
 
-func moduleName(release value.Digest) string { return release.String() + moduleSuffix }
+func moduleName(release framevalue.Digest) string { return release.String() + moduleSuffix }
 
 func (m ModuleSource) Mount(mux *http.ServeMux) {
 	mux.HandleFunc(http.MethodGet+" "+modulePrefix+"{"+releaseParam+"}", m.serve)

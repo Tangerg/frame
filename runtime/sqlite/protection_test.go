@@ -3,7 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,12 +17,12 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func testAttempt(store Store) framehost.Attempt {
-	source := frame.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
-	units := []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}
+	source := frame.UnitRef{InstallationID: "provider", Release: framevalue.Hash(nil), UnitID: "main"}
+	units := []framehost.UnitBinding{{Source: source, Configuration: framevalue.Hash(nil)}}
 	return framehost.Attempt{ID: "execution", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 }
 
@@ -34,7 +34,7 @@ func dependentAttempt(t *testing.T, store Store) framehost.Attempt {
 	provider := attempt.Source
 	provider.UnitID = "dependency"
 	attempt.Units[0].Imports = []framehost.ImportBinding{{Slot: "text", Contract: service.Ref(), Providers: []frame.ExportRef{provider.Export("text", service.Ref())}}}
-	attempt.Units = append(attempt.Units, framehost.UnitBinding{Source: provider, Configuration: value.Hash(nil)})
+	attempt.Units = append(attempt.Units, framehost.UnitBinding{Source: provider, Configuration: framevalue.Hash(nil)})
 	return attempt
 }
 
@@ -52,7 +52,7 @@ func TestAttemptProtectionRequiresOneRealizableInstallationGraph(t *testing.T) {
 			candidate.ID = field
 			candidate.Units = attempt.Binding().Clone().Units
 			dependency := &candidate.Units[1]
-			other := value.Hash([]byte("another installation state"))
+			other := framevalue.Hash([]byte("another installation state"))
 			if field == "release" {
 				dependency.Source.Release = other
 				candidate.Units[0].Imports[0].Providers[0].UnitRef = dependency.Source
@@ -114,7 +114,7 @@ func TestProtectionSettlementValidatesOriginalRequest(t *testing.T) {
 				store.epoch++
 				settle = func() error { return store.SettleRealmExit(t.Context(), id, proof) }
 			}
-			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
+			_, err := store.db.ExecContext(t.Context(), corrupt, framevalue.Hash([]byte("corrupted request")), id)
 			testcheck.NoError(t, err)
 			testcheck.Error(t, settle(), "corrupted original request was allowed to release execution protection")
 			if admission.RecoveryError() == nil {
@@ -153,7 +153,7 @@ func TestProtectionApprovalValidatesOriginalRecord(t *testing.T) {
 					return admission.Admit(t.Context(), func(ctx context.Context) error { _, err := store.ApproveUse(ctx, approval); return err })
 				}
 			}
-			_, err := store.db.ExecContext(t.Context(), corrupt, value.Hash([]byte("corrupted request")), id)
+			_, err := store.db.ExecContext(t.Context(), corrupt, framevalue.Hash([]byte("corrupted request")), id)
 			testcheck.NoError(t, err)
 			testcheck.ErrorIs(t, approve(), errProtectionIntegrity, "corrupted original record lost its integrity evidence")
 			testcheck.ErrorIs(t, admission.Admit(t.Context(), func(context.Context) error { t.Error("corrupt Store admitted a write"); return nil }), framehost.ErrRecoveryRequired, "corrupt protection did not fence admission")
@@ -175,7 +175,7 @@ func TestStoredAttemptProofMustProveItsOriginalExit(t *testing.T) {
 			case "evidence":
 				proof.Evidence = nil
 			}
-			encoded, err := json.Marshal(proof)
+			encoded, err := jsonv1.Marshal(proof)
 			testcheck.NoError(t, err)
 			_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET proof=? WHERE id=?`, encoded, attempt.ID)
 			testcheck.NoError(t, err)
@@ -201,7 +201,7 @@ func TestStoredRealmUseProofMustMatchItsOriginalExecution(t *testing.T) {
 			case "evidence":
 				proof.Evidence = nil
 			}
-			encoded, err := json.Marshal(UseProof{Realm: &proof})
+			encoded, err := jsonv1.Marshal(UseProof{Realm: &proof})
 			testcheck.NoError(t, err)
 			_, err = store.db.ExecContext(t.Context(), `UPDATE frame_use_approvals SET proof=? WHERE id=?`, encoded, approval.ID)
 			testcheck.NoError(t, err)
@@ -216,9 +216,9 @@ func TestStoredAttemptRequiresCompleteScope(t *testing.T) {
 	store, _, _ := testStore(t)
 	attempt := protectedAttempt(t, store)
 	attempt.ScopeGeneration = 0
-	encoded, err := json.Marshal(attempt)
+	encoded, err := jsonv1.Marshal(attempt)
 	testcheck.NoError(t, err)
-	_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET request=?,request_digest=? WHERE id=?`, encoded, value.Hash(encoded), attempt.ID)
+	_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET request=?,request_digest=? WHERE id=?`, encoded, framevalue.Hash(encoded), attempt.ID)
 	testcheck.NoError(t, err)
 	_, err = store.Attempt(t.Context(), attempt.ID)
 	testcheck.Error(t, err, "stored attempt accepted a scope without its generations")
@@ -238,11 +238,11 @@ func TestRetirementObservationReadsExactParticipants(t *testing.T) {
 	pending := original
 	pending.ID, pending.Realm = "pending-consumer", "consumer-realm"
 	pending.Source.InstallationID = "consumer"
-	pending.Source.Release = value.Hash([]byte("consumer"))
+	pending.Source.Release = framevalue.Hash([]byte("consumer"))
 	dependency := original.Source.Export("dependency", service.Ref())
 	pending.Units = []framehost.UnitBinding{
 		original.Units[0],
-		{Source: pending.Source, Configuration: value.Hash(nil), Imports: []framehost.ImportBinding{{Slot: "dependency", Contract: service.Ref(), Providers: []frame.ExportRef{dependency}}}},
+		{Source: pending.Source, Configuration: framevalue.Hash(nil), Imports: []framehost.ImportBinding{{Slot: "dependency", Contract: service.Ref(), Providers: []frame.ExportRef{dependency}}}},
 	}
 	state, err = store.RecordAttempt(ctx, pending)
 	testcheck.NoError(t, err)
@@ -273,7 +273,7 @@ func TestRetirementObservationReadsExactParticipants(t *testing.T) {
 		len(observed.Uses) != 2 || observed.Uses[0].Approval.ID != approval.ID || !observed.Uses[0].Released() || observed.Uses[1].Approval.ID != held.ID {
 		t.Fatalf("wrong retirement protection: %+v", observed)
 	}
-	_, err = store.db.ExecContext(ctx, `UPDATE frame_attempts SET request_digest=? WHERE id=?`, value.Hash([]byte("corrupted history")), foreign.ID)
+	_, err = store.db.ExecContext(ctx, `UPDATE frame_attempts SET request_digest=? WHERE id=?`, framevalue.Hash([]byte("corrupted history")), foreign.ID)
 	testcheck.NoError(t, err)
 	observed, err = store.ObserveProtection(ctx, scope)
 	if err != nil || len(observed.Attempts) != 2 {
@@ -306,7 +306,7 @@ func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 			if test.use {
 				approval := protectedUse(t, store, attempt)
 				testcheck.NoError(t, store.SettleAttempt(t.Context(), attempt, proof))
-				encoded, err := json.Marshal(UseProof{Realm: &foreign})
+				encoded, err := jsonv1.Marshal(UseProof{Realm: &foreign})
 				testcheck.NoError(t, err)
 				if test.rawProof != nil {
 					encoded = []byte(*test.rawProof)
@@ -316,7 +316,7 @@ func TestReadsAndReopenRejectUnprovenState(t *testing.T) {
 				_, err = store.Use(t.Context(), approval.ID)
 				testcheck.Error(t, err, "individual use lookup accepted invalid evidence")
 			} else {
-				encoded, err := json.Marshal(foreign)
+				encoded, err := jsonv1.Marshal(foreign)
 				testcheck.NoError(t, err)
 				_, err = store.db.ExecContext(t.Context(), `UPDATE frame_attempts SET acknowledged=?,proof=? WHERE id=?`, test.acknowledged, encoded, attempt.ID)
 				testcheck.NoError(t, err)
@@ -551,8 +551,8 @@ func TestConfirmedRollbackCannotClearDatabaseCorruption(t *testing.T) {
 func TestRefusedProtectionWritesDoNotFenceTheStore(t *testing.T) {
 	store, _, a := testStore(t)
 	ctx := t.Context()
-	ref := frame.UnitRef{InstallationID: "one", Release: value.Hash([]byte("release")), UnitID: "u"}
-	binding := framehost.BindingSnapshot{Roots: []frame.ExportRef{}, UnitRoots: []frame.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: value.Hash(nil)}}}
+	ref := frame.UnitRef{InstallationID: "one", Release: framevalue.Hash([]byte("release")), UnitID: "u"}
+	binding := framehost.BindingSnapshot{Roots: []frame.ExportRef{}, UnitRoots: []frame.UnitRef{ref}, Units: []framehost.UnitBinding{{Source: ref, Configuration: framevalue.Hash(nil)}}}
 	orphan := framehost.UseApproval{ID: "orphan", ParentID: "missing", ExecutionID: "execution", Realm: "realm", Scope: "scope", ScopeGeneration: 1, Epoch: store.Epoch(), Binding: binding}
 	err := a.Admit(ctx, func(ctx context.Context) error { _, err := store.ApproveUse(ctx, orphan); return err })
 	testcheck.ErrorIs(t, err, sql.ErrNoRows, "use without its parent")

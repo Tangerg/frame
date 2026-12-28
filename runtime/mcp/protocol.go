@@ -7,7 +7,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/transport"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
@@ -49,7 +49,7 @@ func (p Protocol) Prepare(setup framehost.Setup, metadata transport.ExportMetada
 	return binding, nil
 }
 
-type operation func(context.Context, *sdk.ClientSession, frame.Invocation) (value.JSON, error)
+type operation func(context.Context, *sdk.ClientSession, frame.Invocation) (framevalue.JSON, error)
 type sessionAdmission func(context.Context, *sdk.Client, *sdk.ClientSession) error
 
 func bindSession(setup framehost.Setup, metadata transport.ExportMetadata, maximum int, admit sessionAdmission, approve func(frame.ExportDeclaration, frame.Method) (operation, error)) (*sessionBinding, error) {
@@ -81,7 +81,7 @@ func bindSession(setup framehost.Setup, metadata transport.ExportMetadata, maxim
 }
 
 func (call operation) implementation(binding *sessionBinding, method frame.Method) frame.Implementation {
-	return method.Handle(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
+	return method.Handle(func(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 		return call(ctx, binding.session, invocation)
 	})
 }

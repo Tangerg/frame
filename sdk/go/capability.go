@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const MaxCapabilityMethods = 256
@@ -19,7 +19,7 @@ type CapabilityDescriptor struct {
 type Capability struct {
 	reference string
 	methods   []Method
-	identity  value.JSON
+	identity  framevalue.JSON
 }
 
 // NewCapability checks the descriptor budget with every method description
@@ -34,18 +34,18 @@ func NewCapability(reference string, methods ...Method) (Capability, error) {
 		}
 	}
 	c := Capability{reference: reference, methods: slices.Clone(methods)}
-	if err := value.CheckDescriptorValue(c.descriptor()); err != nil {
+	if err := framevalue.CheckDescriptorValue(c.descriptor()); err != nil {
 		return Capability{}, err
 	}
 	return c.publish()
 }
 
 func ParseCapability(data []byte) (Capability, error) {
-	if err := value.CheckDescriptor(data); err != nil {
+	if err := framevalue.CheckDescriptor(data); err != nil {
 		return Capability{}, err
 	}
 	var descriptor CapabilityDescriptor
-	if err := value.DecodeValue(data, &descriptor, "capability"); err != nil {
+	if err := framevalue.DecodeValue(data, &descriptor, "capability"); err != nil {
 		return Capability{}, err
 	}
 	if err := descriptor.checkHeader(); err != nil {
@@ -62,7 +62,7 @@ func checkCapability(reference string, count int) error {
 		return fmt.Errorf("%w: capability %s has no methods", ErrInvalid, reference)
 	}
 	if count > MaxCapabilityMethods {
-		return value.NewLimitError("the number of methods", MaxCapabilityMethods)
+		return framevalue.NewLimitError("the number of methods", MaxCapabilityMethods)
 	}
 	return nil
 }
@@ -83,7 +83,7 @@ func AdmitCapability(descriptor CapabilityDescriptor) (Capability, error) {
 			return Capability{}, err
 		}
 	}
-	if err := value.CheckDescriptorValue(descriptor); err != nil {
+	if err := framevalue.CheckDescriptorValue(descriptor); err != nil {
 		return Capability{}, err
 	}
 	return descriptor.compile()
@@ -112,7 +112,7 @@ func (c Capability) publish() (Capability, error) {
 			return Capability{}, fmt.Errorf("%w: capability %s has two methods named %s", ErrInvalid, c.reference, c.methods[i].Name())
 		}
 	}
-	canonical, err := value.EncodeJSON(c.IdentityModel().descriptor())
+	canonical, err := framevalue.EncodeJSON(c.IdentityModel().descriptor())
 	if err != nil {
 		return Capability{}, err
 	}
@@ -144,10 +144,10 @@ func (c Capability) Descriptor() CapabilityDescriptor {
 	return d
 }
 
-func (c Capability) Valid() bool          { return c.identity.Validate() == nil }
-func (c Capability) Reference() string    { return c.reference }
-func (c Capability) Identity() value.JSON { return c.identity }
-func (c Capability) Methods() []Method    { return slices.Clone(c.methods) }
+func (c Capability) Valid() bool               { return c.identity.Validate() == nil }
+func (c Capability) Reference() string         { return c.reference }
+func (c Capability) Identity() framevalue.JSON { return c.identity }
+func (c Capability) Methods() []Method         { return slices.Clone(c.methods) }
 
 func (c Capability) Method(name string) (Method, bool) {
 	i, ok := slices.BinarySearchFunc(c.methods, name, func(m Method, name string) int { return strings.Compare(m.Name(), name) })

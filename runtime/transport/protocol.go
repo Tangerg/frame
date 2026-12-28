@@ -8,7 +8,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // Protocol runs units of one profile on the streams of their processes. Prepare
@@ -28,7 +28,7 @@ type Connection interface {
 	Close(context.Context) error
 }
 
-type ExportMetadata map[string]value.JSON
+type ExportMetadata map[string]framevalue.JSON
 
 func (m ExportMetadata) Export(decl frame.ExportDeclaration, service frame.Service) frame.ExportValue {
 	v := frame.ExportValue{ExportDeclaration: decl, Value: service}

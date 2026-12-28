@@ -6,7 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -47,7 +47,7 @@ func generate() error {
 	); err != nil {
 		return err
 	}
-	ref, err := json.Marshal(inspectors.Ref())
+	ref, err := jsonv1.Marshal(inspectors.Ref())
 	if err != nil {
 		return err
 	}

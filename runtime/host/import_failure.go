@@ -1,7 +1,7 @@
 package host
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"fmt"
 	"slices"
 
@@ -45,7 +45,7 @@ func (f ImportFailure) MarshalJSON() ([]byte, error) {
 	if f.cause == nil {
 		return nil, frame.ErrInvalid
 	}
-	return json.Marshal(struct {
+	return jsonv1.Marshal(struct {
 		Consumer  frame.UnitRef           `json:"consumer"`
 		Import    frame.ImportRequirement `json:"import"`
 		Providers []frame.ExportRef       `json:"providers"`

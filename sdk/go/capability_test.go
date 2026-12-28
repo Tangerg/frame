@@ -3,7 +3,7 @@ package frame_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -22,20 +22,20 @@ import (
 func TestCapabilityDecodingRequiresDeclaredPrimitiveFields(t *testing.T) {
 	contract := testCapability(t, testMethod("acme/read", frame.Query))
 	for _, absent := range []bool{false, true} {
-		data, err := jsonv2.Marshal(contract.Descriptor())
+		data, err := json.Marshal(contract.Descriptor())
 		testcheck.NoError(t, err)
 		var descriptor map[string]jsontext.Value
-		testcheck.NoError(t, jsonv2.Unmarshal(data, &descriptor))
+		testcheck.NoError(t, json.Unmarshal(data, &descriptor))
 		var methods []map[string]jsontext.Value
-		testcheck.NoError(t, jsonv2.Unmarshal(descriptor["methods"], &methods))
+		testcheck.NoError(t, json.Unmarshal(descriptor["methods"], &methods))
 		if absent {
 			delete(methods[0], "description")
 		} else {
 			methods[0]["description"] = jsontext.Value("null")
 		}
-		descriptor["methods"], err = jsonv2.Marshal(methods)
+		descriptor["methods"], err = json.Marshal(methods)
 		testcheck.NoError(t, err)
-		data, err = jsonv2.Marshal(descriptor)
+		data, err = json.Marshal(descriptor)
 		testcheck.NoError(t, err)
 		if _, err := frame.ParseCapability(data); err == nil {
 			t.Fatalf("description absence/null became empty prose: %s", data)
@@ -82,7 +82,7 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 	prose := write.Descriptor()
 	prose.Description = "Revised prose."
 	testcheck.Equal(t, testCapability(t, read.Descriptor(), prose).Identity(), contract.Identity(), "method order or prose changed callable identity")
-	encoded, err := jsonv2.Marshal(contract.Descriptor())
+	encoded, err := json.Marshal(contract.Descriptor())
 	testcheck.NoError(t, err)
 	parsed, err := frame.ParseCapability(encoded)
 	if err != nil || parsed.Identity() != contract.Identity() {
@@ -100,7 +100,7 @@ func TestCapabilityOwnsAnImmutableCanonicalContract(t *testing.T) {
 		t.Run(change.name, func(t *testing.T) {
 			descriptor := contract.Descriptor()
 			change.change(&descriptor)
-			data, err := jsonv2.Marshal(descriptor)
+			data, err := json.Marshal(descriptor)
 			testcheck.NoError(t, err)
 			changed, err := frame.ParseCapability(data)
 			if err != nil || changed.Identity() == contract.Identity() {
@@ -132,13 +132,13 @@ func TestCapabilityRefusesInvalidDeclarationsWithoutActivation(t *testing.T) {
 	} {
 		descriptor := contract.Descriptor()
 		change(&descriptor)
-		data, err := jsonv2.Marshal(descriptor)
+		data, err := json.Marshal(descriptor)
 		testcheck.NoError(t, err)
 		if _, err := frame.ParseCapability(data); err == nil {
 			t.Fatalf("invalid declaration admitted: %s", data)
 		}
 	}
-	data, err := jsonv2.Marshal(contract.Descriptor())
+	data, err := json.Marshal(contract.Descriptor())
 	testcheck.NoError(t, err)
 	data = append(data[:len(data)-1], []byte(`,"extra":true}`)...)
 	_, err = frame.ParseCapability(data)
@@ -407,7 +407,7 @@ func referenceChain(depth int, duplicate bool) []byte {
 			defs["d"+strconv.Itoa(index)] = ref
 		}
 	}
-	raw, err := jsonv2.Marshal(map[string]any{"$defs": defs, "$ref": "#/$defs/d" + strconv.Itoa(depth-1)})
+	raw, err := json.Marshal(map[string]any{"$defs": defs, "$ref": "#/$defs/d" + strconv.Itoa(depth-1)})
 	if err != nil {
 		panic(err)
 	}
@@ -437,7 +437,7 @@ func TestPortableSchemaReferencesHaveFiniteAdmissionWork(t *testing.T) {
 	for index := range refs {
 		refs[index] = map[string]any{"$ref": "#/$defs/value"}
 	}
-	raw, err := jsonv2.Marshal(map[string]any{"$defs": map[string]any{"value": true}, "allOf": refs})
+	raw, err := json.Marshal(map[string]any{"$defs": map[string]any{"value": true}, "allOf": refs})
 	testcheck.NoError(t, err)
 	_, err = framevalue.AdmitSchema(raw)
 	testcheck.ErrorIs(t, err, framevalue.ErrLimit, "reference count")
@@ -519,7 +519,7 @@ func TestPortableValueBudgetsPreserveLargeConsumerPayloads(t *testing.T) {
 	for index := range output.Vectors {
 		output.Vectors[index] = make([]float32, 3072)
 	}
-	raw, err := jsonv2.Marshal(output)
+	raw, err := json.Marshal(output)
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, schema.Validate(raw), nil, "64 x 3072 vector response")
 	chat, err := framevalue.AdmitSchema([]byte(`{"type":"object","properties":{"messages":{"type":"array","items":{"type":"object","properties":{"role":{"enum":["user","assistant"]},"content":{"type":"string"}}}}},"required":["messages"]}`))
@@ -528,7 +528,7 @@ func TestPortableValueBudgetsPreserveLargeConsumerPayloads(t *testing.T) {
 	for index := range messages {
 		messages[index] = map[string]string{"role": "user", "content": strings.Repeat("x", 16*1024)}
 	}
-	raw, err = jsonv2.Marshal(map[string]any{"messages": messages})
+	raw, err = json.Marshal(map[string]any{"messages": messages})
 	testcheck.NoError(t, err)
 	if len(raw) <= framevalue.PortableLimits().MaxDescriptorBytes {
 		t.Fatal("fixture must exercise payload bytes beyond the descriptor limit")
@@ -538,13 +538,13 @@ func TestPortableValueBudgetsPreserveLargeConsumerPayloads(t *testing.T) {
 
 func TestPortablePatternsHaveNoAuthorControlledBacktracking(t *testing.T) {
 	for _, pattern := range []string{`\S`, `^[0-9a-fA-F]{40}$`, `^mem_[0-9a-f]{32}$`} {
-		raw, _ := jsonv2.Marshal(map[string]string{"type": "string", "pattern": pattern})
+		raw, _ := json.Marshal(map[string]string{"type": "string", "pattern": pattern})
 		if _, err := framevalue.AdmitSchema(raw); err != nil {
 			t.Fatalf("fixed pattern %q: %v", pattern, err)
 		}
 	}
 	for _, pattern := range []string{`(a+)+$`, `a|aa`, `a*`, `a{1,100}`, `(a)\1`, `a{1000000000}`} {
-		raw, _ := jsonv2.Marshal(map[string]string{"type": "string", "pattern": pattern})
+		raw, _ := json.Marshal(map[string]string{"type": "string", "pattern": pattern})
 		if _, err := framevalue.AdmitSchema(raw); err == nil {
 			t.Fatalf("unbounded pattern admitted: %q", pattern)
 		}
@@ -554,7 +554,7 @@ func TestPortablePatternsHaveNoAuthorControlledBacktracking(t *testing.T) {
 func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testing.T) {
 	large := strings.Repeat("x", framevalue.PortableLimits().MaxEqualityWork/8)
 	values := []any{"a" + large, "b" + large, "c" + large, "d" + large}
-	raw, err := jsonv2.Marshal(map[string]any{"enum": values})
+	raw, err := json.Marshal(map[string]any{"enum": values})
 	testcheck.NoError(t, err)
 	if len(raw) >= framevalue.PortableLimits().MaxDescriptorBytes {
 		t.Fatal("enum fixture must fit the descriptor byte budget")
@@ -567,7 +567,7 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 		for index := range repeated {
 			repeated[index] = large
 		}
-		encoded, err := jsonv2.Marshal(map[string]any{"enum": repeated})
+		encoded, err := json.Marshal(map[string]any{"enum": repeated})
 		testcheck.NoError(t, err)
 		_, err = framevalue.AdmitSchema(encoded)
 		if count == 3 && err != nil || count == 4 && !errors.Is(err, framevalue.ErrLimit) {
@@ -584,7 +584,7 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 	}
 	numbers := []byte("[" + strings.Repeat(strings.Repeat("9", 512)+",", 63) + strings.Repeat("8", 512) + "]")
 	for name, value := range map[string]any{"strings": values, "keys": keys} {
-		raw, err := jsonv2.Marshal(value)
+		raw, err := json.Marshal(value)
 		testcheck.NoError(t, err)
 		if err := ordinary.Validate(raw); err != nil {
 			t.Fatalf("ordinary %s payload: %v", name, err)
@@ -610,7 +610,7 @@ func TestSchemaSizeConstraintsUseExactNonnegativeIntegers(t *testing.T) {
 		Literal  string `json:"literal"`
 		Admitted bool   `json:"admitted"`
 	}
-	testcheck.NoError(t, jsonv2.Unmarshal(data, &samples))
+	testcheck.NoError(t, json.Unmarshal(data, &samples))
 	for _, sample := range samples {
 		for _, keyword := range []string{"minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"} {
 			_, err := framevalue.AdmitSchema([]byte(fmt.Sprintf("{%q:%s}", keyword, sample.Literal)))

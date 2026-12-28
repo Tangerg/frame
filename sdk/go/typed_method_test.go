@@ -10,17 +10,17 @@ import (
 	"time"
 
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-func queryInvocation(t *testing.T, member string, input value.JSON) Invocation {
+func queryInvocation(t *testing.T, member string, input framevalue.JSON) Invocation {
 	t.Helper()
 	invocation, err := NewQueryInvocation(member, input)
 	testcheck.NoError(t, err)
 	return invocation
 }
 
-func commandInvocation(t *testing.T, id, member string, input value.JSON) Invocation {
+func commandInvocation(t *testing.T, id, member string, input framevalue.JSON) Invocation {
 	t.Helper()
 	invocation, err := NewCommandInvocation(id, member, input)
 	testcheck.NoError(t, err)
@@ -50,9 +50,9 @@ func TestUnaryHandlerCannotImplementAStreamingCapability(t *testing.T) {
 	testcheck.NoError(t, err)
 	capability, err := NewCapability("events.watch", method)
 	testcheck.NoError(t, err)
-	member := method.Handle(func(context.Context, Invocation) (value.JSON, error) {
+	member := method.Handle(func(context.Context, Invocation) (framevalue.JSON, error) {
 		t.Fatal("streaming invocation reached a unary handler")
-		return value.JSON{}, nil
+		return framevalue.JSON{}, nil
 	})
 	if service, err := Implement(capability, member); service.Valid() || !errors.Is(err, ErrContractMismatch) {
 		t.Fatalf("streaming capability acquired a unary service: %v", err)
@@ -72,7 +72,7 @@ func TestTypedMemberConsumesSchemaIntegerSpellings(t *testing.T) {
 	service, err := Implement(contract, implementation)
 	testcheck.NoError(t, err)
 	for _, spelling := range []string{"9007199254740993.0", "9.007199254740993e15"} {
-		input, err := value.ParseJSON([]byte(`{"count":` + spelling + "}"))
+		input, err := framevalue.ParseJSON([]byte(`{"count":` + spelling + "}"))
 		testcheck.NoError(t, err)
 		result, err := service.Invoke(t.Context(), queryInvocation(t, "count", input))
 		if err != nil || result.String() != "9007199254740993" {
@@ -93,9 +93,9 @@ func TestTypedCommandDecodeFailureKeepsUnknownOutcome(t *testing.T) {
 	member, err := NewTypedMethod[string, undecodableReply](MethodConfig{Name: "mutate", Kind: Command})
 	testcheck.NoError(t, err)
 	var effects atomic.Int32
-	service := localTypedService(t, member.Method().Handle(func(context.Context, Invocation) (value.JSON, error) {
+	service := localTypedService(t, member.Method().Handle(func(context.Context, Invocation) (framevalue.JSON, error) {
 		effects.Add(1)
-		return value.ParseJSON([]byte(`"completed"`))
+		return framevalue.ParseJSON([]byte(`"completed"`))
 	}))
 	result, err := member.Command(t.Context(), service, "original-command", "input")
 	if effects.Load() != 1 || result != "" || !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, errReplyDecode) {
@@ -200,7 +200,7 @@ func TestTypedLocalMethodRefusesCancellationBeforeDispatch(t *testing.T) {
 			cause := errors.New("caller abandoned operation")
 			ctx, cancel := context.WithCancelCause(t.Context())
 			cancel(cause)
-			input, err := value.EncodeJSON("content")
+			input, err := framevalue.EncodeJSON("content")
 			testcheck.NoError(t, err)
 			var invocation Invocation
 			if kind == Query {
@@ -248,9 +248,9 @@ func TestTypedCallerChecksCancellationAroundInputEncoding(t *testing.T) {
 			}
 			encoded := 0
 			input := encodingCancellationInput{func() { encoded++; cancel() }}
-			service := localTypedService(t, member.Method().Handle(func(context.Context, Invocation) (value.JSON, error) {
+			service := localTypedService(t, member.Method().Handle(func(context.Context, Invocation) (framevalue.JSON, error) {
 				t.Error("cancelled typed caller dispatched to its service")
-				return value.JSON{}, nil
+				return framevalue.JSON{}, nil
 			}))
 			_, err = member.Command(ctx, service, "original-command", input)
 			if !errors.Is(err, context.Canceled) || errors.Is(err, ErrOutcomeUnknown) {
@@ -342,10 +342,10 @@ func TestTypedLocalMethodPreservesResultsAfterDispatchCancellation(t *testing.T)
 func TestWireHandlerFailureAfterDispatchIsUnknown(t *testing.T) {
 	method, err := NewMethod[string, string](MethodConfig{Name: "perform", Kind: Command})
 	testcheck.NoError(t, err)
-	input, err := value.EncodeJSON("request")
+	input, err := framevalue.EncodeJSON("request")
 	testcheck.NoError(t, err)
 	original := errors.New("effect may have committed")
-	implementation := method.Handle(func(context.Context, Invocation) (value.JSON, error) {
+	implementation := method.Handle(func(context.Context, Invocation) (framevalue.JSON, error) {
 		return input, original
 	})
 	result, err := localTypedService(t, implementation).Invoke(t.Context(), commandInvocation(t, "original", method.Name(), input))
@@ -388,9 +388,9 @@ func TestTransportBoundsTypedInputBeforeSchemaValidation(t *testing.T) {
 	testcheck.NoError(t, err)
 	contract, err := NewCapability("test.transport", method)
 	testcheck.NoError(t, err)
-	transport := Transport{MaxInputBytes: 4, Call: func(context.Context, Invocation, Send[value.JSON]) (value.JSON, error) {
+	transport := Transport{MaxInputBytes: 4, Call: func(context.Context, Invocation, Send[framevalue.JSON]) (framevalue.JSON, error) {
 		t.Fatal("transport received rejected input")
-		return value.JSON{}, nil
+		return framevalue.JSON{}, nil
 	}}
 	service, err := transport.Bind(contract)
 	testcheck.NoError(t, err)

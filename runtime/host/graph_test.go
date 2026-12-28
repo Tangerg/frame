@@ -2,7 +2,7 @@ package host_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func optionalExport(t *testing.T, host framehost.Host, contract frame.Contract[string], id string) frame.ExportRef {
@@ -241,7 +241,7 @@ func TestCommittedAbsenceRestoresExactlyBeforeFirstActivation(t *testing.T) {
 	root := source("consumer", consumer, "main", "value", output.Ref())
 	plan, err := original.Plan(ctx, exportRoots(root))
 	testcheck.NoError(t, err)
-	var retained value.JSON
+	var retained framevalue.JSON
 	testcheck.NoError(t, original.Admission().Admit(ctx, func(admitted context.Context) error {
 		binding, err := original.ValidatePlanUnder(admitted, plan)
 		if err != nil {
@@ -417,7 +417,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 				case "revoked":
 					refusal = framehost.ErrUnavailable
 				case "rebound":
-					original.Selection = value.Hash([]byte("other"))
+					original.Selection = framevalue.Hash([]byte("other"))
 				}
 				return nil
 			})
@@ -525,7 +525,7 @@ func TestDeclaredExportsListOnlyEnabledInstallations(t *testing.T) {
 	if current := host.DeclaredExports(contract.Ref()); len(current) != 1 || current[0] != disabled {
 		t.Fatalf("installation changes did not reach candidate reads: %+v", current)
 	}
-	replacement, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement"))})
+	replacement, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("replacement"))})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Replace(ctx, "disabled", replacement, nil, nil))
 	if current := host.DeclaredExports(contract.Ref()); len(current) != 0 {
@@ -654,14 +654,14 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	if !strings.Contains(failure.Error(), root.String()) || !strings.Contains(failure.Error(), required.Slot) {
 		t.Fatalf("human diagnostic lost consumer or slot: %v", failure)
 	}
-	encoded, err := json.Marshal(detail)
+	encoded, err := jsonv1.Marshal(detail)
 	testcheck.NoError(t, err)
 	var projection struct {
 		Consumer  frame.UnitRef           `json:"consumer"`
 		Import    frame.ImportRequirement `json:"import"`
 		Providers []frame.ExportRef       `json:"providers"`
 	}
-	testcheck.NoError(t, json.Unmarshal(encoded, &projection))
+	testcheck.NoError(t, jsonv1.Unmarshal(encoded, &projection))
 	if projection.Consumer != root || projection.Import != required || !slices.Equal(projection.Providers, providers) {
 		t.Fatalf("json lost original import facts: %s", encoded)
 	}
@@ -674,7 +674,7 @@ func TestPlanImportFailureKeepsOriginalCandidates(t *testing.T) {
 	if !errors.As(failure, &detail) {
 		t.Fatal("replacing the read handle changed the original failure")
 	}
-	retained, err := json.Marshal(detail)
+	retained, err := jsonv1.Marshal(detail)
 	if err != nil || string(retained) != string(encoded) {
 		t.Fatalf("later selection or caller mutation rewrote the failure: %s, %v", retained, err)
 	}

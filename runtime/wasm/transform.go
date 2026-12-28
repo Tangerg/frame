@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -27,33 +27,33 @@ func bindTransform(_ context.Context, runtime wazero.Runtime, compiled wazero.Co
 	return (transform{runtime, compiled, outputBytes}).execute, nil
 }
 
-func (t transform) execute(ctx context.Context, input []byte) (_ value.JSON, err error) {
+func (t transform) execute(ctx context.Context, input []byte) (_ framevalue.JSON, err error) {
 	instance, err := t.runtime.InstantiateModule(ctx, t.module, isolatedGuest())
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	defer func() { err = errors.Join(err, instance.Close(context.Background())) }()
 	memory := instance.ExportedMemory(memoryExport)
 	allocated, err := instance.ExportedFunction(allocateExport).Call(ctx, uint64(len(input)))
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	offset := uint32(allocated[0])
 	if !memory.Write(offset, input) {
-		return value.JSON{}, fmt.Errorf("%w: %s returned an address outside the memory of the guest", frame.ErrContractMismatch, allocateExport)
+		return framevalue.JSON{}, fmt.Errorf("%w: %s returned an address outside the memory of the guest", frame.ErrContractMismatch, allocateExport)
 	}
 	returned, err := instance.ExportedFunction(transformExport).Call(ctx, uint64(offset), uint64(len(input)))
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	const bitsPerWord = 32
 	resultOffset, resultBytes := uint32(returned[0]>>bitsPerWord), uint32(returned[0])
 	if resultBytes > t.outputBytes {
-		return value.JSON{}, errGuestOutputLimit
+		return framevalue.JSON{}, errGuestOutputLimit
 	}
 	result, ok := memory.Read(resultOffset, resultBytes)
 	if !ok {
-		return value.JSON{}, fmt.Errorf("%w: %s returned a result outside the memory of the guest", frame.ErrContractMismatch, transformExport)
+		return framevalue.JSON{}, fmt.Errorf("%w: %s returned a result outside the memory of the guest", frame.ErrContractMismatch, transformExport)
 	}
 	return guestJSON(result)
 }

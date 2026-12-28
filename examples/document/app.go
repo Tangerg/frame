@@ -15,7 +15,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type Config struct {
@@ -131,9 +131,9 @@ func (a App) start(ctx context.Context, config Config) error {
 	return a.restore(ctx, config.DocumentsDirectory, trust.pin)
 }
 
-type previewTrust struct{ archive value.Digest }
+type previewTrust struct{ archive framevalue.Digest }
 
-func (t *previewTrust) pin(archive value.Digest) { t.archive = archive }
+func (t *previewTrust) pin(archive framevalue.Digest) { t.archive = archive }
 
 func (t *previewTrust) check(_ context.Context, source distribution.Source, release distribution.Release) error {
 	if t.archive.IsZero() || source.ArchiveDigest != t.archive || release.Manifest.Package != previewPackageName || release.Manifest.Version != previewPackageVersion {
@@ -142,7 +142,7 @@ func (t *previewTrust) check(_ context.Context, source distribution.Source, rele
 	return nil
 }
 
-func (a App) retainsRelease(ctx context.Context, release value.Digest) (bool, error) {
+func (a App) retainsRelease(ctx context.Context, release framevalue.Digest) (bool, error) {
 	records, err := a.store.Installations(ctx)
 	if err != nil {
 		return false, err
@@ -157,7 +157,7 @@ func (a App) retainsRelease(ctx context.Context, release value.Digest) (bool, er
 	return slices.ContainsFunc(dependencies, func(dependency frame.ReleaseRef) bool { return dependency.Release == release }), nil
 }
 
-func (a App) restore(ctx context.Context, directory string, trustPreview func(value.Digest)) error {
+func (a App) restore(ctx context.Context, directory string, trustPreview func(framevalue.Digest)) error {
 	records, err := a.store.Installations(ctx)
 	if err != nil {
 		return err
@@ -204,7 +204,7 @@ func (a App) initialized(ctx context.Context) (bool, error) {
 	return initialized, err
 }
 
-func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(value.Digest)) (err error) {
+func (a App) bootstrap(ctx context.Context, directory string, trustPreview func(framevalue.Digest)) (err error) {
 	directory, err = filepath.Abs(directory)
 	if err != nil {
 		return err

@@ -13,11 +13,11 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
-func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error {
+func (s *storeAuthority) Remove(ctx context.Context, digest framevalue.Digest) error {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return err
@@ -49,7 +49,7 @@ func (s *storeAuthority) Remove(ctx context.Context, digest value.Digest) error 
 	return err
 }
 
-func (s *storeAuthority) ensureUnused(ctx context.Context, digest value.Digest) error {
+func (s *storeAuthority) ensureUnused(ctx context.Context, digest framevalue.Digest) error {
 	s.mu.Lock()
 	leased := s.leases[digest] != 0
 	s.mu.Unlock()
@@ -93,7 +93,7 @@ func (s *storeAuthority) withdraw(name, retiring string) (withdrawn fs.FileInfo,
 }
 
 // Digests lists the stored releases. Some may be in use; Remove refuses those.
-func (s *storeAuthority) Digests(ctx context.Context) (_ []value.Digest, err error) {
+func (s *storeAuthority) Digests(ctx context.Context) (_ []framevalue.Digest, err error) {
 	done, err := s.beginOperation(newOperation)
 	if err != nil {
 		return nil, err
@@ -104,18 +104,18 @@ func (s *storeAuthority) Digests(ctx context.Context) (_ []value.Digest, err err
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, directory.Close()) }()
-	var result []value.Digest
+	var result []framevalue.Digest
 	for {
 		if err := frame.ContextError(ctx); err != nil {
 			return nil, err
 		}
 		entries, readErr := directory.ReadDir(directoryReadBatch)
-		result = append(result, lo.FilterMap(entries, func(entry os.DirEntry, _ int) (value.Digest, bool) {
-			digest, err := value.ParseDigest(entry.Name())
+		result = append(result, lo.FilterMap(entries, func(entry os.DirEntry, _ int) (framevalue.Digest, bool) {
+			digest, err := framevalue.ParseDigest(entry.Name())
 			return digest, err == nil
 		})...)
 		if errors.Is(readErr, io.EOF) {
-			slices.SortFunc(result, value.Digest.Compare)
+			slices.SortFunc(result, framevalue.Digest.Compare)
 			return result, nil
 		}
 		if readErr != nil {

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type Compatibility string
@@ -22,10 +22,10 @@ const (
 )
 
 type ContractDiff struct {
-	Before        value.Digest     `json:"before"`
-	After         value.Digest     `json:"after"`
-	Compatibility Compatibility    `json:"compatibility"`
-	Changes       []ContractChange `json:"changes"`
+	Before        framevalue.Digest `json:"before"`
+	After         framevalue.Digest `json:"after"`
+	Compatibility Compatibility     `json:"compatibility"`
+	Changes       []ContractChange  `json:"changes"`
 }
 
 type ContractChange struct {
@@ -82,7 +82,7 @@ func Compare(before, after frame.Capability) (ContractDiff, error) {
 	for _, original := range left.Methods {
 		next, present := after.Method(original.Name)
 		if !present {
-			raw, _ := value.EncodeJSON(original)
+			raw, _ := framevalue.EncodeJSON(original)
 			diff.record(original.Name, "method", Breaking, DiffEdit{Before: raw.Bytes()})
 			continue
 		}
@@ -90,7 +90,7 @@ func Compare(before, after frame.Capability) (ContractDiff, error) {
 	}
 	for _, added := range right.Methods {
 		if _, present := before.Method(added.Name); !present {
-			raw, _ := value.EncodeJSON(added)
+			raw, _ := framevalue.EncodeJSON(added)
 			diff.record(added.Name, "method", ShapeCompatible, DiffEdit{After: raw.Bytes()})
 		}
 	}
@@ -105,8 +105,8 @@ func (d *ContractDiff) record(method, facet string, result Compatibility, edits 
 }
 
 func literalEdit(before, after string) DiffEdit {
-	left, _ := value.EncodeJSON(before)
-	right, _ := value.EncodeJSON(after)
+	left, _ := framevalue.EncodeJSON(before)
+	right, _ := framevalue.EncodeJSON(after)
 	return DiffEdit{Before: left.Bytes(), After: right.Bytes()}
 }
 
@@ -136,8 +136,8 @@ func (d *ContractDiff) compareMethod(before, after frame.MethodDescriptor) {
 }
 
 func sameJSON(left, right jsontext.Value) bool {
-	a, aErr := value.ParseJSON(left)
-	b, bErr := value.ParseJSON(right)
+	a, aErr := framevalue.ParseJSON(left)
+	b, bErr := framevalue.ParseJSON(right)
 	return (aErr == nil && bErr == nil && a == b) || (len(left) == 0 && len(right) == 0)
 }
 
@@ -161,7 +161,7 @@ func schemaEdits(before, after jsontext.Value) []DiffEdit {
 			continue
 		}
 		path := jsontext.Pointer("").AppendToken(key)
-		if key != value.KeywordProperties {
+		if key != framevalue.KeywordProperties {
 			edits = append(edits, DiffEdit{path, previous, current})
 			continue
 		}
@@ -190,8 +190,8 @@ func schemaCompatibility(source, destination jsontext.Value) Compatibility {
 		return ShapeCompatible
 	}
 	if candidates, finite := declaredValues(left); finite {
-		input, inputErr := value.AdmitSchema(source)
-		output, outputErr := value.AdmitSchema(destination)
+		input, inputErr := framevalue.AdmitSchema(source)
+		output, outputErr := framevalue.AdmitSchema(destination)
 		if inputErr != nil || outputErr != nil {
 			return NeedsReview
 		}
@@ -219,11 +219,11 @@ func schemaCompatibility(source, destination jsontext.Value) Compatibility {
 }
 
 func declaredValues(fields map[string]jsontext.Value) ([]jsontext.Value, bool) {
-	if single := fields[value.KeywordConst]; len(single) != 0 {
+	if single := fields[framevalue.KeywordConst]; len(single) != 0 {
 		return []jsontext.Value{single}, true
 	}
 	var values []jsontext.Value
-	if raw := fields[value.KeywordEnum]; len(raw) != 0 && json.Unmarshal(raw, &values) == nil {
+	if raw := fields[framevalue.KeywordEnum]; len(raw) != 0 && json.Unmarshal(raw, &values) == nil {
 		return values, true
 	}
 	return nil, false
@@ -233,11 +233,11 @@ func flatSubset(source, destination map[string]jsontext.Value) bool {
 	for _, key := range fieldNames(source, destination) {
 		from, to := source[key], destination[key]
 		switch key {
-		case value.KeywordType:
+		case framevalue.KeywordType:
 			if !sameJSON(from, to) && len(to) != 0 {
 				return false
 			}
-		case value.KeywordRequired:
+		case framevalue.KeywordRequired:
 			var before, after []string
 			if len(from) != 0 && json.Unmarshal(from, &before) != nil || len(to) != 0 && json.Unmarshal(to, &after) != nil {
 				return false
@@ -247,11 +247,11 @@ func flatSubset(source, destination map[string]jsontext.Value) bool {
 					return false
 				}
 			}
-		case value.KeywordMinimum, value.KeywordExclusiveMinimum, value.KeywordMinLength, value.KeywordMinItems, value.KeywordMinProperties:
+		case framevalue.KeywordMinimum, framevalue.KeywordExclusiveMinimum, framevalue.KeywordMinLength, framevalue.KeywordMinItems, framevalue.KeywordMinProperties:
 			if !boundIncludes(from, to, 1) {
 				return false
 			}
-		case value.KeywordMaximum, value.KeywordExclusiveMaximum, value.KeywordMaxLength, value.KeywordMaxItems, value.KeywordMaxProperties:
+		case framevalue.KeywordMaximum, framevalue.KeywordExclusiveMaximum, framevalue.KeywordMaxLength, framevalue.KeywordMaxItems, framevalue.KeywordMaxProperties:
 			if !boundIncludes(from, to, -1) {
 				return false
 			}

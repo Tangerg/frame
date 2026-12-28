@@ -6,7 +6,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestPluginOwnsTheDefinitionAcrossInspections(t *testing.T) {
@@ -24,7 +24,7 @@ func TestPluginOwnsTheDefinitionAcrossInspections(t *testing.T) {
 			return []frame.ExportValue{output.Value("original")}, nil
 		},
 	}}
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("original")), Units: units})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("original")), Units: units})
 	testcheck.NoError(t, err)
 	for _, snapshot := range [][]frame.Unit{units, plugin.Units()} {
 		snapshot[0].Declaration.Imports[0].Fixed = nil
@@ -44,7 +44,7 @@ func TestInspectContractCannotReplaceThePointSchema(t *testing.T) {
 	testcheck.NoError(t, err)
 	view, err := frame.InspectContract(point)
 	testcheck.NoError(t, err)
-	replacement, err := value.AdmitSchema([]byte("false"))
+	replacement, err := framevalue.AdmitSchema([]byte("false"))
 	testcheck.NoError(t, err)
 	*view.MetadataSchema = replacement
 	original, err := frame.InspectContract(point)

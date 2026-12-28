@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/frame/internal/duplex"
 	"github.com/Tangerg/frame/internal/tsliteral"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func WriteNode(out io.Writer) error {
@@ -62,7 +62,7 @@ func WriteNode(out io.Writer) error {
 func (e *Emitter) writeLiteral(name string, v any) error {
 	// The linter refuses an object with a member named then, so the keywords of
 	// JSON Schema become the entries of a Map.
-	keywords := json.MarshalFunc(func(table map[string]value.SchemaKeyword) ([]byte, error) {
+	keywords := json.MarshalFunc(func(table map[string]framevalue.SchemaKeyword) ([]byte, error) {
 		entries := make([][2]any, 0, len(table))
 		for _, key := range slices.Sorted(maps.Keys(table)) {
 			entries = append(entries, [2]any{key, table[key]})

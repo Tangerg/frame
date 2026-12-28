@@ -3,7 +3,7 @@ package contractgen
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -175,7 +175,7 @@ func TestGenerateReplacesTheFilesOfAnEarlierRun(t *testing.T) {
 }
 
 func featureDescriptor(methods ...frame.MethodDescriptor) ([]byte, error) {
-	return jsonv2.Marshal(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "acme/reviews", Methods: methods})
+	return json.Marshal(frame.CapabilityDescriptor{Protocol: frame.CapabilityProtocol, Reference: "acme/reviews", Methods: methods})
 }
 
 func TestGeneratedNamespacesPreserveLegalContractNames(t *testing.T) {
@@ -192,7 +192,7 @@ func TestGeneratedNamespacesPreserveLegalContractNames(t *testing.T) {
 	for name := range definitions {
 		properties[name] = map[string]string{"$ref": RefPrefix + name}
 	}
-	schema, err := jsonv2.Marshal(map[string]any{"$defs": definitions, "type": "object", "properties": properties, "additionalProperties": false})
+	schema, err := json.Marshal(map[string]any{"$defs": definitions, "type": "object", "properties": properties, "additionalProperties": false})
 	testcheck.NoError(t, err)
 	directory := t.TempDir()
 	var samples []projectionSample
@@ -371,7 +371,7 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 	original, err := jsonschema.Parse(descriptor.Input)
 	testcheck.NoError(t, err)
 	root := strings.TrimPrefix(generated.methods[0].Input, "schema.json")
-	bundle, err := jsonv2.Marshal(struct {
+	bundle, err := json.Marshal(struct {
 		Schema string                    `json:"$schema"`
 		Ref    string                    `json:"$ref"`
 		Defs   map[string]jsontext.Value `json:"$defs"`

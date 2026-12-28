@@ -15,7 +15,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/duplex"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 	"github.com/samber/lo"
 )
@@ -85,7 +85,7 @@ var (
 	startup = duplex.UnitStartup()
 )
 
-func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) (value.JSON, error) {
+func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) (framevalue.JSON, error) {
 	switch method {
 	case spec.Methods.Hello:
 		return s.hello(ctx, raw)
@@ -100,33 +100,33 @@ func (s *server) handle(ctx context.Context, method string, raw jsontext.Value) 
 	case spec.Methods.Close:
 		return s.close(ctx, raw)
 	default:
-		return value.JSON{}, &wire.Problem{Code: spec.Errors.Invalid, Message: fmt.Sprintf("there is no method %.64q", method)}
+		return framevalue.JSON{}, &wire.Problem{Code: spec.Errors.Invalid, Message: fmt.Sprintf("there is no method %.64q", method)}
 	}
 }
 
-func (s *server) hello(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
+func (s *server) hello(ctx context.Context, raw jsontext.Value) (framevalue.JSON, error) {
 	limit, err := duplex.DecodeHello(raw)
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	if err := s.transition(ctx, startup.Initial, startup.Prepare.Before); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	if err := s.peer.ReduceFrame(limit); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	return duplex.Describe(limit, s.unit.ID, s.unit.Exports, s.unit.Imports)
 }
 
-func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(context.Context) error) (value.JSON, error) {
+func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(context.Context) error) (framevalue.JSON, error) {
 	work, err := s.life.Enter(ctx)
 	if err != nil {
-		return value.JSON{}, duplex.AdmissionError(err)
+		return framevalue.JSON{}, duplex.AdmissionError(err)
 	}
 	defer work.Finish()
 	ctx = work.Context()
 	if err := s.transition(ctx, stage.Before, stage.Running); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	defer s.retireIncomplete(stage.Running)
 	err = perform(ctx)
@@ -134,14 +134,14 @@ func (s *server) advance(ctx context.Context, stage duplex.Stage, perform func(c
 		err = s.transition(ctx, stage.Running, stage.Complete)
 	}
 	if err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return duplex.Acknowledged, nil
 }
 
-func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
+func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (framevalue.JSON, error) {
 	if err := duplex.DecodeRequest(raw, &struct{}{}); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	return s.advance(ctx, startup.Activate, func(ctx context.Context) error {
 		activate := s.activate
@@ -153,35 +153,35 @@ func (s *server) activateUnit(ctx context.Context, raw jsontext.Value) (value.JS
 	})
 }
 
-func (s *server) call(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
+func (s *server) call(ctx context.Context, raw jsontext.Value) (framevalue.JSON, error) {
 	s.mu.Lock()
 	ready := s.state == startup.Activate.Complete
 	s.mu.Unlock()
 	if !ready {
-		return value.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "the unit is not active"}
+		return framevalue.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "the unit is not active"}
 	}
 	work, err := s.life.Enter(ctx)
 	if err != nil {
-		return value.JSON{}, duplex.AdmissionError(err)
+		return framevalue.JSON{}, duplex.AdmissionError(err)
 	}
 	defer work.Finish()
 	return duplex.DispatchCall(work.Context(), s.peer, s.bound, raw)
 }
 
-func (s *server) close(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
+func (s *server) close(ctx context.Context, raw jsontext.Value) (framevalue.JSON, error) {
 	if err := duplex.DecodeRequest(raw, &struct{}{}); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	if _, err := s.life.Close(ctx); err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return duplex.Acknowledged, nil
 }
 
-func (s *server) prepare(ctx context.Context, raw jsontext.Value) (value.JSON, error) {
+func (s *server) prepare(ctx context.Context, raw jsontext.Value) (framevalue.JSON, error) {
 	slots, err := duplex.DecodeImports(raw, s.unit.Imports)
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	setup := Setup{Lifetime: s.life, Imports: make(map[string][]Import, len(slots))}
 	for name, grants := range slots {
@@ -189,7 +189,7 @@ func (s *server) prepare(ctx context.Context, raw jsontext.Value) (value.JSON, e
 		for _, grant := range grants {
 			service, err := duplex.RemoteService(s.peer, grant.Handle, s.unit.Imports[name], &s.deliveries)
 			if err != nil {
-				return value.JSON{}, err
+				return framevalue.JSON{}, err
 			}
 			imports = append(imports, Import{grant.Source, service})
 		}

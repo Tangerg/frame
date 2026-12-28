@@ -15,7 +15,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func engine(t *testing.T, text string) (buildcheck.Engine, context.Context) {
@@ -38,7 +38,7 @@ func install(t *testing.T, ctx context.Context, e buildcheck.Engine, id string, 
 	for _, export := range exports {
 		declarations = append(declarations, frame.ExportDeclaration{Name: export.Name, Contract: export.Contract})
 	}
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(id)), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: declarations}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return exports, nil }}}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(id)), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: declarations}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) { return exports, nil }}}})
 	testcheck.NoError(t, err)
 	_, err = e.Host().Install(ctx, framehost.InstallationConfig{ID: frame.InstallationID(id), Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
@@ -277,7 +277,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 		}
 	}
 	var instanceID string
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("mutable-around")), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("mutable-around")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "tail", Contract: e.Contracts().Around.Ref()}}},
 		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			instanceID = setup.InstanceID()

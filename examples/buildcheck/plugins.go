@@ -7,7 +7,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -32,7 +32,7 @@ func StandardInstallations(contracts Contracts) ([]framehost.InstallationConfig,
 	}
 	installations := make([]framehost.InstallationConfig, 0, len(definitions))
 	for _, definition := range definitions {
-		plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(definition.revision)), Units: []frame.Unit{definition.unit}})
+		plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(definition.revision)), Units: []frame.Unit{definition.unit}})
 		if err != nil {
 			return nil, err
 		}

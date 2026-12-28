@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/frame/runtime/retirement"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
@@ -61,7 +61,7 @@ type TaskSettlement struct {
 type ConverterUpdateView struct {
 	ID                string                `json:"id"`
 	Revision          ConverterRevision     `json:"revision"`
-	Release           value.Digest          `json:"release"`
+	Release           framevalue.Digest     `json:"release"`
 	ObservedAt        string                `json:"observedAt"`
 	Phase             ConverterUpdatePhase  `json:"phase"`
 	Commit            framehost.CommitState `json:"commit,omitempty"`

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/Microsoft/go-winio"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"golang.org/x/sys/windows"
 )
 
@@ -71,5 +71,5 @@ func controlPipe(path string) (string, *windows.SID, error) {
 		return "", nil, err
 	}
 	name := fmt.Sprintf("%d:%d:%d:%s", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow, strings.ToLower(filepath.Base(path)))
-	return runnerPipePrefix + value.Hash([]byte(name)).String(), identity.User.Sid, nil
+	return runnerPipePrefix + framevalue.Hash([]byte(name)).String(), identity.User.Sid, nil
 }

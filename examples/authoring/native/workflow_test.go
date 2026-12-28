@@ -2,7 +2,7 @@ package native
 
 import (
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -19,7 +19,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const expectedArticle = "<article>MEMO\nHELLO &lt;WORLD&gt;\n</article>"
@@ -100,7 +100,7 @@ func TestAuthoredMultiPointCaptureRefusesAChangedValidatorSet(t *testing.T) {
 	prepared, err := workbench.Prepare(ctx)
 	testcheck.NoError(t, err)
 	point := workbench.Contracts().Validators
-	addition, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("authoring/extra-validator/1")), Units: []frame.Unit{{
+	addition, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("authoring/extra-validator/1")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "validation", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "extra", Contract: point.Ref()}}},
 		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 			return []frame.ExportValue{frame.Offer("extra", point).Value(document.ValidatorMetadata{Name: "extra", Order: 30}, document.Validator(func(context.Context, document.Converted) ([]document.Diagnostic, error) { return nil, nil }))}, nil
@@ -140,10 +140,10 @@ func authorFiles(t *testing.T) (Configuration, string, document.DocumentRef) {
 	config := Configuration{SourceDirectory: t.TempDir()}
 	template := []byte("<article>{{content}}</article>")
 	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, "template.html"), template, 0600))
-	config.Template = document.DocumentRef{Path: "template.html", Revision: value.Hash(template)}
+	config.Template = document.DocumentRef{Path: "template.html", Revision: framevalue.Hash(template)}
 	text := []byte("Memo\nHello <world>\n")
 	testcheck.NoError(t, os.WriteFile(filepath.Join(config.SourceDirectory, "memo.txt"), text, 0600))
-	return config, t.TempDir(), document.DocumentRef{Path: "memo.txt", Revision: value.Hash(text)}
+	return config, t.TempDir(), document.DocumentRef{Path: "memo.txt", Revision: framevalue.Hash(text)}
 }
 
 func authorWorkbench(t *testing.T) (Workbench, Configuration, string, document.DocumentRef, context.Context) {
@@ -223,7 +223,7 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	testcheck.NoError(t, err)
 	broken := config
 	broken.Template.Path = "missing-template.html"
-	encoded, err := json.Marshal(broken)
+	encoded, err := jsonv1.Marshal(broken)
 	testcheck.NoError(t, err)
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: Installation, Plugin: plugin, Configuration: encoded, Enabled: true})
 	testcheck.NoError(t, err)
@@ -245,7 +245,7 @@ func TestAuthoredPartialSetupFailureCleansAndCanBeRepaired(t *testing.T) {
 	if err != nil || len(candidates) != 0 {
 		t.Fatalf("partially prepared converter became public: %d candidates, %v", len(candidates), err)
 	}
-	encoded, err = json.Marshal(config)
+	encoded, err = jsonv1.Marshal(config)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Replace(ctx, Installation, plugin, encoded, nil))
 	testcheck.NoError(t, host.WaitRetired(ctx, Installation))
@@ -306,7 +306,7 @@ func TestAuthoredPollingJoinsItsOriginalCallback(t *testing.T) {
 			},
 		}
 		plugin, err := frame.Define(frame.Definition{
-			Revision: value.Hash([]byte("authored-polling")),
+			Revision: framevalue.Hash([]byte("authored-polling")),
 			Units:    []frame.Unit{unit},
 		})
 		testcheck.NoError(t, err)
@@ -418,7 +418,7 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 	workbench, _, output, reference, ctx := authorWorkbench(t)
 	point := workbench.Contracts().Validators
 	plugin, err := frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("interrupted-acquisition")),
+		Revision: framevalue.Hash([]byte("interrupted-acquisition")),
 		Units: []frame.Unit{{
 			Declaration: frame.UnitDeclaration{ID: "validation", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "interrupt", Contract: point.Ref()}}},
 			Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
@@ -485,7 +485,7 @@ func TestFileReaderVerifiesEveryByteWithinTheSourceLimit(t *testing.T) {
 			testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600))
 			ref, err := reader.Reference(ctx, name)
 			testcheck.NoError(t, err)
-			if ref.Path != name || ref.Revision != value.Hash([]byte(contents)) {
+			if ref.Path != name || ref.Revision != framevalue.Hash([]byte(contents)) {
 				t.Fatalf("incorrect reference for %d bytes", len(contents))
 			}
 			got, err := reader.Read(ctx, ref)
@@ -496,7 +496,7 @@ func TestFileReaderVerifiesEveryByteWithinTheSourceLimit(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text+"!"), 0600))
 		_, err := reader.Reference(ctx, name)
 		testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized source was admitted")
-		got, err := reader.Read(ctx, document.DocumentRef{Path: name, Revision: value.Hash([]byte(text))})
+		got, err := reader.Read(ctx, document.DocumentRef{Path: name, Revision: framevalue.Hash([]byte(text))})
 		testcheck.ErrorIs(t, err, frame.ErrCapacity, "oversized source appeared to match its prefix")
 		if got != "" {
 			t.Fatal("rejected read returned a partial document")

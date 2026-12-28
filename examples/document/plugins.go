@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -89,7 +89,7 @@ func FilePlugin(contracts Contracts) (*frame.Plugin, error) {
 		},
 		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			var configuration FileConfiguration
-			if err := value.DecodeValue(setup.Configuration(), &configuration, "document files"); err != nil {
+			if err := framevalue.DecodeValue(setup.Configuration(), &configuration, "document files"); err != nil {
 				return nil, err
 			}
 			reader, err := AcquireFileReader(setup, configuration.Directory, maximumDocumentBytes)
@@ -99,7 +99,7 @@ func FilePlugin(contracts Contracts) (*frame.Plugin, error) {
 			return []frame.ExportValue{read.Value(reader)}, nil
 		},
 	}
-	return frame.Define(frame.Definition{Revision: value.Hash([]byte(fileReaderRevision)), Units: []frame.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(fileReaderRevision)), Units: []frame.Unit{unit}})
 }
 
 func converterPlugin(contracts Contracts, revision ConverterRevision) (*frame.Plugin, error) {
@@ -148,7 +148,7 @@ func converterPlugin(contracts Contracts, revision ConverterRevision) (*frame.Pl
 			return []frame.ExportValue{markdown.Value(ConverterMetadata{Format: markdownFormat, Priority: defaultMarkdownPriority}, convert)}, nil
 		},
 	}
-	return frame.Define(frame.Definition{Revision: value.Hash([]byte(converterRevisionPrefix + string(revision))), Units: []frame.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(converterRevisionPrefix + string(revision))), Units: []frame.Unit{unit}})
 }
 
 func ValidationPlugin(contracts Contracts) (*frame.Plugin, error) {
@@ -171,5 +171,5 @@ func ValidationPlugin(contracts Contracts) (*frame.Plugin, error) {
 			}))}, nil
 		},
 	}
-	return frame.Define(frame.Definition{Revision: value.Hash([]byte(validationRevision)), Units: []frame.Unit{unit}})
+	return frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(validationRevision)), Units: []frame.Unit{unit}})
 }

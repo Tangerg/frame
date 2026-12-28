@@ -23,7 +23,7 @@ import (
 	"github.com/Tangerg/frame/runtime/transport"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const echoMember = "document.echo"
@@ -91,9 +91,9 @@ func TestLocalProcessHelper(t *testing.T) {
 					return process.Prepared{}, errors.New("staged output preparation failed")
 				}
 				method, _ := contract.Method(echoMember)
-				echo, err := frame.Implement(contract, method.Handle(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
+				echo, err := frame.Implement(contract, method.Handle(func(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 					if _, err := os.Stat(filepath.Join(directory, "activated")); err != nil {
-						return value.JSON{}, errors.New("business executed before activation")
+						return framevalue.JSON{}, errors.New("business executed before activation")
 					}
 					return invocation.Input(), nil
 				}))
@@ -243,7 +243,7 @@ func openProcessBackend(t testing.TB, ctx context.Context, stderr *os.File) (*ru
 
 func installTestUnit(t testing.TB, ctx context.Context, host framehost.Host, id frame.InstallationID, unit frame.Unit) frame.UnitRef {
 	t.Helper()
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(id)), Units: []frame.Unit{unit}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(id)), Units: []frame.Unit{unit}})
 	testcheck.NoError(t, err)
 	installed, err := host.Install(ctx, framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
@@ -273,7 +273,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol transport.Protoc
 	testcheck.NoError(t, err)
 	data, err := os.ReadFile(executable)
 	testcheck.NoError(t, err)
-	source := &source{program: managed.Program{Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"}, Env: append(programEnvironment(), "FRAME_PROCESS_HELPER="+directory), Directory: directory}}
+	source := &source{program: managed.Program{Command: executable, ExecutableDigest: framevalue.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"}, Env: append(programEnvironment(), "FRAME_PROCESS_HELPER="+directory), Directory: directory}}
 	if wait {
 		source.program.Env = append(source.program.Env, "FRAME_PROCESS_WAIT=1")
 	}
@@ -301,7 +301,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol transport.Protoc
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RegisterDriver(driver))
 	testcheck.NoError(t, host.Register(contract))
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("echo release")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "backend", Profile: frame.LocalProcess, Exports: []frame.ExportDeclaration{{Name: "echo", Contract: ref}}}}}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("echo release")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "backend", Profile: frame.LocalProcess, Exports: []frame.ExportDeclaration{{Name: "echo", Contract: ref}}}}}})
 	testcheck.NoError(t, err)
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "echo", Plugin: plugin, Configuration: []byte(`{}`), Enabled: true})
 	testcheck.NoError(t, err)
@@ -327,7 +327,7 @@ func TestApprovedProcessUsesPublicContractAndReleasesOriginalAttempt(t *testing.
 	testcheck.NoError(t, err)
 	use, err := e.host.Acquire(e.ctx, binding, framehost.UseConfig{Owner: owner, Scope: scope})
 	testcheck.NoError(t, err)
-	input, err := value.EncodeJSON("document exact text")
+	input, err := framevalue.EncodeJSON("document exact text")
 	testcheck.NoError(t, err)
 	err = framehost.BorrowExport[frame.Service](e.ctx, use, e.ref, func(ctx context.Context, capability frame.Service) error {
 		invocation, err := frame.NewQueryInvocation(echoMember, input)
@@ -454,7 +454,7 @@ func (p *sourceCaptureProtocol) Prepare(setup framehost.Setup, metadata transpor
 func TestProcessCapturesSelectionBeforeCallingAnotherOwner(t *testing.T) {
 	protocol := &sourceCaptureProtocol{cleanupProtocol: cleanupProtocol{connection: &cleanupConnection{}}}
 	e := newConfiguredEnvironment(t, false, protocol, nil)
-	original, err := value.EncodeJSON("original metadata")
+	original, err := framevalue.EncodeJSON("original metadata")
 	testcheck.NoError(t, err)
 	e.source.program.Metadata = transport.ExportMetadata{"selection": original}
 	protocol.reuse = func() {
@@ -478,7 +478,7 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 			declaration.Exports = []frame.ExportDeclaration{{Name: "echo", Contract: e.ref.Contract}}
 			declaration.Imports = []frame.ImportDeclaration{{Slot: "shared", Contract: native.Ref(), Optional: true, Fixed: []frame.ExportRef{}}}
 		}
-		plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(direction)), Units: []frame.Unit{{Declaration: declaration}}})
+		plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(direction)), Units: []frame.Unit{{Declaration: declaration}}})
 		testcheck.NoError(t, err)
 		installation := frame.InstallationID("invalid-native-" + direction)
 		_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: installation, Plugin: plugin, Enabled: true})
@@ -504,11 +504,11 @@ func TestRealProcessDriverRejectsNativeObjectsBeforeCreationOrBusiness(t *testin
 func TestUnsupportedPortableDescriptorDoesNotCreateAnAttempt(t *testing.T) {
 	e := newEnvironment(t, false)
 	descriptor := []byte(`{"type":"string"}`)
-	ref := frame.ContractRef{Name: "domain.data", Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: value.Hash(descriptor)}
+	ref := frame.ContractRef{Name: "domain.data", Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: framevalue.Hash(descriptor)}
 	contract, err := frame.BindContract[string](ref, descriptor)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(contract))
-	definition, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("data")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "backend", Profile: frame.LocalProcess, Exports: []frame.ExportDeclaration{{Name: "data", Contract: ref}}}}}})
+	definition, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("data")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "backend", Profile: frame.LocalProcess, Exports: []frame.ExportDeclaration{{Name: "data", Contract: ref}}}}}})
 	testcheck.NoError(t, err)
 	_, err = e.host.Install(e.ctx, framehost.InstallationConfig{ID: "data", Plugin: definition, Enabled: true})
 	testcheck.NoError(t, err)

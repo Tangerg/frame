@@ -5,7 +5,7 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"fmt"
 	"reflect"
 
@@ -18,7 +18,7 @@ func writeDevelopmentWire(path string) error {
 	if err := browser.WriteTypeScriptTypes(&output, reflect.TypeFor[bootstrap](), reflect.TypeFor[realmLocation](), reflect.TypeFor[realmRequest](), reflect.TypeFor[realmReply]()); err != nil {
 		return err
 	}
-	methods, err := json.Marshal(struct {
+	methods, err := jsonv1.Marshal(struct {
 		Prepare realmMethod `json:"prepare"`
 		Query   realmMethod `json:"query"`
 		Close   realmMethod `json:"close"`

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -20,7 +20,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type childRecoveryProvider struct {
@@ -55,7 +55,7 @@ func TestBridgeChildRecoveryHelper(t *testing.T) {
 	otherPlan := e.start("unrelated")
 	_, other := e.acquire(otherPlan)
 	fixture.Unrelated = childRecoveryProvider{Plan: otherPlan, Use: other}
-	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(fixture))
+	testcheck.NoError(t, jsonv1.NewEncoder(os.Stdout).Encode(fixture))
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	t.Fatal("parent ended helper input instead of killing the original Host")
 }
@@ -82,7 +82,7 @@ func crashBridgeWithChildren(t *testing.T, path string) childRecoveryFixture {
 		}
 	}()
 	var fixture childRecoveryFixture
-	if err := json.NewDecoder(output).Decode(&fixture); err != nil {
+	if err := jsonv1.NewDecoder(output).Decode(&fixture); err != nil {
 		_ = command.Process.Kill()
 		_ = command.Wait()
 		stopped = true
@@ -166,7 +166,7 @@ func TestChildDependencyOutsideStartAttemptSurvivesHostProcessCrash(t *testing.T
 	}
 	_, err = e.bridge.Acquire(e.ctx, credentials.Token, browser.AcquireRequest{Command: e.command(), Owner: fixture.Parent.Use.Scope()})
 	testcheck.ErrorIs(t, err, framehost.ErrFenced, "old parent admitted new work after reconstruction")
-	replacement, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement-browser-plugin")), Units: []frame.Unit{{Declaration: e.plugin.Units()[0].Declaration}}})
+	replacement, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("replacement-browser-plugin")), Units: []frame.Unit{{Declaration: e.plugin.Units()[0].Declaration}}})
 	testcheck.NoError(t, err)
 	testcheck.ErrorIs(t, e.host.Replace(e.ctx, "provider-a", replacement, nil, nil), framehost.ErrRecoveryRequired, "replacement crossed unresolved original child protection")
 	prove := func(exited browser.ExitScope) {
@@ -277,7 +277,7 @@ func TestResumedRealmPreservesItsExactBoundedIdentity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			e := openBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true)
 			const resumeToken = "0123456789abcdef0123456789abcdef"
-			_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm, OperationID: "original-realm", ResumeVerifier: value.Hash([]byte(resumeToken))})
+			_, err := e.store.RegisterRealm(e.ctx, sqlite.RealmCredential{ID: test.realm, OperationID: "original-realm", ResumeVerifier: framevalue.Hash([]byte(resumeToken))})
 			testcheck.NoError(t, err)
 			credentials, err := e.bridge.ResumeRealm(e.ctx, test.realm, resumeToken)
 			testcheck.NoError(t, err)
@@ -293,18 +293,18 @@ func TestRealmCannotSettleAnotherRealmsExecution(t *testing.T) {
 	const resumeToken = "0123456789abcdef0123456789abcdef"
 	const original, foreign framehost.RealmID = "realm:epoch", "realm"
 	path := filepath.Join(t.TempDir(), "state.sqlite")
-	source := frame.UnitRef{InstallationID: "provider", Release: value.Hash([]byte("provider")), UnitID: "view"}
+	source := frame.UnitRef{InstallationID: "provider", Release: framevalue.Hash([]byte("provider")), UnitID: "view"}
 	earlier, err := sqlite.Open(t.Context(), sqlite.Config{Path: path, Admission: framehost.NewAdmission()})
 	testcheck.NoError(t, err)
 	attempt := framehost.Attempt{
 		ID: "original-execution", Epoch: earlier.Epoch(), Source: source,
-		Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}},
+		Units: []framehost.UnitBinding{{Source: source, Configuration: framevalue.Hash(nil)}},
 		Realm: string(original), Profile: frame.BrowserJS, Scope: "original-scope", ScopeGeneration: 1, Generation: 1,
 	}
 	_, err = earlier.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
 	for _, realm := range []framehost.RealmID{original, foreign} {
-		_, err := earlier.RegisterRealm(t.Context(), sqlite.RealmCredential{ID: realm, OperationID: "open:" + string(realm), ResumeVerifier: value.Hash([]byte(resumeToken))})
+		_, err := earlier.RegisterRealm(t.Context(), sqlite.RealmCredential{ID: realm, OperationID: "open:" + string(realm), ResumeVerifier: framevalue.Hash([]byte(resumeToken))})
 		testcheck.NoError(t, err)
 	}
 	testcheck.NoError(t, earlier.Close())

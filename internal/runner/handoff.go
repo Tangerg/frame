@@ -11,7 +11,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type ExitReceipt struct {
@@ -44,7 +44,7 @@ func (receipt ExitReceipt) matches(o Observation) bool {
 const receiptDirectory = "exit-receipts"
 
 func receiptPath(id string) string {
-	return filepath.Join(receiptDirectory, value.Hash([]byte(id)).String())
+	return filepath.Join(receiptDirectory, framevalue.Hash([]byte(id)).String())
 }
 
 func (s *Server) lookupAttemptLocked(id string) (storedAttempt, bool, error) {
@@ -77,7 +77,7 @@ func (s *Server) readReceipt(id string) (storedAttempt, bool, error) {
 		return storedAttempt{}, false, err
 	}
 	var item storedAttempt
-	if err := value.DecodeValue(data, &item, "runner exit receipt"); err != nil {
+	if err := framevalue.DecodeValue(data, &item, "runner exit receipt"); err != nil {
 		return storedAttempt{}, false, err
 	}
 	if _, err := item.Observation.ExitReceipt(); err != nil || item.Observation.AttemptID != id || item.RequestDigest.Validate() != nil {

@@ -17,7 +17,7 @@ import (
 	"github.com/Tangerg/frame/runtime/managed"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
@@ -80,7 +80,7 @@ func (d *documents) bindReplace(contract frame.Capability) (frame.Implementation
 	})
 }
 
-func install(ctx context.Context, h framehost.Host, id frame.InstallationID, revision value.Digest, u frame.Unit) (frame.UnitRef, error) {
+func install(ctx context.Context, h framehost.Host, id frame.InstallationID, revision framevalue.Digest, u frame.Unit) (frame.UnitRef, error) {
 	plugin, err := frame.Define(frame.Definition{Revision: revision, Units: []frame.Unit{u}})
 	if err != nil {
 		return frame.UnitRef{}, err
@@ -89,7 +89,7 @@ func install(ctx context.Context, h framehost.Host, id frame.InstallationID, rev
 	return frame.UnitRef{InstallationID: id, Release: revision, UnitID: u.Declaration.ID}, err
 }
 
-func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevision value.Digest) (frame.UnitRef, error) {
+func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevision framevalue.Digest) (frame.UnitRef, error) {
 	var definitions map[string]definition
 	if err := json.Unmarshal(domain, &definitions); err != nil {
 		return frame.UnitRef{}, err
@@ -97,7 +97,7 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 	const hostID = "documents"
 	host := frame.Unit{Declaration: frame.UnitDeclaration{ID: "services", Profile: frame.NativeGo}}
 	child := frame.Unit{Declaration: frame.UnitDeclaration{ID: "document-indexer", Profile: frame.LocalProcess}}
-	hostRevision := value.Hash(domain)
+	hostRevision := framevalue.Hash(domain)
 	services := []struct {
 		slot string
 		bind func(frame.Capability) (frame.Implementation, error)
@@ -147,7 +147,7 @@ func (d *documents) install(ctx context.Context, h framehost.Host, pluginRevisio
 
 type approvedProgram struct {
 	program  managed.Program
-	revision value.Digest
+	revision framevalue.Digest
 }
 
 func (p approvedProgram) Program(_ context.Context, binding framehost.UnitBinding) (managed.Program, error) {
@@ -178,14 +178,14 @@ func approveEntry(entry string) (approvedProgram, error) {
 	if err != nil {
 		return approvedProgram{}, err
 	}
-	release, err := value.EncodeJSON(struct {
+	release, err := framevalue.EncodeJSON(struct {
 		Entry  string `json:"entry"`
 		Domain string `json:"domain"`
 	}{string(plugin), string(domain)})
 	if err != nil {
 		return approvedProgram{}, err
 	}
-	program := managed.Program{Command: node, ExecutableDigest: value.Hash(bin), Args: []string{"--input-type=module", "--eval", string(plugin)}, Directory: filepath.Dir(entry)}
+	program := managed.Program{Command: node, ExecutableDigest: framevalue.Hash(bin), Args: []string{"--input-type=module", "--eval", string(plugin)}, Directory: filepath.Dir(entry)}
 	return approvedProgram{program, release.Digest()}, nil
 }
 

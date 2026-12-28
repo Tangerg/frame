@@ -6,7 +6,7 @@ package browser
 import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // ExitScope names what exits as one: an execution with all its Uses, or one Use
@@ -33,8 +33,8 @@ type Import struct {
 }
 
 type Artifact struct {
-	Path   string       `json:"path"`
-	Digest value.Digest `json:"digest"`
+	Path   string            `json:"path"`
+	Digest framevalue.Digest `json:"digest"`
 }
 
 type PlannedUnit struct {

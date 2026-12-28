@@ -3,8 +3,8 @@ package managed_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
+	jsonv1 "encoding/json"
+	json "encoding/json/v2"
 	"errors"
 	"io"
 	"os"
@@ -22,7 +22,7 @@ import (
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/runtime/transport"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type settlementRunner struct {
@@ -191,7 +191,7 @@ func openSettlementEnvironment(t *testing.T, closeTimeout time.Duration) *settle
 	data, err := os.ReadFile(executable)
 	testcheck.NoError(t, err)
 	e.source = &source{program: managed.Program{
-		Command: executable, ExecutableDigest: value.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"},
+		Command: executable, ExecutableDigest: framevalue.Hash(data), Args: []string{"-test.run=^TestLocalProcessHelper$"},
 		ReleaseContent: func() error { e.contentReleased.Add(1); return nil },
 	}}
 	e.host, err = framehost.New(t.Context(), framehost.Config{Lifetime: e.owner, Authority: e.store})
@@ -278,7 +278,7 @@ func TestCapacityRefusalSettlesTheOriginalAttemptInTheCurrentEpoch(t *testing.T)
 	identity, err := e.runner.Identity(t.Context())
 	testcheck.NoError(t, err)
 	program := e.source.program
-	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: e.store.Epoch(), RunnerID: identity}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Directory: program.Directory, Env: program.Env, Configuration: value.Hash(nil)}
+	occupied := runner.LaunchRequest{AttemptRef: runner.AttemptRef{AttemptID: "occupied", Epoch: e.store.Epoch(), RunnerID: identity}, Command: program.Command, ExecutableDigest: program.ExecutableDigest, Args: program.Args, Directory: program.Directory, Env: program.Env, Configuration: framevalue.Hash(nil)}
 	_, err = e.runner.Server.Launch(t.Context(), occupied)
 	testcheck.NoError(t, err)
 	_, err = e.runner.CloseAttempt(t.Context(), occupied.AttemptRef)
@@ -504,7 +504,7 @@ func (*exitCapacityRunner) ProveAbsent(context.Context, runner.AttemptRef) (runn
 type emptyProcessProgram struct{}
 
 func (emptyProcessProgram) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
-	return managed.Program{Command: "/approved/executable", ExecutableDigest: value.Hash(nil)}, nil
+	return managed.Program{Command: "/approved/executable", ExecutableDigest: framevalue.Hash(nil)}, nil
 }
 
 func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRunner) (framehost.Host, sqlite.Store, frame.UnitRef) {
@@ -525,7 +525,7 @@ func exitCapacityHost(t *testing.T, requestBytes int, authority *exitCapacityRun
 	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(authority), Host: host, Source: emptyProcessProgram{}, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.RegisterDriver(driver))
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.LocalProcess}}}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.LocalProcess}}}})
 	testcheck.NoError(t, err)
 	_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "provider", Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)
@@ -578,7 +578,7 @@ func TestProcessExitReceiptFitsWithoutRunnerDiagnostics(t *testing.T) {
 	if len(authority.acknowledged) != 1 || receipt != authority.acknowledged[0] || receipt.ProofID != authority.observation.ProofID {
 		t.Fatalf("durable handoff replaced the original runner identity: %+v", receipt)
 	}
-	diagnostic, err := json.Marshal(authority.observation)
+	diagnostic, err := jsonv1.Marshal(authority.observation)
 	if err != nil || len(diagnostic) <= requestBytes {
 		t.Fatalf("fixture did not exceed durable proof capacity: bytes=%d error=%v", len(diagnostic), err)
 	}
@@ -654,8 +654,8 @@ func TestRecoverLeavesTheAttemptsOfItsOwnHost(t *testing.T) {
 
 func recordAttempt(t *testing.T, store sqlite.Store, runnerID string) framehost.Attempt {
 	t.Helper()
-	source := frame.UnitRef{InstallationID: "original", Release: value.Hash([]byte("release")), UnitID: "backend"}
-	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: value.Hash([]byte(`{}`))}}, Realm: runnerID, Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
+	source := frame.UnitRef{InstallationID: "original", Release: framevalue.Hash([]byte("release")), UnitID: "backend"}
+	attempt := framehost.Attempt{ID: "approved-before-crash", Epoch: store.Epoch(), Source: source, Units: []framehost.UnitBinding{{Source: source, Configuration: framevalue.Hash([]byte(`{}`))}}, Realm: runnerID, Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1}
 	_, err := store.RecordAttempt(t.Context(), attempt)
 	testcheck.NoError(t, err)
 	return attempt
@@ -682,14 +682,14 @@ func TestRecoverOriginalExitHandoffAcrossHostRestart(t *testing.T) {
 			identity, err := original.Identity(ctx)
 			testcheck.NoError(t, err)
 			attempt := recordAttempt(t, store, identity)
-			req := runner.LaunchRequest{AttemptRef: managed.RunnerAttemptForTest(attempt), Command: filepath.Join(directory, "missing"), ExecutableDigest: value.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
+			req := runner.LaunchRequest{AttemptRef: managed.RunnerAttemptForTest(attempt), Command: filepath.Join(directory, "missing"), ExecutableDigest: framevalue.Hash([]byte("missing")), Configuration: attempt.Units[0].Configuration, Env: programEnvironment()}
 			exit, err := original.Launch(ctx, req)
 			if err == nil || exit.State != runner.NotCreated {
 				t.Fatalf("failed start: %+v %v", exit, err)
 			}
 			receipt, err := exit.ExitReceipt()
 			testcheck.NoError(t, err)
-			evidence, err := jsonv2.Marshal(receipt)
+			evidence, err := json.Marshal(receipt)
 			testcheck.NoError(t, err)
 			proof := framehost.ExitProof{AttemptID: attempt.ID, Realm: attempt.Realm, Kind: "runner-exit", Evidence: evidence}
 			testcheck.NoError(t, store.AcceptExit(ctx, proof))
@@ -723,7 +723,7 @@ func (p cleanupProtocol) Prepare(setup framehost.Setup, metadata transport.Expor
 			return nil, err
 		}
 		method, _ := capability.Method(echoMember)
-		service, err := frame.Implement(capability, method.Handle(func(_ context.Context, invocation frame.Invocation) (value.JSON, error) {
+		service, err := frame.Implement(capability, method.Handle(func(_ context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 			return invocation.Input(), nil
 		}))
 		if err != nil {

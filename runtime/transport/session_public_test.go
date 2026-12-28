@@ -18,7 +18,7 @@ import (
 	"github.com/Tangerg/frame/runtime/transport"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type countedChannel struct {
@@ -52,7 +52,7 @@ func TestConnectOwnsOneChannelPerSetup(t *testing.T) {
 		}()
 		return local, nil
 	}
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("public session")), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("public session")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "empty", Profile: frame.NativeGo},
 		Setup: func(ctx context.Context, call frame.Setup) ([]frame.ExportValue, error) {
 			setup := call.(framehost.Setup)
@@ -118,7 +118,7 @@ func activateSession(t *testing.T, setup func(context.Context, framehost.Setup) 
 			t.Errorf("session did not retire: %+v, %v", outcome, err)
 		}
 	})
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(t.Name())), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(t.Name())), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "unit", Profile: frame.NativeGo},
 		Setup: func(ctx context.Context, call frame.Setup) ([]frame.ExportValue, error) {
 			return setup(ctx, call.(framehost.Setup))
@@ -160,7 +160,7 @@ func TestEachSideLogsTheCausesThatTheOtherSideNeverSees(t *testing.T) {
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, host.Register(contract))
 	provided := frame.Export("settings", contract)
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(t.Name())), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(t.Name())), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{provided.Declaration()}},
 		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 			return []frame.ExportValue{provided.Value(service)}, nil

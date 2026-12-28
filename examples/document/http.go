@@ -20,7 +20,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type HTTPConfig struct {
@@ -153,7 +153,7 @@ func decodeRequest(writer http.ResponseWriter, request *http.Request, target any
 	if err != nil {
 		return fmt.Errorf("%w: the request could not be read: %w", frame.ErrInvalid, err)
 	}
-	if err := value.DecodeValue(data, target, "the request"); err != nil {
+	if err := framevalue.DecodeValue(data, target, "the request"); err != nil {
 		return fmt.Errorf("%w: %w", frame.ErrInvalid, err)
 	}
 	return nil
@@ -176,7 +176,7 @@ func decodeQuery(request *http.Request, target any) error {
 	}
 	data, err := json.Marshal(members)
 	if err == nil {
-		err = value.DecodeValue(data, target, "the query")
+		err = framevalue.DecodeValue(data, target, "the query")
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", frame.ErrInvalid, err)

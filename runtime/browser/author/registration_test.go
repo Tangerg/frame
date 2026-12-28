@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/runtime/host"
+	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
 )
 
@@ -15,7 +15,7 @@ func TestFailedAuthorRegistrationLeavesHostAvailableForCorrectedFile(t *testing.
 	corrected, err := frame.NewDescriptorContract[string]("author.example", "1", []byte(`{"description":"corrected"}`))
 	testcheck.NoError(t, err)
 	path := filepath.Join(t.TempDir(), RegistrationsFile)
-	h, err := host.New(t.Context(), host.Config{})
+	h, err := framehost.New(t.Context(), framehost.Config{})
 	testcheck.NoError(t, err)
 	defer h.Close(t.Context())
 	testcheck.NoError(t, WriteRegistrations(path, original, corrected))

@@ -8,7 +8,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // RecordAttempt stores attempt. It must succeed before the execution may start
@@ -37,7 +37,7 @@ func (s *storeAuthority) RecordAttempt(ctx context.Context, attempt framehost.At
 }
 
 func insertAttempt(ctx context.Context, tx Executor, attempt framehost.Attempt, encoded []byte) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO frame_attempts(id,request,request_digest) VALUES(?,?,?)`, attempt.ID, encoded, value.Hash(encoded))
+	_, err := tx.ExecContext(ctx, `INSERT INTO frame_attempts(id,request,request_digest) VALUES(?,?,?)`, attempt.ID, encoded, framevalue.Hash(encoded))
 	return err
 }
 

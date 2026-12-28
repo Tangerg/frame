@@ -14,7 +14,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestNativeEventRouteIsOwnedByUsesAndCallbackCanReenter(t *testing.T) {
@@ -475,16 +475,16 @@ func TestDynamicPublicationCannotReplaceDeclaredSetup(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			depth := scenario.depth
 			ctx := testContext(t)
-			var retained value.JSON
-			business := framehost.UseOwner{ID: "consumer.documents", Held: func(_ context.Context, id frame.InstallationID) ([]value.Digest, error) {
-				if retained == (value.JSON{}) {
+			var retained framevalue.JSON
+			business := framehost.UseOwner{ID: "consumer.documents", Held: func(_ context.Context, id frame.InstallationID) ([]framevalue.Digest, error) {
+				if retained == (framevalue.JSON{}) {
 					return nil, nil
 				}
 				binding, err := framehost.ParseBinding(retained.Bytes())
 				if err != nil {
 					return nil, err
 				}
-				var releases []value.Digest
+				var releases []framevalue.Digest
 				for _, dependency := range binding.Dependencies() {
 					if dependency.InstallationID == id {
 						releases = append(releases, dependency.Release)
@@ -734,7 +734,7 @@ func TestSetupDeclarationOwnsExportReconstruction(t *testing.T) {
 }
 
 type blockedPublicationMetadata struct {
-	value.JSON
+	framevalue.JSON
 	entered chan struct{}
 	resume  chan struct{}
 }
@@ -751,7 +751,7 @@ func TestPublicationPreparationRetainsItsInstanceUntilCallbackReturns(t *testing
 	synctest.Test(t, func(t *testing.T) {
 		host := testHost(t, framehost.Config{})
 		point := metadataTestPoint[blockedPublicationMetadata](t, host)
-		encoded, err := value.ParseJSON([]byte(`"metadata"`))
+		encoded, err := framevalue.ParseJSON([]byte(`"metadata"`))
 		testcheck.NoError(t, err)
 		var instance string
 		cleaned := make(chan struct{})

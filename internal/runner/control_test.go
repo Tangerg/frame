@@ -20,14 +20,14 @@ import (
 
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func controlLaunchFixture(t *testing.T, arg string) LaunchRequest {
 	t.Helper()
 	return LaunchRequest{
 		AttemptRef: AttemptRef{AttemptID: "attempt", Epoch: 1, RunnerID: "runner"},
-		Command:    filepath.Join(t.TempDir(), "program"), ExecutableDigest: value.Hash(nil), Configuration: value.Hash(nil),
+		Command:    filepath.Join(t.TempDir(), "program"), ExecutableDigest: framevalue.Hash(nil), Configuration: framevalue.Hash(nil),
 		Args: []string{arg}, Env: []string{"SystemRoot=C:\\Windows"},
 	}
 }

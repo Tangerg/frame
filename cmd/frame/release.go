@@ -17,7 +17,7 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 	"github.com/Tangerg/frame/runtime/distribution"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func runPackage(args []string, output io.Writer) error {
@@ -46,7 +46,7 @@ func runPackage(args []string, output io.Writer) error {
 		return err
 	}
 	defer os.Remove(temp.Name())
-	digest := value.NewDigester()
+	digest := framevalue.NewDigester()
 	release, err := distribution.Build(context.Background(), *source, manifest, io.MultiWriter(temp, digest))
 	if err == nil {
 		err = temp.Sync()
@@ -61,8 +61,8 @@ func runPackage(args []string, output io.Writer) error {
 }
 
 type packageReceipt struct {
-	ArchiveDigest value.Digest          `json:"archiveDigest"`
-	ReleaseDigest value.Digest          `json:"releaseDigest"`
+	ArchiveDigest framevalue.Digest     `json:"archiveDigest"`
+	ReleaseDigest framevalue.Digest     `json:"releaseDigest"`
 	Manifest      distribution.Manifest `json:"manifest"`
 }
 
@@ -90,7 +90,7 @@ const (
 )
 
 type publisherPolicy struct {
-	Archives []value.Digest `json:"allowedArchiveDigests"`
+	Archives []framevalue.Digest `json:"allowedArchiveDigests"`
 }
 
 func runInspect(args []string, output io.Writer) error {
@@ -158,9 +158,9 @@ const (
 
 func inspectArchive(output io.Writer, options archiveOptions) error {
 	limits := distribution.DefaultLimits()
-	var pin *value.Digest
+	var pin *framevalue.Digest
 	if options.expected != "" {
-		expected, err := value.ParseDigest(options.expected)
+		expected, err := framevalue.ParseDigest(options.expected)
 		if err != nil {
 			return fmt.Errorf("%w: --digest: %w", frame.ErrInvalid, err)
 		}
@@ -189,7 +189,7 @@ func inspectArchive(output io.Writer, options archiveOptions) error {
 	return result.write(output, options.format)
 }
 
-func checkPublisherSignature(options archiveOptions, digest value.Digest, limits distribution.Limits) error {
+func checkPublisherSignature(options archiveOptions, digest framevalue.Digest, limits distribution.Limits) error {
 	keyFile, err := localfile.ReadRegular(options.publisherKey, limits.MaxManifestBytes)
 	if err != nil {
 		return err
@@ -235,13 +235,13 @@ publisher trust: %s
 	return nil
 }
 
-func checkPublisherPolicy(path string, digest value.Digest, limits distribution.Limits) error {
+func checkPublisherPolicy(path string, digest framevalue.Digest, limits distribution.Limits) error {
 	data, err := localfile.ReadRegular(path, limits.MaxManifestBytes)
 	if err != nil {
 		return err
 	}
 	var policy publisherPolicy
-	if err = value.DecodeValue(data, &policy, "publisher policy"); err != nil {
+	if err = framevalue.DecodeValue(data, &policy, "publisher policy"); err != nil {
 		return errors.Join(frame.ErrInvalid, err)
 	}
 	if !slices.Contains(policy.Archives, digest) {

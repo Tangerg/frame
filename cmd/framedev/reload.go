@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type reloadPhase string
@@ -41,7 +41,7 @@ const (
 )
 
 type observedReload struct {
-	revision value.Digest
+	revision framevalue.Digest
 	run      func(*development, *reloadOperation) (reloadPhase, error)
 }
 
@@ -49,14 +49,14 @@ type reloadView struct {
 	ID                string                `json:"id"`
 	Complete          bool                  `json:"complete"`
 	Phase             reloadPhase           `json:"phase"`
-	ObservedInputs    value.Digest          `json:"observedInputs"`
+	ObservedInputs    framevalue.Digest     `json:"observedInputs"`
 	Toolchain         buildToolchain        `json:"toolchain"`
-	Release           value.Digest          `json:"release,omitzero"`
-	ClientDigest      value.Digest          `json:"clientDigest,omitzero"`
+	Release           framevalue.Digest     `json:"release,omitzero"`
+	ClientDigest      framevalue.Digest     `json:"clientDigest,omitzero"`
 	Commit            framehost.CommitState `json:"commit,omitempty"`
 	OriginalInstances []string              `json:"originalInstances,omitempty"`
 	OriginalRealm     framehost.RealmID     `json:"originalRealm,omitempty"`
-	Result            *value.JSON           `json:"result,omitempty"`
+	Result            *framevalue.JSON      `json:"result,omitempty"`
 	Error             string                `json:"error,omitempty"`
 }
 

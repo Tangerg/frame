@@ -7,14 +7,14 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type Report struct {
-	Label  string       `json:"label"`
-	Bytes  int          `json:"bytes"`
-	Lines  int          `json:"lines"`
-	Digest value.Digest `json:"digest"`
+	Label  string            `json:"label"`
+	Bytes  int               `json:"bytes"`
+	Lines  int               `json:"lines"`
+	Digest framevalue.Digest `json:"digest"`
 }
 
 const (
@@ -79,7 +79,7 @@ func (c *Contracts) Unit() process.Unit {
 				if input != "" && !strings.HasSuffix(input, "\n") {
 					lines++
 				}
-				return Report{Label: label, Bytes: len(input), Lines: lines, Digest: value.Hash([]byte(input))}, nil
+				return Report{Label: label, Bytes: len(input), Lines: lines, Digest: framevalue.Hash([]byte(input))}, nil
 			})
 			if err != nil {
 				return process.Prepared{}, err

@@ -7,14 +7,14 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestRealmProtectionReadsOnlyOpenApprovalsOfRegisteredRealms(t *testing.T) {
 	store, _, admission := testStore(t)
 	ctx := t.Context()
 	for _, realm := range []framehost.RealmID{"destroyed", "resident"} {
-		state, err := store.RegisterRealm(ctx, RealmCredential{ID: realm, OperationID: string(realm), ResumeVerifier: value.Hash([]byte(realm))})
+		state, err := store.RegisterRealm(ctx, RealmCredential{ID: realm, OperationID: string(realm), ResumeVerifier: framevalue.Hash([]byte(realm))})
 		testcheck.NoError(t, err)
 		testcheck.Equal(t, state, framehost.Committed, "register Realm")
 	}
@@ -55,7 +55,7 @@ func TestRealmProtectionReadsOnlyOpenApprovalsOfRegisteredRealms(t *testing.T) {
 		len(protection.Uses) != 2 || protection.Uses[0].ID != "use-pending" || protection.Uses[1].ID != "use-resident" {
 		t.Fatalf("unexpected Realm protection: %+v", protection)
 	}
-	_, err = store.db.ExecContext(ctx, `UPDATE frame_attempts SET request_digest=? WHERE id='pending'`, value.Hash([]byte("corrupt")))
+	_, err = store.db.ExecContext(ctx, `UPDATE frame_attempts SET request_digest=? WHERE id='pending'`, framevalue.Hash([]byte("corrupt")))
 	testcheck.NoError(t, err)
 	_, err = store.DestroyedRealmAttempts(ctx)
 	testcheck.Error(t, err, "destruction recovery used invalid approval")

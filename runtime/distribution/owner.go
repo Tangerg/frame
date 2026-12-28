@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -167,14 +167,14 @@ func (s *storeAuthority) releaseIfDrainedLocked() {
 }
 
 // Without the check, a zero digest names the directory of the Store.
-func releaseName(digest value.Digest) (string, error) {
+func releaseName(digest framevalue.Digest) (string, error) {
 	if err := digest.Validate(); err != nil {
 		return "", fmt.Errorf("%w: a stored release has a digest: %w", frame.ErrInvalid, err)
 	}
 	return digest.String(), nil
 }
 
-func (s *storeAuthority) openRelease(digest value.Digest) (*os.Root, error) {
+func (s *storeAuthority) openRelease(digest framevalue.Digest) (*os.Root, error) {
 	name, err := releaseName(digest)
 	if err != nil {
 		return nil, err

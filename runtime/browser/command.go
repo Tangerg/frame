@@ -8,7 +8,7 @@ import (
 	"github.com/Tangerg/frame/internal/operation"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type creation interface {
@@ -43,7 +43,7 @@ type command struct {
 	end  context.CancelFunc
 
 	mu      sync.Mutex
-	request value.Digest
+	request framevalue.Digest
 	attempt *operation.Completion[creation]
 }
 
@@ -57,7 +57,7 @@ var (
 	errCommandInterrupted = fmt.Errorf("%w: the command was interrupted", framehost.ErrUnavailable)
 )
 
-func (c *command) perform(ctx context.Context, request value.Digest, create func(context.Context) (creation, error)) (creation, error) {
+func (c *command) perform(ctx context.Context, request framevalue.Digest, create func(context.Context) (creation, error)) (creation, error) {
 	for {
 		attempt, begun, err := c.claim(request)
 		if err != nil {
@@ -73,7 +73,7 @@ func (c *command) perform(ctx context.Context, request value.Digest, create func
 	}
 }
 
-func (c *command) claim(request value.Digest) (attempt *operation.Completion[creation], begun bool, err error) {
+func (c *command) claim(request framevalue.Digest) (attempt *operation.Completion[creation], begun bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {

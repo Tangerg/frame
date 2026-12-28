@@ -2,7 +2,7 @@ package browser_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -15,7 +15,7 @@ import (
 	"github.com/Tangerg/frame/runtime/browser"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func (e *bridgeEnvironment) command() browser.CommandID {
@@ -242,13 +242,13 @@ func interruptDecoder(interrupt func()) { decoderInterruption.Store(&interrupt) 
 
 func (interruptibleMetadata) JSONSchemaModel() any { return testMetadata{} }
 
-func (m interruptibleMetadata) MarshalJSON() ([]byte, error) { return json.Marshal(testMetadata(m)) }
+func (m interruptibleMetadata) MarshalJSON() ([]byte, error) { return jsonv1.Marshal(testMetadata(m)) }
 
 func (m *interruptibleMetadata) UnmarshalJSON(raw []byte) error {
 	if interrupt := decoderInterruption.Swap(nil); interrupt != nil {
 		(*interrupt)()
 	}
-	return json.Unmarshal(raw, (*testMetadata)(m))
+	return jsonv1.Unmarshal(raw, (*testMetadata)(m))
 }
 
 func openInterruptiblePublication(t *testing.T) (*bridgeEnvironment, browser.PublicationRequest) {
@@ -257,7 +257,7 @@ func openInterruptiblePublication(t *testing.T) (*bridgeEnvironment, browser.Pub
 	point, err := frame.NewPoint[interruptibleMetadata, browser.Object]("test.interruptible", "1")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.Register(point))
-	e.plugin, err = frame.Define(frame.Definition{Revision: value.Hash([]byte("interruptible-publication")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+	e.plugin, err = frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("interruptible-publication")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 		ID: "view", Profile: frame.BrowserJS,
 		Exports: []frame.ExportDeclaration{{Name: "preview", Contract: e.first.Ref()}, {Name: "interruptible", Contract: point.Ref()}},
 	}}}})

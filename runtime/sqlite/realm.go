@@ -7,7 +7,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 // RealmCredential identifies a Realm and verifies its resume token, which is
@@ -15,7 +15,7 @@ import (
 type RealmCredential struct {
 	ID             framehost.RealmID
 	OperationID    string
-	ResumeVerifier value.Digest
+	ResumeVerifier framevalue.Digest
 }
 
 // RegisterRealm also reports whether the write committed, because a call that

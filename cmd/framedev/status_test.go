@@ -17,7 +17,7 @@ import (
 	"github.com/Tangerg/frame/runtime/retirement"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
@@ -27,7 +27,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 	schema := sqlite.OwnerSchema{
 		ID:         ownerID,
 		Statements: []string{`CREATE TABLE retained_documents (installation TEXT PRIMARY KEY, release TEXT)`},
-		References: func(ctx context.Context, read sqlite.Reader, id frame.InstallationID) ([]value.Digest, error) {
+		References: func(ctx context.Context, read sqlite.Reader, id frame.InstallationID) ([]framevalue.Digest, error) {
 			if unavailable {
 				return nil, retentionUnavailable
 			}
@@ -36,9 +36,9 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 				return nil, err
 			}
 			defer rows.Close()
-			var releases []value.Digest
+			var releases []framevalue.Digest
 			for rows.Next() {
-				var release value.Digest
+				var release framevalue.Digest
 				if err := rows.Scan(&release); err != nil {
 					return nil, err
 				}
@@ -90,7 +90,7 @@ func TestStatusJoinsTheOriginalUseAndItsDurableBusinessHolder(t *testing.T) {
 		Owner: frame.NewLifetime(ctx), Scope: scope,
 	})
 	testcheck.NoError(t, err)
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("replacement")), Units: []frame.Unit{provider}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("replacement")), Units: []frame.Unit{provider}})
 	testcheck.NoError(t, err)
 	replacement := framehost.InstallationConfig{ID: expected.ID, Plugin: plugin, Enabled: true}
 	_, refused := d.host.Update(ctx, expected, replacement)
@@ -212,7 +212,7 @@ func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development 
 
 func installForStatus(t *testing.T, h framehost.Host, id frame.InstallationID, unit frame.Unit) framehost.InstallationRecord {
 	t.Helper()
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(id)), Units: []frame.Unit{unit}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(id)), Units: []frame.Unit{unit}})
 	testcheck.NoError(t, err)
 	record, err := h.Install(t.Context(), framehost.InstallationConfig{ID: id, Plugin: plugin, Enabled: true})
 	testcheck.NoError(t, err)

@@ -14,7 +14,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	modernc "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -234,7 +234,7 @@ func TestIndependentWriterCanCancelWhileAnotherOwnerHoldsTheSlot(t *testing.T) {
 	}))
 }
 
-func noSchemaReferences(context.Context, sqlite.Reader, frame.InstallationID) ([]value.Digest, error) {
+func noSchemaReferences(context.Context, sqlite.Reader, frame.InstallationID) ([]framevalue.Digest, error) {
 	return nil, nil
 }
 
@@ -264,8 +264,8 @@ func TestBusinessOwnerCannotEraseExecutionProtection(t *testing.T) {
 	store, admission := schemaOwnerStore(t, sqlite.OwnerSchema{ID: "documents", References: noSchemaReferences})
 	owner, err := store.Owner("documents")
 	testcheck.NoError(t, err)
-	source := frame.UnitRef{InstallationID: "provider", Release: value.Hash(nil), UnitID: "main"}
-	units := []framehost.UnitBinding{{Source: source, Configuration: value.Hash(nil)}}
+	source := frame.UnitRef{InstallationID: "provider", Release: framevalue.Hash(nil), UnitID: "main"}
+	units := []framehost.UnitBinding{{Source: source, Configuration: framevalue.Hash(nil)}}
 	_, err = store.RecordAttempt(t.Context(), framehost.Attempt{ID: "running", Epoch: store.Epoch(), Source: source, Units: units, Realm: "realm", Profile: frame.LocalProcess, Scope: "scope", ScopeGeneration: 1, Generation: 1})
 	testcheck.NoError(t, err)
 	err = owner.Update(t.Context(), func(ctx context.Context, tx sqlite.Executor) error {
@@ -411,7 +411,7 @@ func TestInstallationProjectionUsesItsOriginalSchemaOwner(t *testing.T) {
 			host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 			testcheck.NoError(t, err)
 			defer host.Close(context.Background())
-			plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+			plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 			testcheck.NoError(t, err)
 			_, err = host.Install(t.Context(), framehost.InstallationConfig{ID: "plugin", Plugin: plugin})
 			if !allowed {

@@ -13,7 +13,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func BenchmarkNodeReverseQuery(b *testing.B) {
@@ -21,7 +21,7 @@ func BenchmarkNodeReverseQuery(b *testing.B) {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			ctx := b.Context()
 			env := newNodeEnvironment(b, ctx)
-			input, err := value.EncodeJSON(strings.Repeat("x", size))
+			input, err := framevalue.EncodeJSON(strings.Repeat("x", size))
 			testcheck.NoError(b, err)
 			query := queryInvocation(b, "probe", input)
 			b.SetBytes(int64(size))
@@ -49,7 +49,7 @@ func BenchmarkNodeSlowStreamCancellation(b *testing.B) {
 	ctx := b.Context()
 	env := newNodeEnvironment(b, ctx)
 	env.original.streamJoined = make(chan struct{}, 1)
-	input, err := value.EncodeJSON("cancel after first chunk")
+	input, err := framevalue.EncodeJSON("cancel after first chunk")
 	testcheck.NoError(b, err)
 	query := queryInvocation(b, "read", input)
 	var firstChunk, cancelJoin time.Duration
@@ -61,7 +61,7 @@ func BenchmarkNodeSlowStreamCancellation(b *testing.B) {
 				started := time.Now()
 				var canceled time.Time
 				chunks := 0
-				_, err := service.Stream(call, query, func(context.Context, value.JSON) error {
+				_, err := service.Stream(call, query, func(context.Context, framevalue.JSON) error {
 					chunks++
 					firstChunk += time.Since(started)
 					time.Sleep(consumerHold)

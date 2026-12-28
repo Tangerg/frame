@@ -8,7 +8,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type SubmissionID struct {
@@ -20,7 +20,7 @@ type SubmissionID struct {
 type Settlement struct {
 	ID       SubmissionID          `json:"id"`
 	State    framehost.CommitState `json:"state"`
-	Digest   value.Digest          `json:"digest"`
+	Digest   framevalue.Digest     `json:"digest"`
 	Evidence []byte                `json:"evidence,omitempty"`
 }
 
@@ -68,7 +68,7 @@ func (o Owner) PrepareUnder(ctx context.Context, request []byte) (SubmissionID, 
 		if err := tx.QueryRowContext(ctx, `UPDATE frame_owners SET issued_through=issued_through+1 WHERE id=? RETURNING issued_through`, o.id).Scan(&id.Sequence); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state) VALUES(?,?,?,?,?)`, o.id, id.Sequence, value.Hash(request), request, submissionPrepared)
+		_, err = tx.ExecContext(ctx, `INSERT INTO frame_submissions(owner_id,sequence,digest,request,state) VALUES(?,?,?,?,?)`, o.id, id.Sequence, framevalue.Hash(request), request, submissionPrepared)
 		return err
 	}, nil)
 	if state == framehost.CommitIndeterminate {

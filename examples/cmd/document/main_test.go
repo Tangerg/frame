@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"flag"
 	"io"
@@ -112,7 +112,7 @@ func TestCommandsObserveTheOriginalTaskAcrossReopening(t *testing.T) {
 		args := append(append([]string(nil), arguments...), "-command", string(sample.command))
 		testcheck.NoError(t, run(t.Context(), args, &output))
 		var task document.Task
-		testcheck.NoError(t, json.Unmarshal(output.Bytes(), &task))
+		testcheck.NoError(t, jsonv1.Unmarshal(output.Bytes(), &task))
 		if task.Definition.ID != "original-task" || task.State != sample.state {
 			t.Fatalf("%s changed task identity or state: %#v", sample.command, task)
 		}

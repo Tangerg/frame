@@ -9,7 +9,7 @@ import (
 	"os"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
@@ -41,12 +41,12 @@ func (g wasiGuest) bind(ctx context.Context, runtime wazero.Runtime, compiled wa
 	return (wasiCommand{runtime, compiled, config, outputBytes}).execute, nil
 }
 
-func (w wasiCommand) execute(ctx context.Context, input []byte) (_ value.JSON, err error) {
+func (w wasiCommand) execute(ctx context.Context, input []byte) (_ framevalue.JSON, err error) {
 	output := limitedOutput{maximum: w.outputBytes}
 	config := w.config.WithStdin(bytes.NewReader(input)).WithStdout(&output)
 	instance, err := w.runtime.InstantiateModule(ctx, w.module, config)
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	defer func() { err = errors.Join(err, instance.Close(context.Background())) }()
 	_, err = instance.ExportedFunction(wasiEntry).Call(ctx)
@@ -54,10 +54,10 @@ func (w wasiCommand) execute(ctx context.Context, input []byte) (_ value.JSON, e
 		err = nil
 	}
 	if output.exceeded {
-		return value.JSON{}, errors.Join(errGuestOutputLimit, err)
+		return framevalue.JSON{}, errors.Join(errGuestOutputLimit, err)
 	}
 	if err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	return guestJSON(output.data.Bytes())
 }

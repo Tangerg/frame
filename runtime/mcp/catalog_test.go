@@ -3,7 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -23,7 +23,7 @@ import (
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/runtime/transport"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
@@ -53,7 +53,7 @@ func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, 
 	}
 	prepared := errors.New("catalog preparation observed")
 	plugin, err := frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("catalog-admission")),
+		Revision: framevalue.Hash([]byte("catalog-admission")),
 		Units: []frame.Unit{{
 			Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo, Exports: declarations},
 			Setup: func(ctx context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
@@ -213,15 +213,15 @@ func TestToolsPrepareRetainsSharedViewsAndRemoteRequirements(t *testing.T) {
 						return err
 					}
 					server := sdk.NewServer(&sdk.Implementation{Name: "shared-tools", Version: "1"}, nil)
-					server.AddTool(&sdk.Tool{Name: "read", InputSchema: json.RawMessage(inputSchema), OutputSchema: json.RawMessage(outputSchema), Annotations: &sdk.ToolAnnotations{ReadOnlyHint: readOnly}},
+					server.AddTool(&sdk.Tool{Name: "read", InputSchema: jsonv1.RawMessage(inputSchema), OutputSchema: jsonv1.RawMessage(outputSchema), Annotations: &sdk.ToolAnnotations{ReadOnlyHint: readOnly}},
 						func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-							return &sdk.CallToolResult{StructuredContent: json.RawMessage(`{"n":1}`), Content: []sdk.Content{&sdk.TextContent{Text: "shared result"}}}, nil
+							return &sdk.CallToolResult{StructuredContent: jsonv1.RawMessage(`{"n":1}`), Content: []sdk.Content{&sdk.TextContent{Text: "shared result"}}}, nil
 						})
 					values, err := connectPreparedCatalog(t, ctx, connection, server)
 					if err != nil {
 						return err
 					}
-					input, err := value.ParseJSON([]byte(`{}`))
+					input, err := framevalue.ParseJSON([]byte(`{}`))
 					if err != nil {
 						return err
 					}
@@ -286,7 +286,7 @@ func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Serve
 
 func catalogInvocation(t *testing.T, method frame.Method) frame.Invocation {
 	t.Helper()
-	input, err := value.ParseJSON([]byte(`{}`))
+	input, err := framevalue.ParseJSON([]byte(`{}`))
 	testcheck.NoError(t, err)
 	var invocation frame.Invocation
 	if method.Kind() == frame.Command {
@@ -318,7 +318,7 @@ func TestToolsRejectImplicitCatalogRefreshAfterBinding(t *testing.T) {
 							return &sdk.ListToolsResult{NextCursor: fmt.Sprint(page)}, nil
 						}
 						changed := *tool
-						changed.InputSchema = json.RawMessage(`{"type":"object","properties":{"region":{"type":"string","x-mcp-header":"Region"}}}`)
+						changed.InputSchema = jsonv1.RawMessage(`{"type":"object","properties":{"region":{"type":"string","x-mcp-header":"Region"}}}`)
 						return &sdk.ListToolsResult{Tools: []*sdk.Tool{&changed}}, nil
 					}
 					return next(ctx, name, request)
@@ -360,7 +360,7 @@ func TestToolsDiscoveryStillHonorsCatalogBudget(t *testing.T) {
 				server := sdk.NewServer(&sdk.Implementation{Name: "bounded-catalog", Version: "1"}, nil)
 				server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 					calls.Add(1)
-					return &sdk.CallToolResult{StructuredContent: json.RawMessage(`{"accepted":true}`)}, nil
+					return &sdk.CallToolResult{StructuredContent: jsonv1.RawMessage(`{"accepted":true}`)}, nil
 				})
 				server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 					return func(ctx context.Context, name string, request sdk.Request) (sdk.Result, error) {
@@ -408,7 +408,7 @@ func TestInstallToolArchive(t *testing.T) {
 	defer host.Close(ctx)
 	driver, err := managed.New(managed.Config{Supervisor: client, Host: host, Source: fixtureSource{}, CloseTimeout: time.Second, MaxFrameBytes: 1024, Protocol: Tools(ToolConfig{MaxCatalogPages: 1})})
 	testcheck.NoError(t, err)
-	store, err := distribution.Open(distribution.Config{Directory: t.TempDir(), Admission: gate, Trust: func(context.Context, distribution.Source, distribution.Release) error { return nil }, Retained: func(context.Context, value.Digest) (bool, error) { return false, nil }})
+	store, err := distribution.Open(distribution.Config{Directory: t.TempDir(), Admission: gate, Trust: func(context.Context, distribution.Source, distribution.Release) error { return nil }, Retained: func(context.Context, framevalue.Digest) (bool, error) { return false, nil }})
 	testcheck.NoError(t, err)
 	defer store.Close(ctx)
 	root := t.TempDir()
@@ -429,7 +429,7 @@ func TestInstallToolArchive(t *testing.T) {
 			testcheck.NoError(t, err)
 			path := filepath.Join(t.TempDir(), "plugin.zip")
 			testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
-			digest := value.Hash(archive.Bytes())
+			digest := framevalue.Hash(archive.Bytes())
 			lease, err := store.ImportArchive(ctx, path, new(digest), nil)
 			testcheck.NoError(t, err)
 			defer func() {

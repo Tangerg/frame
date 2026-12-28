@@ -1,7 +1,7 @@
 package buildcheck
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"sync"
 )
@@ -67,7 +67,7 @@ func (p Patch) ExpectedRevision() uint64 {
 func (p Patch) Text() string { return p.text }
 
 func (p Patch) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
+	return jsonv1.Marshal(struct {
 		ExpectedRevision uint64 `json:"expectedRevision"`
 		Text             string `json:"text"`
 	}{ExpectedRevision: p.ExpectedRevision(), Text: p.Text()})

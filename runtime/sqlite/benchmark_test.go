@@ -8,7 +8,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func BenchmarkSQLiteAuthority(b *testing.B) {
@@ -17,7 +17,7 @@ func BenchmarkSQLiteAuthority(b *testing.B) {
 		schema := OwnerSchema{
 			ID:         "counter",
 			Statements: []string{`CREATE TABLE benchmark_counter (id INTEGER PRIMARY KEY, value INTEGER NOT NULL)`},
-			References: func(context.Context, Reader, frame.InstallationID) ([]value.Digest, error) { return nil, nil },
+			References: func(context.Context, Reader, frame.InstallationID) ([]framevalue.Digest, error) { return nil, nil },
 		}
 		store, err := Open(ctx, Config{Path: filepath.Join(b.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission(), Owners: []OwnerSchema{schema}})
 		testcheck.NoError(b, err)

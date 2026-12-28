@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +28,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func application(t *testing.T) (document.App, document.Config, context.Context) {
@@ -80,7 +80,7 @@ func TestTaskStorageBindsIdentityAndOutcomeToTheOriginalRun(t *testing.T) {
 	testcheck.NoError(t, err)
 	orphan := queued.Definition
 	orphan.ID = "alias"
-	encoded, err := json.Marshal(orphan)
+	encoded, err := jsonv1.Marshal(orphan)
 	testcheck.NoError(t, err)
 	err = owner.Update(ctx, func(ctx context.Context, tx sqlite.Executor) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO document_tasks(definition,state) VALUES(?,?)`, encoded, document.Queued)
@@ -126,7 +126,7 @@ func TestRecoveryReadsExecutionEvidenceInsideAdmission(t *testing.T) {
 	unit := record.Unit("converter")
 	attempt := framehost.Attempt{
 		ID: "pending", Epoch: app.Store().Epoch(), Source: unit,
-		Units:   []framehost.UnitBinding{{Source: unit, Configuration: value.Hash(nil)}},
+		Units:   []framehost.UnitBinding{{Source: unit, Configuration: framevalue.Hash(nil)}},
 		Profile: frame.LocalProcess, Realm: "workbench", Scope: "workbench", ScopeGeneration: 1, Generation: 1,
 	}
 	_, err := app.Store().RecordAttempt(ctx, attempt)
@@ -157,11 +157,11 @@ func TestForgottenPagesLetTheNextStartAcceptTasks(t *testing.T) {
 	unit := preview.Unit("preview")
 	openPage := func(app document.App, realm framehost.RealmID) {
 		t.Helper()
-		_, err := app.Store().RegisterRealm(ctx, sqlite.RealmCredential{ID: realm, OperationID: string(realm), ResumeVerifier: value.Hash(nil)})
+		_, err := app.Store().RegisterRealm(ctx, sqlite.RealmCredential{ID: realm, OperationID: string(realm), ResumeVerifier: framevalue.Hash(nil)})
 		testcheck.NoError(t, err)
 		_, err = app.Store().RecordAttempt(ctx, framehost.Attempt{
 			ID: "preview-" + string(realm), Epoch: app.Store().Epoch(), Source: unit,
-			Units:   []framehost.UnitBinding{{Source: unit, Configuration: value.Hash(nil)}},
+			Units:   []framehost.UnitBinding{{Source: unit, Configuration: framevalue.Hash(nil)}},
 			Profile: frame.BrowserJS, Realm: string(realm), Scope: "workbench", ScopeGeneration: 1, Generation: 1,
 		})
 		testcheck.NoError(t, err)
@@ -187,7 +187,7 @@ func TestForgottenPagesLetTheNextStartAcceptTasks(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	var failure document.APIFailure
-	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
+	testcheck.NoError(t, jsonv1.Unmarshal(response.Body.Bytes(), &failure))
 	testcheck.Equal(t, failure.Code, document.FailurePreviewUnreleased, "task while pages of an earlier start still owe their release")
 
 	testcheck.ErrorIs(t, reopened.ForgetPages(ctx, "open"), framehost.ErrRecoveryRequired, "the open page was forgotten as well")
@@ -234,7 +234,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	var started document.ConverterUpdateView
-	if err := json.Unmarshal(response.Body.Bytes(), &started); err != nil || response.Code != http.StatusOK || started.ID != updateID {
+	if err := jsonv1.Unmarshal(response.Body.Bytes(), &started); err != nil || response.Code != http.StatusOK || started.ID != updateID {
 		t.Fatalf("converter HTTP response lost the operation: %d %s (%v)", response.Code, response.Body, err)
 	}
 	refused := waitConverterUpdate(t, ctx, app, updateID, document.ConverterBlocked)
@@ -492,9 +492,9 @@ func TestHTTPDistinguishesCredentialsAndMissingTasks(t *testing.T) {
 		h.ServeHTTP(response, req)
 		var body struct {
 			Code string
-			Task json.RawMessage
+			Task jsonv1.RawMessage
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Code != tc.code || len(body.Task) != 0 || response.Code != tc.status {
+		if err := jsonv1.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Code != tc.code || len(body.Task) != 0 || response.Code != tc.status {
 			t.Fatal(response.Body, err)
 		}
 	}
@@ -519,7 +519,7 @@ func TestHTTPLogsOnlyTheCausesThatItsAnswerHides(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		var failure document.APIFailure
-		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &failure))
+		testcheck.NoError(t, jsonv1.Unmarshal(response.Body.Bytes(), &failure))
 		testcheck.Equal(t, failure.Code, code, "failure code")
 		entry := log.String()
 		if (entry == "") != (cause == "") || !strings.Contains(entry, cause) {
@@ -556,7 +556,7 @@ func TestHTTPQueryPreservesOriginalTaskIdentity(t *testing.T) {
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 			var task document.TaskView
-			if err := json.Unmarshal(response.Body.Bytes(), &task); err != nil || response.Code != http.StatusOK || task.ID != id {
+			if err := jsonv1.Unmarshal(response.Body.Bytes(), &task); err != nil || response.Code != http.StatusOK || task.ID != id {
 				t.Fatalf("original task lookup: status %d, task %+v, error %v", response.Code, task, err)
 			}
 			testcheck.NoError(t, app.Cancel(ctx, id))
@@ -596,7 +596,7 @@ type queuePublisher struct {
 	capturing func()
 }
 
-func (p *queuePublisher) Identity() value.Digest {
+func (p *queuePublisher) Identity() framevalue.Digest {
 	if p.capturing != nil {
 		p.capturing()
 	}
@@ -703,13 +703,13 @@ func TestPublicationRunsTheHostOrderedValidatorBindings(t *testing.T) {
 	}
 }
 
-func (p *lostPublicationReply) Publish(ctx context.Context, command value.Digest, content io.Reader) (document.PublicationReceipt, error) {
+func (p *lostPublicationReply) Publish(ctx context.Context, command framevalue.Digest, content io.Reader) (document.PublicationReceipt, error) {
 	p.calls++
 	receipt, err := p.PublicationStore.Publish(ctx, command, content)
 	return receipt, errors.Join(io.ErrUnexpectedEOF, err)
 }
 
-func (p *lostPublicationReply) Receipt(ctx context.Context, command value.Digest) (document.PublicationReceipt, error) {
+func (p *lostPublicationReply) Receipt(ctx context.Context, command framevalue.Digest) (document.PublicationReceipt, error) {
 	receipt, err := p.PublicationStore.Receipt(ctx, command)
 	if err == nil && p.observeReply != nil {
 		receipt = p.observeReply(receipt)
@@ -751,7 +751,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		t.Helper()
 		response := get(app, "/api/tasks?"+taskQuery, token)
 		var view document.TaskView
-		if err := json.Unmarshal(response.Body.Bytes(), &view); err != nil || response.Code != http.StatusOK || view.ID != taskID {
+		if err := jsonv1.Unmarshal(response.Body.Bytes(), &view); err != nil || response.Code != http.StatusOK || view.ID != taskID {
 			t.Fatalf("task view status %d, task %+v, error %v", response.Code, view, err)
 		}
 		return view
@@ -808,8 +808,8 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	content, err := os.ReadFile(artifactPath)
 	testcheck.NoError(t, err)
 	published := observed.Result.Publication
-	result, err := json.Marshal(observed.Result)
-	if err != nil || published.Digest != value.Hash(content) || published.Bytes != int64(len(content)) ||
+	result, err := jsonv1.Marshal(observed.Result)
+	if err != nil || published.Digest != framevalue.Hash(content) || published.Bytes != int64(len(content)) ||
 		len(content) <= controlFrameBytes || len(result) >= controlFrameBytes || observed.Result.Converted.HTML != "" {
 		t.Fatalf("task result lost the external artifact or re-embedded its bytes: %v, %v", published, err)
 	}
@@ -874,7 +874,7 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 	base := t.TempDir()
 	path, moved := filepath.Join(base, "publications"), filepath.Join(base, "moved")
 	const id = "original-publication"
-	var command value.Digest
+	var command framevalue.Digest
 	withPublisher(path, func(app document.App, _ *document.PublicationStore) {
 		task, _, err := app.Queue(ctx, id, "hello.md")
 		testcheck.NoError(t, err)
@@ -903,7 +903,7 @@ func TestQueuedPublicationFollowsTheOriginalDirectory(t *testing.T) {
 func TestPublicationStoreFirstOpenEstablishesOneIdentity(t *testing.T) {
 	dir := t.TempDir()
 	start := make(chan struct{})
-	var identities [8]value.Digest
+	var identities [8]framevalue.Digest
 	var opens sync.WaitGroup
 	for i := range identities {
 		opens.Go(func() {
@@ -942,7 +942,7 @@ func TestCancelledPublicationKeepsPartialBytesPrivate(t *testing.T) {
 	defer publisher.Close()
 	before, err := os.ReadDir(dir)
 	testcheck.NoError(t, err)
-	id := value.Hash([]byte("original-publication"))
+	id := framevalue.Hash([]byte("original-publication"))
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	_, err = publisher.Publish(ctx, id, &cancelledArtifact{cancel: cancel})

@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +18,7 @@ import (
 	"github.com/Tangerg/frame/runtime/browser"
 	browserauthor "github.com/Tangerg/frame/runtime/browser/author"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type bootstrap struct {
@@ -54,13 +54,13 @@ type realmLocation struct {
 }
 
 type realmReply struct {
-	ID     uint32      `json:"id"`
-	Result *value.JSON `json:"result,omitempty"`
-	Error  string      `json:"error,omitempty"`
+	ID     uint32           `json:"id"`
+	Result *framevalue.JSON `json:"result,omitempty"`
+	Error  string           `json:"error,omitempty"`
 }
 
 type realmResult struct {
-	data *value.JSON
+	data *framevalue.JSON
 	err  error
 }
 type pendingRequest struct {
@@ -168,7 +168,7 @@ func (p *realmProcess) read(output *os.File, located *operation.Completion[realm
 	var location realmLocation
 	data, err := boundedio.ReadLine(reader, maximumRealmReplyBytes)
 	if err == nil {
-		err = value.DecodeValue(data, &location, "the first line of the Realm program")
+		err = framevalue.DecodeValue(data, &location, "the first line of the Realm program")
 	}
 	located.Complete(location, err)
 	for err == nil {
@@ -188,7 +188,7 @@ func (p *realmProcess) read(output *os.File, located *operation.Completion[realm
 
 func (p *realmProcess) deliver(data []byte) error {
 	var reply realmReply
-	if err := value.DecodeValue(data, &reply, "an answer of the Realm program"); err != nil {
+	if err := framevalue.DecodeValue(data, &reply, "an answer of the Realm program"); err != nil {
 		return err
 	}
 	p.mu.Lock()
@@ -213,7 +213,7 @@ func (p *realmProcess) deliver(data []byte) error {
 	return nil
 }
 
-func (p *realmProcess) request(ctx context.Context, method realmMethod) (*value.JSON, error) {
+func (p *realmProcess) request(ctx context.Context, method realmMethod) (*framevalue.JSON, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, frame.ContextError(ctx)
 	}
@@ -253,7 +253,7 @@ func (p *realmProcess) send(method realmMethod) (<-chan realmResult, error) {
 }
 
 func writeRealmRequest(output io.Writer, request any) error {
-	data, err := json.Marshal(request)
+	data, err := jsonv1.Marshal(request)
 	if err != nil {
 		return err
 	}

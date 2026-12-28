@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -132,7 +132,7 @@ func TestPendingAdmissionRecoveryHelper(t *testing.T) {
 	if os.Getenv("FRAME_ADMISSION_CRASH_STATE") == "settled" {
 		testcheck.NoError(t, e.bridge.SealRealm(e.ctx, e.credentials.Token))
 	}
-	testcheck.NoError(t, json.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan}))
+	testcheck.NoError(t, jsonv1.NewEncoder(os.Stdout).Encode(recoveryFixture{Credentials: e.credentials, Plan: plan}))
 	os.Exit(0)
 }
 
@@ -147,7 +147,7 @@ func TestReconstructedHostSettlesAPlanItNeverStarts(t *testing.T) {
 				t.Fatalf("helper: %v %s", err, output)
 			}
 			var fixture recoveryFixture
-			testcheck.NoError(t, json.Unmarshal(output, &fixture))
+			testcheck.NoError(t, jsonv1.Unmarshal(output, &fixture))
 			e := openBridge(t, path, true)
 			credentials, err := e.bridge.ResumeRealm(e.ctx, fixture.Credentials.Realm, fixture.Credentials.ResumeToken)
 			testcheck.NoError(t, err)
@@ -190,9 +190,9 @@ func (e *bridgeEnvironment) pendingUnit(id string) (browser.LocalPlan, <-chan er
 
 func controlReply(t *testing.T, bridge *browser.Bridge, token, method string, input any) *httptest.ResponseRecorder {
 	t.Helper()
-	encoded, err := json.Marshal(input)
+	encoded, err := jsonv1.Marshal(input)
 	testcheck.NoError(t, err)
-	body, err := json.Marshal(browser.HTTPEnvelope{Protocol: browser.Protocol, Method: method, Input: encoded})
+	body, err := jsonv1.Marshal(browser.HTTPEnvelope{Protocol: browser.Protocol, Method: method, Input: encoded})
 	testcheck.NoError(t, err)
 	request := httptest.NewRequest(http.MethodPost, "/control", bytes.NewReader(body))
 	request.Header.Set("Authorization", "Bearer "+token)
@@ -206,7 +206,7 @@ func TestPlanCapacityIsRefusedBeforeExposure(t *testing.T) {
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) {
 		config.MaxMessageBytes = messageBytes
 		config.PublicConfiguration = func(context.Context, framehost.Setup) ([]byte, error) {
-			return json.Marshal(strings.Repeat("x", 2*messageBytes))
+			return jsonv1.Marshal(strings.Repeat("x", 2*messageBytes))
 		}
 	})
 	_, done := e.beginUnitActivation("oversized")
@@ -226,7 +226,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 	e := openConfiguredBridge(t, filepath.Join(t.TempDir(), "state.sqlite"), true, func(config *browser.BridgeConfig) {
 		config.MaxMessageBytes = messageBytes
 		config.PublicConfiguration = func(context.Context, framehost.Setup) ([]byte, error) {
-			return json.Marshal(strings.Repeat("<", 600))
+			return jsonv1.Marshal(strings.Repeat("<", 600))
 		}
 	})
 	var last browser.Poll
@@ -241,7 +241,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 		var err error
 		last, err = e.bridge.Poll(e.ctx, e.credentials.Token, browser.PollRequest{})
 		testcheck.NoError(t, err)
-		encoded, err := json.Marshal(last)
+		encoded, err := jsonv1.Marshal(last)
 		if err != nil || len(encoded) > messageBytes {
 			t.Fatalf("complete poll cannot be transported: %d %v", len(encoded), err)
 		}
@@ -252,7 +252,7 @@ func TestCompletePendingProjectionReservesEncodedBytesAndReturnsCapacityOnReleas
 		testcheck.NoError(t, planErr)
 		e.plans = append(e.plans, plan)
 		if index == 0 {
-			encoded, err := json.Marshal(plan)
+			encoded, err := jsonv1.Marshal(plan)
 			testcheck.NoError(t, err)
 			limit = messageBytes/len(encoded) + 1
 		}

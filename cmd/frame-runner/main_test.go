@@ -13,7 +13,7 @@ import (
 
 	"github.com/Tangerg/frame/internal/runner"
 	"github.com/Tangerg/frame/internal/testcheck"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type shutdownDiagnostic struct{ observed chan string }
@@ -30,7 +30,7 @@ func shutdownChild(t *testing.T, runnerID string) runner.LaunchRequest {
 	testcheck.NoError(t, err)
 	return runner.LaunchRequest{
 		AttemptRef: runner.AttemptRef{AttemptID: "original-child", Epoch: 1, RunnerID: runnerID},
-		Command:    command, ExecutableDigest: value.Hash(program), Configuration: value.Hash([]byte("shutdown")),
+		Command:    command, ExecutableDigest: framevalue.Hash(program), Configuration: framevalue.Hash([]byte("shutdown")),
 	}
 }
 

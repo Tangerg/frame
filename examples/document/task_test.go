@@ -20,7 +20,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/retirement"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type shutdownWait struct {
@@ -136,7 +136,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 	app, config, ctx := application(t)
 	validating := make(chan struct{})
 	validator, err := frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("task-settlement-validator")),
+		Revision: framevalue.Hash([]byte("task-settlement-validator")),
 		Units: []frame.Unit{{
 			Declaration: frame.UnitDeclaration{
 				ID: "settlement", Profile: frame.NativeGo,
@@ -214,7 +214,7 @@ func installRunValidator(t *testing.T, app document.App, validate document.Valid
 func installDocumentValidator(t *testing.T, app document.App, metadata document.ValidatorMetadata, validate document.Validator) {
 	t.Helper()
 	const validatorExport = "validator"
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte(metadata.Name)), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(metadata.Name)), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: validatorExport, Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: validatorExport, Contract: app.Contracts().Validators.Ref()}}},
 		Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 			return []frame.ExportValue{frame.Offer(validatorExport, app.Contracts().Validators).Value(metadata, validate)}, nil
@@ -499,7 +499,7 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	t.Cleanup(unblock)
 	var consumerID string
 	plugin, err := frame.Define(frame.Definition{
-		Revision: value.Hash([]byte("document-update-consumer")),
+		Revision: framevalue.Hash([]byte("document-update-consumer")),
 		Units: []frame.Unit{{
 			Declaration: frame.UnitDeclaration{
 				ID: "consumer", Profile: frame.NativeGo,

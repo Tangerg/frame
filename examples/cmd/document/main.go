@@ -8,7 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -120,7 +120,7 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		if result.Definition.ID == "" {
 			return err
 		}
-		return errors.Join(err, json.NewEncoder(output).Encode(result))
+		return errors.Join(err, jsonv1.NewEncoder(output).Encode(result))
 	})
 }
 

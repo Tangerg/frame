@@ -2,7 +2,7 @@ package browser
 
 import (
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
@@ -24,14 +24,14 @@ func protocolIdentity(methods []controlMethod) (string, error) {
 		return method.name, operation{method.input.schema, method.output.schema, method.effect == mutates}
 	})
 	problems := lo.SliceToMap(controlProblems, func(p controlProblem) (string, problem) { return p.code, problem{p.status, p.refuses} })
-	contract, err := value.EncodeJSON(struct {
+	contract, err := framevalue.EncodeJSON(struct {
 		Methods       map[string]operation `json:"methods"`
 		Problems      map[string]problem   `json:"problems"`
 		Envelope      controlSchema        `json:"envelope"`
 		Problem       controlSchema        `json:"problem"`
 		MaxNameBytes  int                  `json:"maxNameBytes"`
 		DigestPattern string               `json:"digestPattern"`
-	}{operations, problems, value.SchemaFor[HTTPEnvelope], value.SchemaFor[HTTPProblem], frame.MaxNameBytes, value.DigestPattern()})
+	}{operations, problems, framevalue.SchemaFor[HTTPEnvelope], framevalue.SchemaFor[HTTPProblem], frame.MaxNameBytes, framevalue.DigestPattern()})
 	if err != nil {
 		return "", err
 	}

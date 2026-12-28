@@ -11,11 +11,11 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/internal/tsmodel"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestAuthorProjectionMatchesGoContractReferences(t *testing.T) {
-	base := frame.ContractRef{Name: "example.files", Version: "1", Digest: value.Hash([]byte("files")), Kind: frame.ServiceKind, Mode: frame.NativeMode}
+	base := frame.ContractRef{Name: "example.files", Version: "1", Digest: framevalue.Hash([]byte("files")), Kind: frame.ServiceKind, Mode: frame.NativeMode}
 	type sample struct {
 		Ref   frame.ContractRef `json:"ref"`
 		Valid bool              `json:"valid"`
@@ -37,9 +37,9 @@ func TestAuthorProjectionMatchesGoContractReferences(t *testing.T) {
 	ref.Version = "two words"
 	add(ref)
 	ref = base
-	ref.Digest = value.Hash([]byte("another"))
+	ref.Digest = framevalue.Hash([]byte("another"))
 	add(ref)
-	ref.Digest = value.Digest{}
+	ref.Digest = framevalue.Digest{}
 	add(ref)
 	for _, kind := range append(base.Kind.JSONSchemaEnum(), "other") {
 		for _, mode := range append(base.Mode.JSONSchemaEnum(), "other") {

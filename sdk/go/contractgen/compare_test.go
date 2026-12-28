@@ -11,7 +11,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func capability(t *testing.T, method frame.MethodDescriptor) frame.Capability {
@@ -34,8 +34,8 @@ func TestFiniteComparisonRequiresAConclusiveValidation(t *testing.T) {
 	}
 	batch := encode(ids)
 	unique := jsontext.Value(`{"type":"array","uniqueItems":true}`)
-	check, err := value.AdmitSchema(unique)
-	if err != nil || !errors.Is(check.Validate(batch), value.ErrLimit) {
+	check, err := framevalue.AdmitSchema(unique)
+	if err != nil || !errors.Is(check.Validate(batch), framevalue.ErrLimit) {
 		t.Fatal("fixture must reach the portable equality budget")
 	}
 	fixed := encode(map[string]any{"const": ids})

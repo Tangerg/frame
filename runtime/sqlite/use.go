@@ -8,7 +8,7 @@ import (
 
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func (s *storeAuthority) ApproveUse(ctx context.Context, approval framehost.UseApproval) (framehost.CommitState, error) {
@@ -50,7 +50,7 @@ func insertUse(ctx context.Context, tx Executor, approval framehost.UseApproval,
 			return fmt.Errorf("%w: the parent Use %s belongs to another epoch, execution, Realm or scope", frame.ErrInvalid, approval.ParentID)
 		}
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO frame_use_approvals(id,request,request_digest) VALUES(?,?,?)`, approval.ID, encoded, value.Hash(encoded))
+	_, err := tx.ExecContext(ctx, `INSERT INTO frame_use_approvals(id,request,request_digest) VALUES(?,?,?)`, approval.ID, encoded, framevalue.Hash(encoded))
 	return err
 }
 

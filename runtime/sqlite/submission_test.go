@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
@@ -35,7 +35,7 @@ func TestJointSubmissionRequiresTheOriginalLiveAdmission(t *testing.T) {
 			return err
 		}
 		settlement, err := owner.CommitUnder(ctx, id, request, func(ctx context.Context, tx Executor) ([]byte, error) {
-			_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('joint','converter',?,1)`, value.Hash([]byte("release")))
+			_, err := tx.ExecContext(ctx, `INSERT INTO documents VALUES('joint','converter',?,1)`, framevalue.Hash([]byte("release")))
 			return []byte("joint"), err
 		})
 		if err == nil && settlement.State != framehost.Committed {
@@ -177,7 +177,7 @@ func TestRejectedInstallationLeavesTheNextInstallationAdmissible(t *testing.T) {
 	h, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	defer h.Close(context.Background())
-	p, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	p, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	install := framehost.InstallationConfig{ID: "example", Plugin: p}
 	_, err = h.Install(t.Context(), install)
@@ -204,7 +204,7 @@ func TestInterruptedInstallationProjectionPreservesRollbackThroughHostRecovery(t
 	host, err := framehost.New(t.Context(), framehost.Config{Authority: store})
 	testcheck.NoError(t, err)
 	defer host.Close(context.Background())
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash(nil)})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash(nil)})
 	testcheck.NoError(t, err)
 	installation := framehost.InstallationConfig{ID: "example", Plugin: plugin}
 	for range 3 {

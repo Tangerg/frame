@@ -20,7 +20,7 @@ import (
 	"github.com/Tangerg/frame/internal/testcheck"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 func TestNodeProcessMatchesGoAdmission(t *testing.T) {
@@ -62,8 +62,8 @@ await serve({
 	goReplies := jsontext.NewDecoder(client)
 	nodeReplies := jsontext.NewDecoder(output)
 	type reply struct {
-		ID     string     `json:"id"`
-		Result value.JSON `json:"result"`
+		ID     string          `json:"id"`
+		Result framevalue.JSON `json:"result"`
 		Error  struct {
 			Code string `json:"code"`
 		} `json:"error"`
@@ -74,7 +74,7 @@ await serve({
 	contract, err := frame.NewPortableContract[frame.Service]("1", service)
 	testcheck.NoError(t, err)
 	source := frame.UnitRef{ReleaseRef: frame.ReleaseRef{
-		InstallationID: "example", Release: value.Hash(descriptor),
+		InstallationID: "example", Release: framevalue.Hash(descriptor),
 	}, UnitID: "provider"}.Export("upstream", contract.Ref())
 	prepare := func(offers any) any { return map[string]any{"imports": map[string]any{"providers": offers}} }
 	grant := prepare([]any{map[string]any{"handle": "bound", "source": source}})

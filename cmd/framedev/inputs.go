@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,7 +10,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame/internal/localfile"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const authorManifest = "package.json"
@@ -45,7 +45,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 			BuildInputs []string `json:"buildInputs"`
 		} `json:"framedev"`
 	}
-	if err := json.Unmarshal(manifest, &project); err != nil {
+	if err := jsonv1.Unmarshal(manifest, &project); err != nil {
 		return observedReload{}, fmt.Errorf("read %s: %w", manifestPath, err)
 	}
 
@@ -68,7 +68,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 			return observedReload{}, fmt.Errorf("build input %s: %w", root, err)
 		}
 	}
-	digest := value.NewDigester()
+	digest := framevalue.NewDigester()
 	for _, path := range slices.Sorted(maps.Keys(inputs)) {
 		input := inputs[path]
 		var data []byte

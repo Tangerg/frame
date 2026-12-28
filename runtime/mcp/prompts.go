@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -23,24 +23,24 @@ func approvePrompt(method frame.Method) (operation, error) {
 
 type prompt string
 
-func (p prompt) read(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (value.JSON, error) {
+func (p prompt) read(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (framevalue.JSON, error) {
 	var arguments map[string]string
 	if err := invocation.Input().Decode(&arguments); err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrContractMismatch, err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w", frame.ErrContractMismatch, err)
 	}
 	if err := frame.ContextError(ctx); err != nil {
-		return value.JSON{}, err
+		return framevalue.JSON{}, err
 	}
 	reply, err := session.GetPrompt(ctx, &sdk.GetPromptParams{Name: string(p), Arguments: arguments})
 	if err != nil {
-		return value.JSON{}, callError(ctx, err)
+		return framevalue.JSON{}, callError(ctx, err)
 	}
 	if reply.NeedsInput() {
-		return value.JSON{}, fmt.Errorf("%w: the prompt %q asked for more input", frame.ErrOutcomeUnknown, string(p))
+		return framevalue.JSON{}, fmt.Errorf("%w: the prompt %q asked for more input", frame.ErrOutcomeUnknown, string(p))
 	}
-	result, err := value.EncodeJSON(reply)
+	result, err := framevalue.EncodeJSON(reply)
 	if err != nil {
-		return value.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
+		return framevalue.JSON{}, fmt.Errorf("%w: %w", frame.ErrOutcomeUnknown, err)
 	}
 	return result, nil
 }

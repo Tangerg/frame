@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -63,7 +63,7 @@ func (c toolCatalog) discover(ctx context.Context, session *sdk.ClientSession) e
 }
 
 type toolSchema struct {
-	value  value.JSON
+	value  framevalue.JSON
 	export string
 }
 
@@ -81,18 +81,18 @@ func (r toolRequirements) admit(export string, method frame.Method, result ToolR
 		return fmt.Errorf("%w: method %s must not have a Target, because it calls the tool of the same name", frame.ErrContractMismatch, descriptor.Name)
 	}
 	var schema struct {
-		Type value.SchemaType `json:"type"`
+		Type framevalue.SchemaType `json:"type"`
 	}
-	if err := json.Unmarshal(descriptor.Input, &schema); err != nil || schema.Type != value.SchemaTypeObject {
+	if err := json.Unmarshal(descriptor.Input, &schema); err != nil || schema.Type != framevalue.SchemaTypeObject {
 		return fmt.Errorf("%w: the input of method %s must be an object, because it calls a tool", frame.ErrContractMismatch, descriptor.Name)
 	}
-	input, err := value.ParseJSON(descriptor.Input)
+	input, err := framevalue.ParseJSON(descriptor.Input)
 	if err != nil {
 		return err
 	}
 	required := toolRequirement{input: toolSchema{value: input, export: export}, readOnly: descriptor.Kind == frame.Query}
 	if result == StructuredResult {
-		output, err := value.ParseJSON(descriptor.Output)
+		output, err := framevalue.ParseJSON(descriptor.Output)
 		if err != nil {
 			return err
 		}
@@ -151,7 +151,7 @@ func (r toolRequirement) bind(tool *sdk.Tool) error {
 	return nil
 }
 
-func matchesSchema(declared value.JSON, advertised any) bool {
-	actual, err := value.EncodeJSON(advertised)
+func matchesSchema(declared framevalue.JSON, advertised any) bool {
+	actual, err := framevalue.EncodeJSON(advertised)
 	return err == nil && declared == actual
 }

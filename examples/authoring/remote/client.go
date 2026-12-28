@@ -9,7 +9,7 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/remote"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
 )
 
@@ -43,7 +43,7 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 		return nil, err
 	}
 	labelSlot := frame.Export(labelExport, contracts.labels)
-	attribution, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("author.remote.attribution/1")), Units: []frame.Unit{{
+	attribution, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("author.remote.attribution/1")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{
 			ID: attributionUnit, Profile: frame.NativeGo,
 			Exports: []frame.ExportDeclaration{labelSlot.Declaration()},
@@ -60,7 +60,7 @@ func Open(ctx context.Context, address string, credentials remote.ClientTLS, lab
 		return nil, err
 	}
 	provider := installed.Unit(attributionUnit).Export(labelExport, contracts.labels.Ref())
-	worker, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("author.remote.inspector/1")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
+	worker, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("author.remote.inspector/1")), Units: []frame.Unit{{Declaration: frame.UnitDeclaration{
 		ID: inspectorUnit, Profile: remote.Profile, Imports: []frame.ImportDeclaration{{Slot: attributionSlot, Contract: contracts.labels.Ref(), Fixed: []frame.ExportRef{provider}}}, Exports: []frame.ExportDeclaration{{Name: inspectionExport, Contract: contracts.reports.Ref()}},
 	}}}})
 	if err != nil {

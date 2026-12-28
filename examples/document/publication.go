@@ -14,31 +14,31 @@ import (
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type PublicationIntent struct {
-	Publisher value.Digest `json:"publisher"`
-	CommandID value.Digest `json:"commandId"`
+	Publisher framevalue.Digest `json:"publisher"`
+	CommandID framevalue.Digest `json:"commandId"`
 }
 
 type PublicationReceipt struct {
-	Digest value.Digest `json:"digest"`
-	Bytes  int64        `json:"bytes"`
+	Digest framevalue.Digest `json:"digest"`
+	Bytes  int64             `json:"bytes"`
 }
 
 var ErrPublicationRefused = errors.New("document: a document with diagnostics is not published")
 
 type Publisher interface {
-	Identity() value.Digest
-	Publish(context.Context, value.Digest, io.Reader) (PublicationReceipt, error)
-	Receipt(context.Context, value.Digest) (PublicationReceipt, error)
-	Open(context.Context, value.Digest) (io.ReadCloser, error)
+	Identity() framevalue.Digest
+	Publish(context.Context, framevalue.Digest, io.Reader) (PublicationReceipt, error)
+	Receipt(context.Context, framevalue.Digest) (PublicationReceipt, error)
+	Open(context.Context, framevalue.Digest) (io.ReadCloser, error)
 }
 
 type PublicationStore struct {
 	root     *os.Root
-	identity value.Digest
+	identity framevalue.Digest
 }
 
 func OpenPublicationStore(directory string) (*PublicationStore, error) {
@@ -64,13 +64,13 @@ func OpenPublicationStore(directory string) (*PublicationStore, error) {
 	return store, nil
 }
 
-func (s *PublicationStore) loadIdentity() (_ value.Digest, err error) {
+func (s *PublicationStore) loadIdentity() (_ framevalue.Digest, err error) {
 	const name = ".frame-publisher"
 	var seed [32]byte
 	file, _, err := openRegularIn(s.root, name)
 	if errors.Is(err, os.ErrNotExist) {
 		if _, err := rand.Read(seed[:]); err != nil {
-			return value.Digest{}, err
+			return framevalue.Digest{}, err
 		}
 		_, err = s.write(context.Background(), bytes.NewReader(seed[:]), func(staged string) error {
 			err := s.publish(staged, name)
@@ -80,28 +80,28 @@ func (s *PublicationStore) loadIdentity() (_ value.Digest, err error) {
 			return err
 		})
 		if err != nil {
-			return value.Digest{}, err
+			return framevalue.Digest{}, err
 		}
 		file, _, err = openRegularIn(s.root, name)
 	}
 	if err != nil {
-		return value.Digest{}, err
+		return framevalue.Digest{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	if _, err := io.ReadFull(file, seed[:]); err != nil {
-		return value.Digest{}, fmt.Errorf("document: read %s: %w", name, err)
+		return framevalue.Digest{}, fmt.Errorf("document: read %s: %w", name, err)
 	}
 	if err := requireEnd(file); err != nil {
-		return value.Digest{}, err
+		return framevalue.Digest{}, err
 	}
-	return value.Hash(seed[:]), s.confirmPublication(name)
+	return framevalue.Hash(seed[:]), s.confirmPublication(name)
 }
 
-func (s *PublicationStore) Identity() value.Digest { return s.identity }
+func (s *PublicationStore) Identity() framevalue.Digest { return s.identity }
 
 func (s *PublicationStore) Close() error { return s.root.Close() }
 
-func (s *PublicationStore) Publish(ctx context.Context, id value.Digest, content io.Reader) (PublicationReceipt, error) {
+func (s *PublicationStore) Publish(ctx context.Context, id framevalue.Digest, content io.Reader) (PublicationReceipt, error) {
 	if err := id.Validate(); err != nil {
 		return PublicationReceipt{}, err
 	}
@@ -132,7 +132,7 @@ func (s *PublicationStore) write(ctx context.Context, content io.Reader, commit 
 	return receipt, nil
 }
 
-func (s *PublicationStore) Open(ctx context.Context, id value.Digest) (io.ReadCloser, error) {
+func (s *PublicationStore) Open(ctx context.Context, id framevalue.Digest) (io.ReadCloser, error) {
 	if err := id.Validate(); err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (s *PublicationStore) Open(ctx context.Context, id value.Digest) (io.ReadCl
 	return file, nil
 }
 
-func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ PublicationReceipt, err error) {
+func (s *PublicationStore) Receipt(ctx context.Context, id framevalue.Digest) (_ PublicationReceipt, err error) {
 	file, err := s.Open(ctx, id)
 	if err != nil {
 		return PublicationReceipt{}, err
@@ -159,10 +159,10 @@ func (s *PublicationStore) Receipt(ctx context.Context, id value.Digest) (_ Publ
 	return receipt, s.confirmPublication(publicationFile(id))
 }
 
-func publicationFile(id value.Digest) string { return id.String() + ".html" }
+func publicationFile(id framevalue.Digest) string { return id.String() + ".html" }
 
 func measurePublication(ctx context.Context, output io.Writer, input io.Reader) (PublicationReceipt, error) {
-	digest := value.NewDigester()
+	digest := framevalue.NewDigester()
 	size, err := copyBounded(ctx, io.MultiWriter(output, digest), input, maximumConvertedHTMLBytes, nil)
 	if err != nil {
 		return PublicationReceipt{}, err
@@ -220,7 +220,7 @@ func (a App) readPublication(ctx context.Context, id string) (_ []byte, err erro
 }
 
 func (a App) stagePublication(ctx context.Context, task Task, epoch uint64, result TaskResult) error {
-	result.Publication = &PublicationReceipt{Digest: value.Hash([]byte(result.Converted.HTML)), Bytes: int64(len(result.Converted.HTML))}
+	result.Publication = &PublicationReceipt{Digest: framevalue.Hash([]byte(result.Converted.HTML)), Bytes: int64(len(result.Converted.HTML))}
 	result.Converted.HTML = ""
 	payload, err := encodeTaskResult(result)
 	if err != nil {

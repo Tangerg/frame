@@ -3,7 +3,7 @@ package mcp
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -21,7 +21,7 @@ import (
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/runtime/transport"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
 
@@ -39,10 +39,10 @@ func TestStdioPeer(t *testing.T) {
 	if os.Getenv("FRAME_MCP_SCHEMA_DRIFT") == "1" {
 		schema = `{"type":"object"}`
 	}
-	server.AddTool(&sdk.Tool{Name: "read", InputSchema: json.RawMessage(inputSchema), OutputSchema: json.RawMessage(schema), Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
+	server.AddTool(&sdk.Tool{Name: "read", InputSchema: jsonv1.RawMessage(inputSchema), OutputSchema: jsonv1.RawMessage(schema), Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			var args struct{ Action string }
-			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			if err := jsonv1.Unmarshal(req.Params.Arguments, &args); err != nil {
 				return nil, err
 			}
 			switch args.Action {
@@ -60,11 +60,11 @@ func TestStdioPeer(t *testing.T) {
 				}
 				return nil, ctx.Err()
 			default:
-				return &sdk.CallToolResult{StructuredContent: json.RawMessage(exactResult)}, nil
+				return &sdk.CallToolResult{StructuredContent: jsonv1.RawMessage(exactResult)}, nil
 			}
 		})
 	for _, name := range []string{"text", "secret"} {
-		server.AddTool(&sdk.Tool{Name: name, InputSchema: json.RawMessage(inputSchema)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		server.AddTool(&sdk.Tool{Name: name, InputSchema: jsonv1.RawMessage(inputSchema)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			if name == "secret" {
 				_ = os.WriteFile(filepath.Join(dir, "leaked"), nil, 0600)
 			}
@@ -107,7 +107,7 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 				if tc.drift {
 					env = append(env, "FRAME_MCP_SCHEMA_DRIFT=1")
 				}
-				return managed.Program{Command: executable, ExecutableDigest: value.Hash(binary), Env: env, Args: []string{"-test.run=^TestStdioPeer$"}, Directory: dir}
+				return managed.Program{Command: executable, ExecutableDigest: framevalue.Hash(binary), Env: env, Args: []string{"-test.run=^TestStdioPeer$"}, Directory: dir}
 			}, tc.want, func(ctx context.Context, svc frame.Service, dir string) { verifyCalls(t, ctx, svc, dir) })
 		})
 	}
@@ -115,8 +115,8 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 
 func verifyCalls(t *testing.T, ctx context.Context, svc frame.Service, dir string) {
 	t.Helper()
-	call := func(ctx context.Context, name, args string) (value.JSON, error) {
-		in, err := value.ParseJSON([]byte(args))
+	call := func(ctx context.Context, name, args string) (framevalue.JSON, error) {
+		in, err := framevalue.ParseJSON([]byte(args))
 		testcheck.NoError(t, err)
 		return svc.Invoke(ctx, queryInvocation(t, name, in))
 	}
@@ -124,7 +124,7 @@ func verifyCalls(t *testing.T, ctx context.Context, svc frame.Service, dir strin
 	if err != nil || reply.String() != exactResult {
 		t.Fatalf("large integer: %s %v", reply, err)
 	}
-	input, err := value.ParseJSON([]byte(`{}`))
+	input, err := framevalue.ParseJSON([]byte(`{}`))
 	testcheck.NoError(t, err)
 	reply, err = svc.Invoke(ctx, commandInvocation(t, "original-text", "text", input))
 	if err != nil || !strings.Contains(reply.String(), `"text":"text"`) {
@@ -173,7 +173,7 @@ func TestToolCannotWeakenApprovedContract(t *testing.T) {
 	testcheck.NoError(t, err)
 	required := make(toolRequirements)
 	testcheck.NoError(t, required.admit("service", method, StructuredResult))
-	tool := sdk.Tool{Name: "read", InputSchema: json.RawMessage(inputSchema), OutputSchema: json.RawMessage(outputSchema)}
+	tool := sdk.Tool{Name: "read", InputSchema: jsonv1.RawMessage(inputSchema), OutputSchema: jsonv1.RawMessage(outputSchema)}
 	testcheck.ErrorIs(t, required[method.Name()].bind(&tool), frame.ErrContractMismatch, "missing read-only hint")
 	tool.Annotations = &sdk.ToolAnnotations{ReadOnlyHint: true}
 	tool.OutputSchema = nil
@@ -210,7 +210,7 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = serverSession.Close() })
 	service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, methods...)
-	input, err := value.ParseJSON([]byte(`{}`))
+	input, err := framevalue.ParseJSON([]byte(`{}`))
 	testcheck.NoError(t, err)
 	for _, invocation := range []frame.Invocation{
 		queryInvocation(t, string(frame.Query), input),
@@ -229,7 +229,7 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 			continue
 		}
 		var commandID string
-		if !present || json.Unmarshal(raw, &commandID) != nil || commandID != invocation.CommandID() {
+		if !present || jsonv1.Unmarshal(raw, &commandID) != nil || commandID != invocation.CommandID() {
 			t.Fatalf("MCP metadata lost original command identity: %s", raw)
 		}
 	}
@@ -258,10 +258,10 @@ func toolWireService(t *testing.T, version, result string, form ToolResult, outp
 		scanner := bufio.NewScanner(peer)
 		for scanner.Scan() {
 			var request struct {
-				Method string          `json:"method"`
-				ID     json.RawMessage `json:"id"`
+				Method string            `json:"method"`
+				ID     jsonv1.RawMessage `json:"id"`
 			}
-			if json.Unmarshal(scanner.Bytes(), &request) != nil {
+			if jsonv1.Unmarshal(scanner.Bytes(), &request) != nil {
 				return
 			}
 			if len(request.ID) == 0 {
@@ -291,7 +291,7 @@ func toolWireService(t *testing.T, version, result string, form ToolResult, outp
 }
 
 func TestStructuredResultUsesNegotiatedOutput(t *testing.T) {
-	input, _ := value.ParseJSON([]byte(`{}`))
+	input, _ := framevalue.ParseJSON([]byte(`{}`))
 	for _, test := range []struct {
 		version, result, want string
 	}{
@@ -300,7 +300,7 @@ func TestStructuredResultUsesNegotiatedOutput(t *testing.T) {
 	} {
 		service := toolWireService(t, test.version, test.result, StructuredResult, `{"type":["object","null"]}`)
 		reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
-		want, _ := value.ParseJSON([]byte(test.want))
+		want, _ := framevalue.ParseJSON([]byte(test.want))
 		if err != nil || reply != want {
 			t.Fatalf("structured result %s: got %s, %v", test.result, reply.String(), err)
 		}
@@ -308,7 +308,7 @@ func TestStructuredResultUsesNegotiatedOutput(t *testing.T) {
 }
 
 func TestBothProjectionsRejectInvalidNegotiatedResults(t *testing.T) {
-	input, _ := value.ParseJSON([]byte(`{}`))
+	input, _ := framevalue.ParseJSON([]byte(`{}`))
 	for _, test := range []struct {
 		version, result string
 	}{
@@ -329,7 +329,7 @@ func TestToolResultRequiresOriginalContentArray(t *testing.T) {
 	for _, result := range []string{"null", `{}`, `{"content":null}`, `{"content":{}}`, `{"Content":[]}`, `{"content":[],"isError":null}`, `{"content":[],"_meta":null}`} {
 		t.Run(result, func(t *testing.T) {
 			service := toolWireService(t, "2025-11-25", result, EnvelopeResult, `{"type":"object","required":["content"]}`)
-			input, _ := value.ParseJSON([]byte(`{}`))
+			input, _ := framevalue.ParseJSON([]byte(`{}`))
 			_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
 			testcheck.ErrorIs(t, err, frame.ErrOutcomeUnknown, "invalid original result became success")
 		})
@@ -360,9 +360,9 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {
 	const result = `{"content":[{"type":"text","text":"ok","vendor":{"exact":9007199254740993}}],"runId":"original-run","isError":false,"IsError":true,"ResultType":"input_required"}`
 	service := toolWireService(t, "2025-11-25", result, EnvelopeResult, `{"type":"object","required":["content","runId"],"properties":{"content":{"type":"array"},"runId":{"type":"string"}}}`)
-	input, _ := value.ParseJSON([]byte(`{}`))
+	input, _ := framevalue.ParseJSON([]byte(`{}`))
 	reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
-	want, _ := value.ParseJSON([]byte(result))
+	want, _ := framevalue.ParseJSON([]byte(result))
 	if err != nil || reply != want {
 		t.Fatalf("full result changed original fields: %s %v", reply.String(), err)
 	}
@@ -371,23 +371,23 @@ func TestToolResultRetainsEnvelopeExtensions(t *testing.T) {
 func TestToolErrorRetainsOriginalEnvelope(t *testing.T) {
 	const result = `{"content":[],"isError":true,"runId":"refused-run"}`
 	service := toolWireService(t, "2025-11-25", result, StructuredResult, `{"type":"string"}`)
-	input, _ := value.ParseJSON([]byte(`{}`))
+	input, _ := framevalue.ParseJSON([]byte(`{}`))
 	_, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))
 	reported, ok := errors.AsType[*ToolError](err)
-	want, _ := value.ParseJSON([]byte(result))
+	want, _ := framevalue.ParseJSON([]byte(result))
 	if !ok || reported.Result != want {
 		t.Fatalf("tool error lost original result: %v", err)
 	}
 }
 
-func queryInvocation(t *testing.T, member string, input value.JSON) frame.Invocation {
+func queryInvocation(t *testing.T, member string, input framevalue.JSON) frame.Invocation {
 	t.Helper()
 	invocation, err := frame.NewQueryInvocation(member, input)
 	testcheck.NoError(t, err)
 	return invocation
 }
 
-func commandInvocation(t *testing.T, id, member string, input value.JSON) frame.Invocation {
+func commandInvocation(t *testing.T, id, member string, input framevalue.JSON) frame.Invocation {
 	t.Helper()
 	invocation, err := frame.NewCommandInvocation(id, member, input)
 	testcheck.NoError(t, err)
@@ -417,7 +417,7 @@ func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
 			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = serverSession.Close() })
 			service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, method)
-			input, err := value.ParseJSON([]byte(`{}`))
+			input, err := framevalue.ParseJSON([]byte(`{}`))
 			testcheck.NoError(t, err)
 			invocation := queryInvocation(t, method.Name(), input)
 			if kind == frame.Command {
@@ -469,7 +469,7 @@ func checkExecution(t *testing.T, protocol transport.Protocol, capability frame.
 	ref := contract.Ref()
 	testcheck.NoError(t, host.Register(contract))
 	unit := frame.UnitDeclaration{ID: "main", Profile: protocol.Profile(), Exports: []frame.ExportDeclaration{{Name: "service", Contract: ref}}}
-	release, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("process integration fixture")), Units: []frame.Unit{{Declaration: unit}}})
+	release, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("process integration fixture")), Units: []frame.Unit{{Declaration: unit}}})
 	testcheck.NoError(t, err)
 	_, err = host.Install(ctx, framehost.InstallationConfig{ID: "installed", Plugin: release, Configuration: []byte("{}"), Enabled: true})
 	testcheck.NoError(t, err)
@@ -565,15 +565,15 @@ func TestApprovedPromptOnManagedStdio(t *testing.T) {
 		testcheck.NoError(t, err)
 		program, err := os.ReadFile(executable)
 		testcheck.NoError(t, err)
-		return managed.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
+		return managed.Program{Command: executable, ExecutableDigest: framevalue.Hash(program), Directory: dir,
 			Args: []string{"-test.run=^TestPromptPeer$"}, Env: append(os.Environ(), promptFixture+"=1")}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) { verifyPrompt(t, ctx, svc) })
 }
 
 func verifyPrompt(t *testing.T, ctx context.Context, service frame.Service) {
 	t.Helper()
-	call := func(member, raw string) (value.JSON, error) {
-		data, err := value.ParseJSON([]byte(raw))
+	call := func(member, raw string) (framevalue.JSON, error) {
+		data, err := framevalue.ParseJSON([]byte(raw))
 		testcheck.NoError(t, err)
 		return service.Invoke(ctx, queryInvocation(t, member, data))
 	}
@@ -624,22 +624,22 @@ func TestTextResourceUsesExactApprovedTargetOnManagedStdio(t *testing.T) {
 		testcheck.NoError(t, err)
 		program, err := os.ReadFile(executable)
 		testcheck.NoError(t, err)
-		return managed.Program{Command: executable, ExecutableDigest: value.Hash(program), Directory: dir,
+		return managed.Program{Command: executable, ExecutableDigest: framevalue.Hash(program), Directory: dir,
 			Args: []string{"-test.run=^TestTextResourcePeer$"}, Env: append(os.Environ(), resourceFixture+"=1")}
 	}, nil, func(ctx context.Context, svc frame.Service, _ string) {
-		call := func(member string, raw string) (value.JSON, error) {
-			input, err := value.ParseJSON([]byte(raw))
+		call := func(member string, raw string) (framevalue.JSON, error) {
+			input, err := framevalue.ParseJSON([]byte(raw))
 			if err != nil {
-				return value.JSON{}, err
+				return framevalue.JSON{}, err
 			}
 			invocation, err := frame.NewQueryInvocation(member, input)
 			if err != nil {
-				return value.JSON{}, err
+				return framevalue.JSON{}, err
 			}
 			return svc.Invoke(ctx, invocation)
 		}
 		actual, err := call("policy", "{}")
-		expected, _ := value.EncodeJSON(retainedResourceText)
+		expected, _ := framevalue.EncodeJSON(retainedResourceText)
 		if err != nil || actual != expected {
 			t.Fatalf("approved mcp policy = %v, %v", actual, err)
 		}

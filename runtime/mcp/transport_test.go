@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"io"
@@ -25,7 +25,7 @@ import (
 	"github.com/Tangerg/frame/runtime/distribution"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/go-sdk/jsonrpc"
 	sdk "github.com/Tangerg/go-sdk/mcp"
 )
@@ -296,7 +296,7 @@ func TestCancelQueuedWriteKeepsActiveSenderAndReader(t *testing.T) {
 func TestCustomProtocolClientConnectsThroughTransport(t *testing.T) {
 	ctx := t.Context()
 	server := sdk.NewServer(&sdk.Implementation{Name: "custom", Version: "1"}, nil)
-	server.AddTool(&sdk.Tool{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+	server.AddTool(&sdk.Tool{Name: "echo", InputSchema: jsonv1.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: strings.Repeat("x", 1<<10)}}}, nil
 	})
 	clientPipe, serverPipe := net.Pipe()
@@ -317,7 +317,7 @@ func TestOversizedCallIsRefusedBeforeDispatchAndTheSessionContinues(t *testing.T
 	ctx := t.Context()
 	server := sdk.NewServer(&sdk.Implementation{Name: "custom", Version: "1"}, nil)
 	var calls atomic.Int32
-	server.AddTool(&sdk.Tool{Name: "echo", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+	server.AddTool(&sdk.Tool{Name: "echo", InputSchema: jsonv1.RawMessage(`{"type":"object"}`)}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		calls.Add(1)
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}}, nil
 	})
@@ -347,7 +347,7 @@ func TestOversizedResponseEndsTheSession(t *testing.T) {
 	defer serverSession.Close()
 	client := sdk.NewClient(&sdk.Implementation{Name: "custom-host", Version: "1"}, &sdk.ClientOptions{
 		ElicitationHandler: func(context.Context, *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
-			return &sdk.ElicitResult{Action: "decline", Meta: sdk.Meta{"padding": json.RawMessage(`"` + strings.Repeat("x", 1<<10) + `"`)}}, nil
+			return &sdk.ElicitResult{Action: "decline", Meta: sdk.Meta{"padding": jsonv1.RawMessage(`"` + strings.Repeat("x", 1<<10) + `"`)}}, nil
 		},
 	})
 	session, err := client.Connect(ctx, mustTransport(t, clientPipe, 1<<10), &sdk.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
@@ -418,7 +418,7 @@ func FuzzFrameReaderAdmitsOnlyCompleteBoundedValues(f *testing.F) {
 func TestHTTPTargetDistinguishesDefaultAndAbsentTransport(t *testing.T) {
 	client := &http.Client{}
 	target := HTTPTarget{
-		Unit:     frame.UnitRef{InstallationID: "mcp", Release: value.Hash([]byte("tools")), UnitID: "main"},
+		Unit:     frame.UnitRef{InstallationID: "mcp", Release: framevalue.Hash([]byte("tools")), UnitID: "main"},
 		Endpoint: "https://example.com/mcp", Client: client,
 	}
 	config := HTTPConfig{Protocol: Prompts(), MaxFrameBytes: 4096, PrepareTimeout: time.Second, Targets: []HTTPTarget{target}}
@@ -462,7 +462,7 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 			err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 				return framehost.BorrowExport(ctx, use, export, func(ctx context.Context, service frame.Service) error {
 					call := func(name string) error {
-						data, err := value.EncodeJSON(map[string]string{"name": name})
+						data, err := framevalue.EncodeJSON(map[string]string{"name": name})
 						if err != nil {
 							return err
 						}
@@ -501,7 +501,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 			capability, err := frame.NewCapability("remote.command", method)
 			testcheck.NoError(t, err)
 			var calls, lists atomic.Int32
-			identities := make(chan json.RawMessage, 2)
+			identities := make(chan jsonv1.RawMessage, 2)
 			server := sdk.NewServer(&sdk.Implementation{Name: "remote-command", Version: "1"}, nil)
 			server.AddTool(tool, func(_ context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 				call := calls.Add(1)
@@ -509,7 +509,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 					identities <- request.Params.Meta[commandIDMetadataKey]
 				}
 				if call == 1 {
-					return &sdk.CallToolResult{StructuredContent: json.RawMessage(`{"accepted":true}`)}, nil
+					return &sdk.CallToolResult{StructuredContent: jsonv1.RawMessage(`{"accepted":true}`)}, nil
 				}
 				return nil, &jsonrpc.Error{Code: sdk.CodeHeaderMismatch, Message: "original header mismatch"}
 			})
@@ -547,7 +547,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 						select {
 						case raw := <-identities:
 							var id string
-							if err := json.Unmarshal(raw, &id); err != nil || id != expected {
+							if err := jsonv1.Unmarshal(raw, &id); err != nil || id != expected {
 								t.Fatalf("command identity: %q, %v", raw, err)
 							}
 						case <-ctx.Done():
@@ -578,7 +578,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 		SupportedProtocolVersions: []string{"2025-11-25"},
 	})
 	server.AddTool(tool, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		return &sdk.CallToolResult{StructuredContent: json.RawMessage(`{"accepted":true}`)}, nil
+		return &sdk.CallToolResult{StructuredContent: jsonv1.RawMessage(`{"accepted":true}`)}, nil
 	})
 	endpoint := httptest.NewTLSServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
 	defer endpoint.Close()
@@ -619,12 +619,12 @@ func TestApprovedTextResourceOverHTTPS(t *testing.T) {
 	testcheck.NoError(t, err)
 	err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, export, func(ctx context.Context, service frame.Service) error {
-			input, err := value.EncodeJSON(struct{}{})
+			input, err := framevalue.EncodeJSON(struct{}{})
 			if err != nil {
 				return err
 			}
 			reply, err := service.Invoke(ctx, queryInvocation(t, method.Name(), input))
-			want, _ := value.EncodeJSON(retainedResourceText)
+			want, _ := framevalue.EncodeJSON(retainedResourceText)
 			if err != nil || reply != want {
 				t.Fatalf("approved resource: %s, %v", reply, err)
 			}
@@ -656,10 +656,10 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	admission := framehost.NewAdmission()
 	store, err := distribution.Open(distribution.Config{Directory: t.TempDir(), Admission: admission,
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
-		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
+		Retained: func(context.Context, framevalue.Digest) (bool, error) { return false, nil },
 	})
 	testcheck.NoError(t, err)
-	var imported value.Digest
+	var imported framevalue.Digest
 	t.Cleanup(func() {
 		if imported.Validate() == nil {
 			testcheck.Check(t, store.Remove(context.Background(), imported))
@@ -674,7 +674,7 @@ func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capabilit
 	testcheck.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "mcp.zip")
 	testcheck.NoError(t, os.WriteFile(path, archive.Bytes(), 0600))
-	lease, err := store.ImportArchive(ctx, path, new(value.Hash(archive.Bytes())), nil)
+	lease, err := store.ImportArchive(ctx, path, new(framevalue.Hash(archive.Bytes())), nil)
 	testcheck.NoError(t, err)
 	defer lease.Close()
 	imported = lease.Snapshot().Digest

@@ -8,7 +8,7 @@ import (
 
 	"github.com/Tangerg/frame/runtime/distribution"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/samber/lo"
 )
 
@@ -20,11 +20,11 @@ const (
 type Artifact struct {
 	plugin       frame.Plugin
 	module       bytes.Reader
-	moduleDigest value.Digest
+	moduleDigest framevalue.Digest
 }
 
-func (a Artifact) Release() value.Digest { return a.plugin.Revision() }
-func (a Artifact) Plugin() *frame.Plugin { return new(a.plugin) }
+func (a Artifact) Release() framevalue.Digest { return a.plugin.Revision() }
+func (a Artifact) Plugin() *frame.Plugin      { return new(a.plugin) }
 
 // ReadArtifact reads the built bundle of an author project. It must be one
 // self-contained browser module.

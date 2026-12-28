@@ -80,8 +80,8 @@ func (p statementPolicy) rule() string {
 	return "a callback cannot control transactions, attach databases or change settings"
 }
 
-func (name pragmaName) inspectionOnly() bool {
-	switch pragmaName(sqliteIdentifier(string(name))) {
+func (n pragmaName) inspectionOnly() bool {
+	switch pragmaName(sqliteIdentifier(string(n))) {
 	case pragmaDatabaseList, pragmaTableList, pragmaTableInfo, pragmaTableExtendedInfo,
 		pragmaIndexList, pragmaIndexInfo, pragmaIndexExtendedInfo, pragmaForeignKeyList,
 		pragmaCollationList, pragmaCompileOptions, pragmaFunctionList, pragmaModuleList, pragmaPragmaList:

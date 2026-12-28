@@ -68,10 +68,10 @@ type limitedOutput struct {
 	exceeded bool
 }
 
-func (w *limitedOutput) Write(data []byte) (int, error) {
-	if w.exceeded || uint64(w.data.Len())+uint64(len(data)) > uint64(w.maximum) {
-		w.exceeded = true
+func (o *limitedOutput) Write(data []byte) (int, error) {
+	if o.exceeded || uint64(o.data.Len())+uint64(len(data)) > uint64(o.maximum) {
+		o.exceeded = true
 		return 0, errGuestOutputLimit
 	}
-	return w.data.Write(data)
+	return o.data.Write(data)
 }

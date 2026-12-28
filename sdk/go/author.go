@@ -77,16 +77,16 @@ func (s ServiceExport[T]) Declaration() ExportDeclaration {
 	return ExportDeclaration{Name: s.name, Contract: s.contract.Ref()}
 }
 
-func (s PointExport[M, V]) Declaration() ExportDeclaration {
-	return ExportDeclaration{Name: s.name, Contract: s.point.Ref()}
+func (p PointExport[M, V]) Declaration() ExportDeclaration {
+	return ExportDeclaration{Name: p.name, Contract: p.point.Ref()}
 }
 
 func (s ServiceExport[T]) Value(implementation T) ExportValue {
 	return ExportValue{ExportDeclaration: s.Declaration(), Value: implementation}
 }
 
-func (s PointExport[M, V]) Value(metadata M, implementation V) ExportValue {
-	return ExportValue{ExportDeclaration: s.Declaration(), Metadata: metadata, Value: implementation}
+func (p PointExport[M, V]) Value(metadata M, implementation V) ExportValue {
+	return ExportValue{ExportDeclaration: p.Declaration(), Metadata: metadata, Value: implementation}
 }
 
 // AcquireResource reserves release capacity before it opens the resource. A

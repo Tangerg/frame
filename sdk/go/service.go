@@ -23,7 +23,7 @@ type Implementation struct {
 	call   StreamHandler
 }
 
-func (m Implementation) Method() Method { return m.method }
+func (i Implementation) Method() Method { return i.method }
 
 // Handle binds a unary handler. Implement refuses the result if the handler
 // is missing or the method streams.
@@ -107,12 +107,12 @@ func (t Transport) Bind(contract Capability) (Service, error) {
 	return Service{&serviceBinding{contract: contract, maxInputBytes: t.MaxInputBytes, call: t.Call.run}}, nil
 }
 
-func (handler StreamHandler) run(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
+func (h StreamHandler) run(ctx context.Context, invocation Invocation, emit Send[framevalue.JSON]) (framevalue.JSON, error) {
 	if emit == nil {
-		return handler(ctx, invocation, nil)
+		return h(ctx, invocation, nil)
 	}
 	return RunStream(ctx, func(ctx context.Context, send Send[framevalue.JSON]) (framevalue.JSON, error) {
-		return handler(ctx, invocation, send)
+		return h(ctx, invocation, send)
 	}, emit)
 }
 

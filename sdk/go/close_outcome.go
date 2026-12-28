@@ -52,21 +52,21 @@ func (c closeConclusion) Unwrap() []error {
 	return status
 }
 
-func (outcome CloseOutcome) status() closeStatus {
+func (o CloseOutcome) status() closeStatus {
 	var status closeStatus
-	if !outcome.Released {
+	if !o.Released {
 		status |= closeUnconfirmed
 	}
-	if len(outcome.Failures) > 0 || outcome.OmittedFailures > 0 {
+	if len(o.Failures) > 0 || o.OmittedFailures > 0 {
 		status |= closeFailed
 	}
 	return status
 }
 
-func (outcome CloseOutcome) Err() error { return outcome.status().err() }
+func (o CloseOutcome) Err() error { return o.status().err() }
 
-func (outcome CloseOutcome) ResourceState(err error) (ReleaseState, error) {
-	if outcome.Released {
+func (o CloseOutcome) ResourceState(err error) (ReleaseState, error) {
+	if o.Released {
 		return ResourceReleased, err
 	}
 	switch original := err.(type) {

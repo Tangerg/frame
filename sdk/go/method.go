@@ -64,48 +64,48 @@ func AdmitMethod(descriptor MethodDescriptor) (Method, error) {
 
 type methodSchemas map[string]framevalue.Schema
 
-func (schemas methodSchemas) admit(raw jsontext.Value) (framevalue.Schema, error) {
-	if schema, ok := schemas[string(raw)]; ok {
+func (s methodSchemas) admit(raw jsontext.Value) (framevalue.Schema, error) {
+	if schema, ok := s[string(raw)]; ok {
 		return schema, nil
 	}
 	schema, err := framevalue.AdmitSchema(raw)
 	if err == nil {
-		schemas[string(raw)] = schema
+		s[string(raw)] = schema
 	}
 	return schema, err
 }
 
-func (descriptor MethodDescriptor) compile(schemas methodSchemas) (Method, error) {
-	descriptor = descriptor.clone()
-	input, err := schemas.admit(descriptor.Input)
+func (d MethodDescriptor) compile(schemas methodSchemas) (Method, error) {
+	d = d.clone()
+	input, err := schemas.admit(d.Input)
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: input schema of method %s: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: input schema of method %s: %w", d.Name, err)
 	}
 	nullable, err := input.Matches([]byte(framevalue.Null))
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: input schema of method %s: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: input schema of method %s: %w", d.Name, err)
 	}
 	if nullable {
-		return Method{}, fmt.Errorf("frame: the input schema of method %s must not allow null", descriptor.Name)
+		return Method{}, fmt.Errorf("frame: the input schema of method %s must not allow null", d.Name)
 	}
-	output, err := schemas.admit(descriptor.Output)
+	output, err := schemas.admit(d.Output)
 	if err != nil {
-		return Method{}, fmt.Errorf("frame: output schema of method %s: %w", descriptor.Name, err)
+		return Method{}, fmt.Errorf("frame: output schema of method %s: %w", d.Name, err)
 	}
 	var stream framevalue.Schema
-	if len(descriptor.Stream) != 0 {
-		stream, err = schemas.admit(descriptor.Stream)
+	if len(d.Stream) != 0 {
+		stream, err = schemas.admit(d.Stream)
 		if err != nil {
-			return Method{}, fmt.Errorf("frame: stream schema of method %s: %w", descriptor.Name, err)
+			return Method{}, fmt.Errorf("frame: stream schema of method %s: %w", d.Name, err)
 		}
 	}
-	description := descriptor.Description
-	descriptor.Description = ""
-	identity, err := framevalue.EncodeJSON(descriptor)
+	description := d.Description
+	d.Description = ""
+	identity, err := framevalue.EncodeJSON(d)
 	if err != nil {
 		return Method{}, err
 	}
-	contract := &methodContract{descriptor: descriptor, identity: identity, input: input, output: output, stream: stream}
+	contract := &methodContract{descriptor: d, identity: identity, input: input, output: output, stream: stream}
 	return Method{contract, description}, nil
 }
 
@@ -117,26 +117,26 @@ func (m Method) descriptorWithProse() MethodDescriptor {
 	return d
 }
 
-func (descriptor MethodDescriptor) checkHeader() error {
-	if err := ValidateName("method name", descriptor.Name); err != nil {
+func (d MethodDescriptor) checkHeader() error {
+	if err := ValidateName("method name", d.Name); err != nil {
 		return err
 	}
-	if descriptor.Target != "" {
-		if err := ValidateName("method target", descriptor.Target); err != nil {
+	if d.Target != "" {
+		if err := ValidateName("method target", d.Target); err != nil {
 			return err
 		}
 	}
-	if !slices.Contains(descriptor.Kind.JSONSchemaEnum(), string(descriptor.Kind)) {
-		return fmt.Errorf("%w: method %s has the kind %.64q; use %s or %s", ErrInvalid, descriptor.Name, descriptor.Kind, Query, Command)
+	if !slices.Contains(d.Kind.JSONSchemaEnum(), string(d.Kind)) {
+		return fmt.Errorf("%w: method %s has the kind %.64q; use %s or %s", ErrInvalid, d.Name, d.Kind, Query, Command)
 	}
 	return nil
 }
 
-func (descriptor MethodDescriptor) checkRawFields() error {
-	if len(descriptor.Description) > framevalue.PortableLimits().MaxDescriptorBytes {
+func (d MethodDescriptor) checkRawFields() error {
+	if len(d.Description) > framevalue.PortableLimits().MaxDescriptorBytes {
 		return framevalue.NewLimitError("the bytes of a description", framevalue.PortableLimits().MaxDescriptorBytes)
 	}
-	for _, raw := range []jsontext.Value{descriptor.Input, descriptor.Output, descriptor.Stream} {
+	for _, raw := range []jsontext.Value{d.Input, d.Output, d.Stream} {
 		if len(raw) != 0 {
 			if err := framevalue.CheckDescriptor(raw); err != nil {
 				return err

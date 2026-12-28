@@ -213,9 +213,9 @@ func checkPublisherSignature(options archiveOptions, digest framevalue.Digest, l
 	return distribution.VerifyArchiveSignature(digest, key, signature)
 }
 
-func (r inspection) write(output io.Writer, format reportFormat) error {
+func (i inspection) write(output io.Writer, format reportFormat) error {
 	if format == jsonFormat {
-		return writeJSON(output, r)
+		return writeJSON(output, i)
 	}
 	_, err := fmt.Fprintf(output, `package: %s
 version: %s
@@ -223,11 +223,11 @@ archive digest: %s
 release digest: %s
 publisher trust: %s
 `,
-		r.Manifest.Package, r.Manifest.Version, r.ArchiveDigest, r.ReleaseDigest, r.PublisherTrust)
+		i.Manifest.Package, i.Manifest.Version, i.ArchiveDigest, i.ReleaseDigest, i.PublisherTrust)
 	if err != nil {
 		return err
 	}
-	for _, unit := range r.Manifest.Units {
+	for _, unit := range i.Manifest.Units {
 		if _, err := fmt.Fprintf(output, "unit: %s (profile: %s)\n", unit.ID, unit.Profile); err != nil {
 			return err
 		}

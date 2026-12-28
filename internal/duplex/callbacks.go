@@ -18,17 +18,17 @@ type Callbacks struct {
 	Chunks   Deliveries
 }
 
-func (s *Callbacks) Dispatch(ctx context.Context, method string, raw jsontext.Value) (framevalue.JSON, error) {
+func (c *Callbacks) Dispatch(ctx context.Context, method string, raw jsontext.Value) (framevalue.JSON, error) {
 	if method == spec.Methods.Chunk {
-		return s.Chunks.Receive(ctx, raw)
+		return c.Chunks.Receive(ctx, raw)
 	}
-	if method != spec.Methods.Call || !s.Enabled.Load() {
+	if method != spec.Methods.Call || !c.Enabled.Load() {
 		return framevalue.JSON{}, &wire.Problem{Code: spec.Errors.Closed, Message: "a unit can only call its imports, and only while it is active"}
 	}
-	work, err := s.Lifetime.Enter(ctx)
+	work, err := c.Lifetime.Enter(ctx)
 	if err != nil {
 		return framevalue.JSON{}, AdmissionError(err)
 	}
 	defer work.Finish()
-	return DispatchCall(work.Context(), s.Peer, s.Services, raw)
+	return DispatchCall(work.Context(), c.Peer, c.Services, raw)
 }

@@ -132,8 +132,8 @@ func newSchemaCompiler(document any, patterns map[string]*regexp.Regexp) (*jsons
 	return compiler, nil
 }
 
-func (kind SchemaType) numeric() bool {
-	return kind == SchemaTypeNumber || kind == SchemaTypeInteger
+func (t SchemaType) numeric() bool {
+	return t == SchemaTypeNumber || t == SchemaTypeInteger
 }
 
 func simpleType(document any) SchemaType {

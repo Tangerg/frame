@@ -86,22 +86,22 @@ func tooManyEntries(limit int) error {
 	return fmt.Errorf("%w: the release has more than %d files and directories", frame.ErrCapacity, limit)
 }
 
-func (paths pathInventory) admitBounded(name string, kind entryKind, limit int) error {
-	if err := paths.admit(name, kind); err != nil {
+func (p pathInventory) admitBounded(name string, kind entryKind, limit int) error {
+	if err := p.admit(name, kind); err != nil {
 		return err
 	}
-	if len(paths) > limit {
+	if len(p) > limit {
 		return tooManyEntries(limit)
 	}
 	return nil
 }
 
-func (paths pathInventory) admit(name string, kind entryKind) error {
+func (p pathInventory) admit(name string, kind entryKind) error {
 	if err := checkPath(name); err != nil {
 		return err
 	}
 	key := strings.ToLower(name)
-	if prior, exists := paths[key]; exists {
+	if prior, exists := p[key]; exists {
 		switch {
 		case prior.name != name:
 			return sameOnSomePlatforms(prior.name, name)
@@ -113,9 +113,9 @@ func (paths pathInventory) admit(name string, kind entryKind) error {
 	}
 	for ancestor := path.Dir(name); ancestor != "."; ancestor = path.Dir(ancestor) {
 		key := strings.ToLower(ancestor)
-		prior, exists := paths[key]
+		prior, exists := p[key]
 		if !exists {
-			paths[key] = pathEntry{name: ancestor, kind: ancestorEntry}
+			p[key] = pathEntry{name: ancestor, kind: ancestorEntry}
 			continue
 		}
 		if prior.name != ancestor {
@@ -125,7 +125,7 @@ func (paths pathInventory) admit(name string, kind entryKind) error {
 			return fmt.Errorf("%w: %q is below %q, which is a file", frame.ErrInvalid, name, ancestor)
 		}
 	}
-	paths[key] = pathEntry{name: name, kind: kind}
+	p[key] = pathEntry{name: name, kind: kind}
 	return nil
 }
 

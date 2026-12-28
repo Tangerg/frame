@@ -31,14 +31,14 @@ func (o Observation) ExitReceipt() (ExitReceipt, error) {
 	return receipt, nil
 }
 
-func (receipt ExitReceipt) Validate() error {
-	if receipt.State != Exited && receipt.State != NotCreated {
-		return fmt.Errorf("%w: the exit receipt of the attempt %s has the state %q", frame.ErrInvalid, receipt.AttemptID, receipt.State)
+func (r ExitReceipt) Validate() error {
+	if r.State != Exited && r.State != NotCreated {
+		return fmt.Errorf("%w: the exit receipt of the attempt %s has the state %q", frame.ErrInvalid, r.AttemptID, r.State)
 	}
-	return cmp.Or(receipt.AttemptRef.Validate(), frame.ValidateName("proof ID", receipt.ProofID))
+	return cmp.Or(r.AttemptRef.Validate(), frame.ValidateName("proof ID", r.ProofID))
 }
-func (receipt ExitReceipt) matches(o Observation) bool {
-	return o.AttemptRef == receipt.AttemptRef && o.State == receipt.State && o.ProofID == receipt.ProofID
+func (r ExitReceipt) matches(o Observation) bool {
+	return o.AttemptRef == r.AttemptRef && o.State == r.State && o.ProofID == r.ProofID
 }
 
 const receiptDirectory = "exit-receipts"

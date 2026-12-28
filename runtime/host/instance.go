@@ -95,8 +95,8 @@ func (i *unitInstance) hold() (instanceHold, error) {
 	return instanceHold{instance: i, work: work}, nil
 }
 
-func (hold instanceHold) onInstanceCancel(cancel func(error)) func() bool {
-	ctx := hold.instance.lifetime.Context()
+func (h instanceHold) onInstanceCancel(cancel func(error)) func() bool {
+	ctx := h.instance.lifetime.Context()
 	return context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
 }
 

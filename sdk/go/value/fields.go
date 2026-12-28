@@ -108,14 +108,14 @@ func checkSchemaFieldShape(field reflect.StructField) error {
 	return nil
 }
 
-func (options *wireTagOptions) parseOmission(raw string) error {
+func (o *wireTagOptions) parseOmission(raw string) error {
 	for option := range strings.SplitSeq(raw, ",") {
 		var duplicate bool
 		switch option {
 		case omitEmptyOption:
-			duplicate, options.omitEmpty = options.omitEmpty, true
+			duplicate, o.omitEmpty = o.omitEmpty, true
 		case omitZeroOption:
-			duplicate, options.omitZero = options.omitZero, true
+			duplicate, o.omitZero = o.omitZero, true
 		case "":
 			return errors.New("the json tag has an empty option")
 		default:

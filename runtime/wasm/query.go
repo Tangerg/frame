@@ -15,11 +15,11 @@ type guestExecution func(context.Context, []byte) (framevalue.JSON, error)
 
 var errGuestOutputLimit = fmt.Errorf("%w: the output of the guest exceeds OutputBytes", frame.ErrCapacity)
 
-func (execute guestExecution) transport(limit uint32, timeout time.Duration) frame.Transport {
+func (e guestExecution) transport(limit uint32, timeout time.Duration) frame.Transport {
 	return frame.Transport{MaxInputBytes: limit, Call: func(ctx context.Context, invocation frame.Invocation, _ frame.Send[framevalue.JSON]) (framevalue.JSON, error) {
 		call, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		result, err := execute(call, invocation.Input().Bytes())
+		result, err := e(call, invocation.Input().Bytes())
 		if err := errors.Join(err, frame.ContextError(call)); err != nil {
 			return framevalue.JSON{}, err
 		}

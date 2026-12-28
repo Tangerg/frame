@@ -141,26 +141,26 @@ func observeProtection(ctx context.Context, authority framehost.Durable, scope s
 	return sqlite.ProtectionObservation{}, errors.New("retirement: the Authority of the Host has no method ObserveProtection")
 }
 
-func (s *View) observeRefusal(err error) {
+func (v *View) observeRefusal(err error) {
 	if use, found := errors.AsType[*framehost.InstallationUseConflict](err); found {
-		s.UseConflict = &UseConflict{use.UseID(), use.Dependency(), use.Binding()}
+		v.UseConflict = &UseConflict{use.UseID(), use.Dependency(), use.Binding()}
 	}
 	if business, found := errors.AsType[*framehost.RetainedDependencyConflict](err); found {
-		s.RetainedConflict = new(business.Retention())
+		v.RetainedConflict = new(business.Retention())
 	}
 	if binding, found := errors.AsType[framehost.ImportFailure](err); found {
-		s.ImportFailure = &ImportFailure{binding.Consumer(), binding.Import(), binding.Providers()}
+		v.ImportFailure = &ImportFailure{binding.Consumer(), binding.Import(), binding.Providers()}
 	}
 }
 
-func (s *View) observeInstances(observations []framehost.InstanceObservation, originals []string, realms []framehost.RealmID) []string {
+func (v *View) observeInstances(observations []framehost.InstanceObservation, originals []string, realms []framehost.RealmID) []string {
 	ids := make(map[string]bool)
 	byID := make(map[string]framehost.InstanceObservation, len(observations))
 	pending := slices.Clone(originals)
 	for _, observed := range observations {
 		byID[observed.ID] = observed
 		if slices.Contains(realms, observed.Realm) ||
-			(observed.Source.InstallationID == s.Installation && observed.Source.Release == s.ExpectedRelease) {
+			(observed.Source.InstallationID == v.Installation && observed.Source.Release == v.ExpectedRelease) {
 			pending = append(pending, observed.ID)
 		}
 	}
@@ -173,7 +173,7 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 	}
 	for _, observed := range observations {
 		if ids[observed.ID] {
-			s.Instances = append(s.Instances, Instance{
+			v.Instances = append(v.Instances, Instance{
 				ID: observed.ID, Generation: observed.Generation, Source: observed.Source, Realm: observed.Realm,
 				State: observed.State, ConsumerInstances: observed.ConsumerInstances, Uses: observed.Uses,
 				Close: observed.Close, Failure: frame.Diagnostic(observed.Failure),
@@ -183,22 +183,22 @@ func (s *View) observeInstances(observations []framehost.InstanceObservation, or
 	return slices.Collect(maps.Keys(ids))
 }
 
-func (s *View) observeExecutions(records []framehost.AttemptRecord) {
+func (v *View) observeExecutions(records []framehost.AttemptRecord) {
 	for _, record := range records {
 		attempt := record.Attempt
-		s.Executions = append(s.Executions, Execution{
+		v.Executions = append(v.Executions, Execution{
 			ID: attempt.ID, Generation: attempt.Generation, Source: attempt.Source, Realm: attempt.Realm,
 			Profile: attempt.Profile, State: record.State(), ExitKind: exitKind(record.Proof),
 		})
 	}
 }
 
-func (s *View) originalUses() map[string]*UseProtection {
+func (v *View) originalUses() map[string]*UseProtection {
 	uses := make(map[string]*UseProtection)
-	if s.UseConflict != nil {
-		uses[s.UseConflict.ID] = nil
+	if v.UseConflict != nil {
+		uses[v.UseConflict.ID] = nil
 	}
-	for _, instance := range s.Instances {
+	for _, instance := range v.Instances {
 		for _, id := range instance.Uses {
 			uses[id] = nil
 		}
@@ -206,7 +206,7 @@ func (s *View) originalUses() map[string]*UseProtection {
 	return uses
 }
 
-func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, uses map[string]*UseProtection) {
+func (v *View) observeUses(h framehost.Host, records []sqlite.UseRecord, uses map[string]*UseProtection) {
 	for _, record := range records {
 		approval := record.Approval
 		protection := &UseProtection{ParentID: approval.ParentID, ExecutionID: approval.ExecutionID, Instances: approval.Instances}
@@ -221,7 +221,7 @@ func (s *View) observeUses(h framehost.Host, records []sqlite.UseRecord, uses ma
 			use.Host = &UseActivity{Close: observed.Close, SettlementError: frame.Diagnostic(observed.SettlementError)}
 		}
 		if use.Host != nil || use.Protection != nil {
-			s.Uses = append(s.Uses, use)
+			v.Uses = append(v.Uses, use)
 		}
 	}
 }

@@ -177,11 +177,11 @@ func (a App) publicationAuthority(task Task) (Publisher, error) {
 	return a.publisher, nil
 }
 
-func (task Task) publishedReceipt() (PublicationReceipt, bool) {
-	if task.State != Completed || task.Result == nil || task.Result.Publication == nil {
+func (t Task) publishedReceipt() (PublicationReceipt, bool) {
+	if t.State != Completed || t.Result == nil || t.Result.Publication == nil {
 		return PublicationReceipt{}, false
 	}
-	return *task.Result.Publication, true
+	return *t.Result.Publication, true
 }
 
 func (a App) readPublication(ctx context.Context, id string) (_ []byte, err error) {

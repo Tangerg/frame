@@ -110,32 +110,32 @@ const (
 	definitionPosition
 )
 
-func (e *featureGo) typ(node *projectionNode, path string, position typePosition) string {
+func (f *featureGo) typ(node *projectionNode, path string, position typePosition) string {
 	if node == nil {
-		return e.opaque(position)
+		return f.opaque(position)
 	}
-	if position == inlinePosition && e.names[node] != "" {
-		return e.namedType(node)
+	if position == inlinePosition && f.names[node] != "" {
+		return f.namedType(node)
 	}
 	if node.pureReference() {
-		return e.namedType(node.reference)
+		return f.namedType(node.reference)
 	}
 	if len(node.kinds) > 0 {
-		return e.opaque(position)
+		return f.opaque(position)
 	}
 	switch node.kind {
 	case framevalue.SchemaTypeBoolean:
 		return "bool"
 	case framevalue.SchemaTypeInteger, framevalue.SchemaTypeNumber:
-		return e.number(position)
+		return f.number(position)
 	case framevalue.SchemaTypeString:
-		return e.stringType(node, path, position)
+		return f.stringType(node, path, position)
 	case framevalue.SchemaTypeArray:
-		return "[]" + e.typ(node.items, path+"Item", inlinePosition)
+		return "[]" + f.typ(node.items, path+"Item", inlinePosition)
 	case framevalue.SchemaTypeObject:
-		return e.objectType(node, path)
+		return f.objectType(node, path)
 	default:
-		return e.opaque(position)
+		return f.opaque(position)
 	}
 }
 
@@ -146,43 +146,43 @@ func (n *projectionNode) resolved() *projectionNode {
 	return n
 }
 
-func (e *featureGo) namedType(node *projectionNode) string {
+func (f *featureGo) namedType(node *projectionNode) string {
 	node = node.resolved()
 	if node.goStruct() {
-		return "*" + e.names[node]
+		return "*" + f.names[node]
 	}
-	return e.names[node]
+	return f.names[node]
 }
 
-func (e *featureGo) stringType(node *projectionNode, path string, position typePosition) string {
+func (f *featureGo) stringType(node *projectionNode, path string, position typePosition) string {
 	values := node.stringValues
 	if len(values) == 0 {
 		return "string"
 	}
 	if position == inlinePosition {
-		path = e.symbols.claim(path)
+		path = f.symbols.claim(path)
 	}
-	e.enums[path] = goStringEnum{values: values, position: position}
+	f.enums[path] = goStringEnum{values: values, position: position}
 	if position == definitionPosition {
 		return "string"
 	}
 	return path
 }
 
-func (e *featureGo) objectType(node *projectionNode, path string) string {
+func (f *featureGo) objectType(node *projectionNode, path string) string {
 	object := node.object
 	if !node.goStruct() {
 		if len(object.properties) == 0 && object.openness == objectTyped && !object.patterns {
-			return "map[string]" + e.typ(object.additional, path+"Value", inlinePosition)
+			return "map[string]" + f.typ(object.additional, path+"Value", inlinePosition)
 		}
-		e.usesValue = true
+		f.usesValue = true
 		return "map[string]" + goValueImport + ".JSON"
 	}
 	var out strings.Builder
 	out.WriteString("struct {\n")
 	for _, name := range slices.Sorted(maps.Keys(object.properties)) {
 		field := goFeatureIdentifier(name)
-		value := e.typ(object.properties[name], path+field, inlinePosition)
+		value := f.typ(object.properties[name], path+field, inlinePosition)
 		tag := name
 		if !node.required(name) {
 			value = object.properties[name].optionalGoField(value)
@@ -213,15 +213,15 @@ func canEncodeGoFields(properties map[string]*projectionNode) bool {
 	return true
 }
 
-func (e *featureGo) number(position typePosition) string {
-	e.usesValue = true
+func (f *featureGo) number(position typePosition) string {
+	f.usesValue = true
 	if position == definitionPosition {
 		return "struct { " + goValueImport + ".Number }"
 	}
 	return goValueImport + ".Number"
 }
-func (e *featureGo) opaque(position typePosition) string {
-	e.usesValue = true
+func (f *featureGo) opaque(position typePosition) string {
+	f.usesValue = true
 	if position == definitionPosition {
 		return "struct { " + goValueImport + ".JSON }"
 	}

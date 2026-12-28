@@ -52,11 +52,11 @@ type shapeValidator struct {
 	shapes  map[reflect.Type]typeShape
 }
 
-func (wire *wireModel) validateDocument(raw jsontext.Value, target reflect.Type) error {
+func (m *wireModel) validateDocument(raw jsontext.Value, target reflect.Type) error {
 	document := openDocument(raw)
 	defer document.close()
-	v := shapeValidator{decoder: &document.Decoder, shapes: wire.shapes}
-	if err := v.validate(wire.shapes[target]); err != nil {
+	v := shapeValidator{decoder: &document.Decoder, shapes: m.shapes}
+	if err := v.validate(m.shapes[target]); err != nil {
 		return err
 	}
 	_, err := v.decoder.ReadToken()

@@ -67,11 +67,11 @@ func checkCapability(reference string, count int) error {
 	return nil
 }
 
-func (descriptor CapabilityDescriptor) checkHeader() error {
-	if descriptor.Protocol != CapabilityProtocol {
-		return fmt.Errorf("%w: capability %.64q has the protocol %.64q, not %s", ErrInvalid, descriptor.Reference, descriptor.Protocol, CapabilityProtocol)
+func (d CapabilityDescriptor) checkHeader() error {
+	if d.Protocol != CapabilityProtocol {
+		return fmt.Errorf("%w: capability %.64q has the protocol %.64q, not %s", ErrInvalid, d.Reference, d.Protocol, CapabilityProtocol)
 	}
-	return checkCapability(descriptor.Reference, len(descriptor.Methods))
+	return checkCapability(d.Reference, len(d.Methods))
 }
 
 func AdmitCapability(descriptor CapabilityDescriptor) (Capability, error) {

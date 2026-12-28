@@ -39,11 +39,11 @@ type Codes struct {
 	Cancelled string `json:"cancelled"`
 }
 
-func (e Codes) publishes(code string) bool {
+func (c Codes) publishes(code string) bool {
 	if code == "" {
 		return false
 	}
-	for _, field := range reflect.ValueOf(e).Fields() {
+	for _, field := range reflect.ValueOf(c).Fields() {
 		if field.String() == code {
 			return true
 		}

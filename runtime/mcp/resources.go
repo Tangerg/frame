@@ -33,13 +33,13 @@ func approveTextResource(method frame.Method) (operation, error) {
 
 type textResource string
 
-func (uri textResource) read(ctx context.Context, session *sdk.ClientSession, _ frame.Invocation) (framevalue.JSON, error) {
-	reply, err := session.ReadResource(ctx, &sdk.ReadResourceParams{URI: string(uri)})
+func (r textResource) read(ctx context.Context, session *sdk.ClientSession, _ frame.Invocation) (framevalue.JSON, error) {
+	reply, err := session.ReadResource(ctx, &sdk.ReadResourceParams{URI: string(r)})
 	if err != nil {
 		return framevalue.JSON{}, callError(ctx, err)
 	}
-	if reply.NeedsInput() || len(reply.Contents) != 1 || reply.Contents[0].URI != string(uri) || reply.Contents[0].Blob != nil {
-		return framevalue.JSON{}, fmt.Errorf("%w: the MCP server did not answer with one text for %s", frame.ErrOutcomeUnknown, string(uri))
+	if reply.NeedsInput() || len(reply.Contents) != 1 || reply.Contents[0].URI != string(r) || reply.Contents[0].Blob != nil {
+		return framevalue.JSON{}, fmt.Errorf("%w: the MCP server did not answer with one text for %s", frame.ErrOutcomeUnknown, string(r))
 	}
 	result, err := framevalue.EncodeJSON(reply.Contents[0].Text)
 	if err != nil {

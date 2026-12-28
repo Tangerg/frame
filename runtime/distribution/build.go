@@ -101,57 +101,57 @@ type archiveFile struct {
 	mode fs.FileMode
 }
 
-func (c *Package) readArtifacts(ctx context.Context, input *os.Root, artifacts []Artifact) error {
+func (p *Package) readArtifacts(ctx context.Context, input *os.Root, artifacts []Artifact) error {
 	paths := reservedMetadataPaths()
 	for i, artifact := range artifacts {
-		if err := paths.admitBounded(artifact.Path, fileEntry, c.budget.limits.MaxEntries); err != nil {
+		if err := paths.admitBounded(artifact.Path, fileEntry, p.budget.limits.MaxEntries); err != nil {
 			return err
 		}
-		data, err := c.readArtifact(ctx, input, artifact.Path)
+		data, err := p.readArtifact(ctx, input, artifact.Path)
 		if err != nil {
 			return err
 		}
 		artifacts[i].Digest = framevalue.Hash(data)
 		artifacts[i].Size = int64(len(data))
-		c.files[artifact.Path] = archiveFile{data: data, mode: artifact.fileMode(unsealedTree)}
+		p.files[artifact.Path] = archiveFile{data: data, mode: artifact.fileMode(unsealedTree)}
 	}
 	return nil
 }
 
-func (c *Package) readArtifact(ctx context.Context, input *os.Root, name string) (_ []byte, err error) {
+func (p *Package) readArtifact(ctx context.Context, input *os.Root, name string) (_ []byte, err error) {
 	file, info, err := openArtifact(input, name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if err := c.budget.admit(name, uint64(info.Size())); err != nil {
+	if err := p.budget.admit(name, uint64(info.Size())); err != nil {
 		return nil, err
 	}
 	return readBounded(ctx, file, info.Size(), info.Size())
 }
 
-func (c *Package) addManifest(data []byte) error {
-	if err := c.budget.admit(ManifestName, uint64(len(data))); err != nil {
+func (p *Package) addManifest(data []byte) error {
+	if err := p.budget.admit(ManifestName, uint64(len(data))); err != nil {
 		return err
 	}
-	c.files[ManifestName] = archiveFile{data: data, mode: privateFileMode}
+	p.files[ManifestName] = archiveFile{data: data, mode: privateFileMode}
 	return nil
 }
 
 var zipEpoch = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-func (c *Package) writeArchive(ctx context.Context, output io.Writer) (err error) {
+func (p *Package) writeArchive(ctx context.Context, output io.Writer) (err error) {
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, frame.ContextError(ctx))
 		}
 	}()
-	archive := zip.NewWriter(&limitedWriter{writer: output, limit: c.budget.limits.MaxArchiveBytes})
-	for _, name := range slices.Sorted(maps.Keys(c.files)) {
+	archive := zip.NewWriter(&limitedWriter{writer: output, limit: p.budget.limits.MaxArchiveBytes})
+	for _, name := range slices.Sorted(maps.Keys(p.files)) {
 		if err := frame.ContextError(ctx); err != nil {
 			return err
 		}
-		file := c.files[name]
+		file := p.files[name]
 		header := &zip.FileHeader{Name: name, Method: zip.Store, Modified: zipEpoch}
 		header.SetMode(file.mode)
 		writer, err := archive.CreateHeader(header)

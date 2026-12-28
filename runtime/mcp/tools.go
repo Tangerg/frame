@@ -34,11 +34,11 @@ type ToolConfig struct {
 	Result func(frame.ExportDeclaration, string) ToolResult
 }
 
-func (p ToolConfig) resultOf(export frame.ExportDeclaration, member string) (ToolResult, error) {
-	if p.Result == nil {
+func (c ToolConfig) resultOf(export frame.ExportDeclaration, member string) (ToolResult, error) {
+	if c.Result == nil {
 		return StructuredResult, nil
 	}
-	result := p.Result(export, member)
+	result := c.Result(export, member)
 	if !result.valid() {
 		return 0, fmt.Errorf("%w: ToolConfig.Result returned an unknown ToolResult for method %s of export %s", frame.ErrInvalid, member, export.Name)
 	}
@@ -50,13 +50,13 @@ func Tools(config ToolConfig) Protocol {
 	return Protocol{name: "tools", bind: config.bind}
 }
 
-func (p ToolConfig) bind(setup framehost.Setup, metadata transport.ExportMetadata, maximum int) (*sessionBinding, error) {
-	if p.MaxCatalogPages <= 0 {
+func (c ToolConfig) bind(setup framehost.Setup, metadata transport.ExportMetadata, maximum int) (*sessionBinding, error) {
+	if c.MaxCatalogPages <= 0 {
 		return nil, fmt.Errorf("%w: ToolConfig needs a positive MaxCatalogPages", frame.ErrInvalid)
 	}
-	catalog := toolCatalog{pages: p.MaxCatalogPages, required: make(toolRequirements)}
+	catalog := toolCatalog{pages: c.MaxCatalogPages, required: make(toolRequirements)}
 	return bindSession(setup, metadata, maximum, catalog.admit, func(export frame.ExportDeclaration, method frame.Method) (operation, error) {
-		result, err := p.resultOf(export, method.Name())
+		result, err := c.resultOf(export, method.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -77,7 +77,7 @@ func (*ToolError) Error() string {
 	return "mcp: the tool reported an error; see the Result of the ToolError"
 }
 
-func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (framevalue.JSON, error) {
+func (r ToolResult) call(ctx context.Context, session *sdk.ClientSession, invocation frame.Invocation) (framevalue.JSON, error) {
 	name := invocation.Member()
 	params := &sdk.CallToolParams{Name: name, Arguments: invocation.Input().Bytes()}
 	if invocation.Kind() == frame.Command {
@@ -99,7 +99,7 @@ func (form ToolResult) call(ctx context.Context, session *sdk.ClientSession, inv
 	if result.IsError {
 		return framevalue.JSON{}, &ToolError{Result: reply}
 	}
-	if form == EnvelopeResult {
+	if r == EnvelopeResult {
 		return reply, nil
 	}
 	if result.StructuredContent == nil {

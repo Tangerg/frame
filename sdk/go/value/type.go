@@ -41,8 +41,8 @@ func admitTypes(target reflect.Type) (*wireModel, error) {
 	return admitted.(*wireModel), nil
 }
 
-func (wire *wireModel) admit(target reflect.Type) error {
-	if _, seen := wire.shapes[target]; seen {
+func (m *wireModel) admit(target reflect.Type) error {
+	if _, seen := m.shapes[target]; seen {
 		return nil
 	}
 	encoding, err := encodingChain{}.resolve(target)
@@ -50,12 +50,12 @@ func (wire *wireModel) admit(target reflect.Type) error {
 		return err
 	}
 	if needsDynamicNumbers(target) {
-		wire.numbers = dynamicNumbers
+		m.numbers = dynamicNumbers
 	}
 	model := encoding.model
 	shape := typeShape{codecShape: encoding}
 	if _, standard := standardCodecs[model]; standard || byteSequence(model) {
-		wire.shapes[target] = shape
+		m.shapes[target] = shape
 		return nil
 	}
 	if model.Kind() == reflect.Struct {
@@ -65,13 +65,13 @@ func (wire *wireModel) admit(target reflect.Type) error {
 			return err
 		}
 	}
-	wire.shapes[target] = shape
+	m.shapes[target] = shape
 	switch model.Kind() {
 	case reflect.Slice, reflect.Array:
 		if model.Elem().Kind() == reflect.Uint8 {
 			return fmt.Errorf("value: %s could be text or an array of numbers; use []byte or another element type", model)
 		}
-		return wire.admit(model.Elem())
+		return m.admit(model.Elem())
 	case reflect.Map:
 		key := model.Key()
 		if key.Kind() != reflect.String {
@@ -81,10 +81,10 @@ func (wire *wireModel) admit(target reflect.Type) error {
 			reflect.PointerTo(key).Implements(reflect.TypeFor[stringEnumerator]()) {
 			return fmt.Errorf("value: the keys of %s must be plain strings without a marshaler or an enum", model)
 		}
-		return wire.admit(model.Elem())
+		return m.admit(model.Elem())
 	case reflect.Struct:
 		for _, field := range shape.fields {
-			if err := wire.admit(field.Type); err != nil {
+			if err := m.admit(field.Type); err != nil {
 				return fmt.Errorf("value: field %s.%s: %w", model, field.Name, err)
 			}
 		}

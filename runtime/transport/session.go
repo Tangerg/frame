@@ -77,20 +77,20 @@ func prepareConnection(setup framehost.Setup, metadata ExportMetadata, maxFrameB
 	return connection, nil
 }
 
-func (a *wireConnection) offer(slot frame.ImportDeclaration) error {
-	s := a.session
-	contract, err := a.setup.Capability(slot.Contract)
+func (c *wireConnection) offer(slot frame.ImportDeclaration) error {
+	s := c.session
+	contract, err := c.setup.Capability(slot.Contract)
 	if err != nil {
 		return err
 	}
-	resolved, err := a.setup.Imports(slot.Slot)
+	resolved, err := c.setup.Imports(slot.Slot)
 	if err != nil {
 		return err
 	}
-	a.handshake.Import(slot.Slot, contract, len(resolved))
+	c.handshake.Import(slot.Slot, contract, len(resolved))
 	var member *frame.ContractRef
 	if len(resolved) > 0 && slot.Contract.Kind == frame.PointKind {
-		value, err := a.setup.ValueContract(slot.Contract)
+		value, err := c.setup.ValueContract(slot.Contract)
 		if err != nil {
 			return err
 		}
@@ -108,37 +108,37 @@ func (a *wireConnection) offer(slot frame.ImportDeclaration) error {
 		}
 		handle := rand.Text()
 		s.Services[handle] = svc
-		a.handshake.Grant(slot.Slot, handle, provider.Source, member)
+		c.handshake.Grant(slot.Slot, handle, provider.Source, member)
 	}
 	return nil
 }
 
-func (a *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]frame.ExportValue, error) {
-	s := a.session
+func (c *wireConnection) Connect(ctx context.Context, ch io.ReadWriteCloser) ([]frame.ExportValue, error) {
+	s := c.session
 	if err := s.Peer.Attach(ch); err != nil {
 		return nil, err
 	}
-	if err := a.setup.ValidateCurrent(ctx); err != nil {
+	if err := c.setup.ValidateCurrent(ctx); err != nil {
 		return nil, err
 	}
-	if err := a.handshake.Negotiate(ctx, s.Peer); err != nil {
+	if err := c.handshake.Negotiate(ctx, s.Peer); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrHandshake, err)
 	}
-	a.negotiated = true
-	if err := a.setup.ValidateCurrent(ctx); err != nil {
+	c.negotiated = true
+	if err := c.setup.ValidateCurrent(ctx); err != nil {
 		return nil, err
 	}
-	if err := a.handshake.Prepare(ctx, s.Peer); err != nil {
+	if err := c.handshake.Prepare(ctx, s.Peer); err != nil {
 		return nil, err
 	}
 	context.AfterFunc(s.Peer.Context(), func() {
 		s.Lifetime.Cancel(context.Cause(s.Peer.Context()))
 	})
-	return a.values, nil
+	return c.values, nil
 }
 
-func (a *wireConnection) activate(ctx context.Context) error {
-	s := a.session
+func (c *wireConnection) activate(ctx context.Context) error {
+	s := c.session
 	s.Enabled.Store(true)
 	err := s.Peer.Acknowledge(ctx, spec.Methods.Activate, struct{}{})
 	if err != nil {
@@ -147,11 +147,11 @@ func (a *wireConnection) activate(ctx context.Context) error {
 	return err
 }
 
-func (a *wireConnection) Close(ctx context.Context) error {
-	s := a.session
+func (c *wireConnection) Close(ctx context.Context) error {
+	s := c.session
 	s.Enabled.Store(false)
 	var err error
-	if a.negotiated && s.Peer.Context().Err() == nil {
+	if c.negotiated && s.Peer.Context().Err() == nil {
 		err = s.Peer.Acknowledge(ctx, spec.Methods.Close, struct{}{})
 	}
 	return errors.Join(err, s.Peer.Shutdown(io.EOF))

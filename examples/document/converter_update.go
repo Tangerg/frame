@@ -43,8 +43,8 @@ func (ConverterUpdatePhase) JSONSchemaEnum() []string {
 	}
 }
 
-func (phase ConverterUpdatePhase) running() bool {
-	return phase == ConverterApplying || phase == ConverterRetiring || phase == ConverterChecking
+func (p ConverterUpdatePhase) running() bool {
+	return p == ConverterApplying || p == ConverterRetiring || p == ConverterChecking
 }
 
 type ConverterReadiness struct {

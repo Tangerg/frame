@@ -80,8 +80,8 @@ func (c *Client) ProveAbsent(ctx context.Context, request AttemptRef) (AbsencePr
 	return proof, err
 }
 
-func (ref AttemptRef) observation(observed Observation, err error) (Observation, error) {
-	if observed != (Observation{}) && observed.AttemptRef != ref {
+func (r AttemptRef) observation(observed Observation, err error) (Observation, error) {
+	if observed != (Observation{}) && observed.AttemptRef != r {
 		return Observation{}, errForeignAnswer
 	}
 	return observed, err

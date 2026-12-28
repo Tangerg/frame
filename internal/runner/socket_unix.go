@@ -28,39 +28,39 @@ type unixControl struct {
 	original os.FileInfo
 }
 
-func (l *unixControl) current() (os.FileInfo, error) {
-	current, err := l.root.Lstat(l.name)
+func (c *unixControl) current() (os.FileInfo, error) {
+	current, err := c.root.Lstat(c.name)
 	if err != nil {
 		return nil, err
 	}
-	if !os.SameFile(l.original, current) {
-		return nil, fmt.Errorf("%w: the socket %s was replaced", ErrConflict, l.name)
+	if !os.SameFile(c.original, current) {
+		return nil, fmt.Errorf("%w: the socket %s was replaced", ErrConflict, c.name)
 	}
 	return current, nil
 }
 
-func (l *unixControl) verify() error {
+func (c *unixControl) verify() error {
 	const nonOwnerSocketPermissions os.FileMode = 0077
-	info, err := l.current()
+	info, err := c.current()
 	if err != nil {
 		return err
 	}
 	if info.Mode()&os.ModeSocket == 0 || info.Mode().Perm()&nonOwnerSocketPermissions != 0 {
-		return fmt.Errorf("runner: other users have access to the socket %s", l.name)
+		return fmt.Errorf("runner: other users have access to the socket %s", c.name)
 	}
 	return nil
 }
 
-func (l *unixControl) Close() error {
-	closeErr := l.UnixListener.Close()
-	_, err := l.current()
+func (c *unixControl) Close() error {
+	closeErr := c.UnixListener.Close()
+	_, err := c.current()
 	switch {
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, ErrConflict):
 		return closeErr
 	case err != nil:
 		return errors.Join(closeErr, err)
 	default:
-		return errors.Join(closeErr, l.root.Remove(l.name))
+		return errors.Join(closeErr, c.root.Remove(c.name))
 	}
 }
 

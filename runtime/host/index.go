@@ -4,20 +4,20 @@ import "github.com/Tangerg/frame/sdk/go"
 
 type groupedIndex[Key, Member comparable, Value any] map[Key]map[Member]Value
 
-func (x groupedIndex[Key, Member, Value]) put(key Key, member Member, value Value) {
-	group := x[key]
+func (g groupedIndex[Key, Member, Value]) put(key Key, member Member, value Value) {
+	group := g[key]
 	if group == nil {
 		group = make(map[Member]Value)
-		x[key] = group
+		g[key] = group
 	}
 	group[member] = value
 }
 
-func (x groupedIndex[Key, Member, Value]) remove(key Key, member Member) {
-	group := x[key]
+func (g groupedIndex[Key, Member, Value]) remove(key Key, member Member) {
+	group := g[key]
 	delete(group, member)
 	if len(group) == 0 {
-		delete(x, key)
+		delete(g, key)
 	}
 }
 

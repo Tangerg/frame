@@ -172,18 +172,18 @@ func expectArtifacts(manifest Manifest) artifactInventory {
 	return lo.KeyBy(manifest.Artifacts, func(artifact Artifact) string { return artifact.Path })
 }
 
-func (expected artifactInventory) take(name string) (Artifact, error) {
-	artifact, listed := expected[name]
+func (i artifactInventory) take(name string) (Artifact, error) {
+	artifact, listed := i[name]
 	if !listed {
 		return Artifact{}, fmt.Errorf("%w: the manifest does not list the file %q", ErrIntegrity, name)
 	}
-	delete(expected, name)
+	delete(i, name)
 	return artifact, nil
 }
 
-func (expected artifactInventory) complete() error {
-	if len(expected) != 0 {
-		return fmt.Errorf("%w: the manifest lists the file %q, which is missing", ErrIntegrity, slices.Min(slices.Collect(maps.Keys(expected))))
+func (i artifactInventory) complete() error {
+	if len(i) != 0 {
+		return fmt.Errorf("%w: the manifest lists the file %q, which is missing", ErrIntegrity, slices.Min(slices.Collect(maps.Keys(i))))
 	}
 	return nil
 }

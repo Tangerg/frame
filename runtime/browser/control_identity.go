@@ -8,7 +8,7 @@ import (
 
 type controlSchema func() ([]byte, error)
 
-func (schema controlSchema) MarshalJSON() ([]byte, error) { return schema() }
+func (s controlSchema) MarshalJSON() ([]byte, error) { return s() }
 
 func protocolIdentity(methods []controlMethod) (string, error) {
 	type operation struct {

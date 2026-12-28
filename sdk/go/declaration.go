@@ -126,11 +126,11 @@ var (
 )
 
 // ValidateProviders accepts an empty set only for an optional slot.
-func (d ImportRequirement) ValidateProviders(providers []ExportRef) error {
-	if !d.Optional && len(providers) == 0 {
+func (r ImportRequirement) ValidateProviders(providers []ExportRef) error {
+	if !r.Optional && len(providers) == 0 {
 		return ErrRequiredProvider
 	}
-	if d.Contract.Kind == ServiceKind && len(providers) > 1 {
+	if r.Contract.Kind == ServiceKind && len(providers) > 1 {
 		return ErrServiceCardinality
 	}
 	seen := make(map[ExportRef]bool, len(providers))
@@ -138,11 +138,11 @@ func (d ImportRequirement) ValidateProviders(providers []ExportRef) error {
 		if err := provider.Validate(); err != nil {
 			return err
 		}
-		if provider.Contract != d.Contract {
-			return fmt.Errorf("%w: import %s needs contract %s, but provider %s has a different one, %s", ErrContractMismatch, d.Slot, d.Contract, provider, provider.Contract)
+		if provider.Contract != r.Contract {
+			return fmt.Errorf("%w: import %s needs contract %s, but provider %s has a different one, %s", ErrContractMismatch, r.Slot, r.Contract, provider, provider.Contract)
 		}
 		if seen[provider] {
-			return fmt.Errorf("%w: import %s has provider %s twice", ErrInvalid, d.Slot, provider)
+			return fmt.Errorf("%w: import %s has provider %s twice", ErrInvalid, r.Slot, provider)
 		}
 		seen[provider] = true
 	}

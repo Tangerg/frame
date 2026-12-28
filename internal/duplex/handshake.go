@@ -86,17 +86,17 @@ type offered struct {
 	ValueContract *frame.ContractRef `json:"valueContract,omitzero"`
 }
 
-func (g offered) validates(contract frame.Capability) bool {
-	if !frame.ValidName(g.Handle) || g.Source.Validate() != nil {
+func (o offered) validates(contract frame.Capability) bool {
+	if !frame.ValidName(o.Handle) || o.Source.Validate() != nil {
 		return false
 	}
-	ref := g.Source.Contract
+	ref := o.Source.Contract
 	if ref.Kind == frame.PointKind && ref.Mode == frame.PortableMode {
-		if g.ValueContract == nil {
+		if o.ValueContract == nil {
 			return false
 		}
-		ref = *g.ValueContract
-	} else if g.ValueContract != nil {
+		ref = *o.ValueContract
+	} else if o.ValueContract != nil {
 		return false
 	}
 	return ref.Validate() == nil && ref.Mode == frame.PortableMode && ref.Kind == frame.ServiceKind && ref.Name == contract.Reference() && ref.Digest == contract.Identity().Digest()

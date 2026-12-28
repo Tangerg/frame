@@ -90,13 +90,13 @@ func (b authorBuild) observeReload() (observedReload, error) {
 	return observedReload{revision: digest.Digest(), run: (*development).reloadBrowser}, nil
 }
 
-func (inputs buildInputs) collect(root, state string) error {
-	if _, observed := inputs[root]; observed {
+func (b buildInputs) collect(root, state string) error {
+	if _, observed := b[root]; observed {
 		return nil
 	}
 	path, err := filepath.EvalSymlinks(root)
 	if errors.Is(err, fs.ErrNotExist) {
-		inputs[root] = buildInput{kind: inputMissing}
+		b[root] = buildInput{kind: inputMissing}
 		return nil
 	}
 	if err != nil {
@@ -106,13 +106,13 @@ func (inputs buildInputs) collect(root, state string) error {
 		return nil
 	}
 	if root != path {
-		inputs[root] = buildInput{kind: inputLink, target: path}
+		b[root] = buildInput{kind: inputLink, target: path}
 	}
 	return filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if _, observed := inputs[path]; observed || path == state {
+		if _, observed := b[path]; observed || path == state {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -120,11 +120,11 @@ func (inputs buildInputs) collect(root, state string) error {
 		}
 		switch {
 		case entry.IsDir():
-			inputs[path] = buildInput{kind: inputDirectory}
+			b[path] = buildInput{kind: inputDirectory}
 		case entry.Type()&fs.ModeSymlink != 0:
-			return inputs.collect(path, state)
+			return b.collect(path, state)
 		default:
-			inputs[path] = buildInput{kind: inputFile}
+			b[path] = buildInput{kind: inputFile}
 		}
 		return nil
 	})

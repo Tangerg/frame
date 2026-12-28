@@ -17,18 +17,18 @@ type realmSigner [sha256.Size]byte
 
 func newRealmSigner() (key realmSigner) { rand.Read(key[:]); return key }
 
-func (key *realmSigner) token(realm framehost.RealmID) string {
+func (s *realmSigner) token(realm framehost.RealmID) string {
 	claim := base64.RawURLEncoding.EncodeToString([]byte(realm))
-	return claim + credentialSeparator + key.signature(claim)
+	return claim + credentialSeparator + s.signature(claim)
 }
 
-func (key *realmSigner) signature(claim string) string {
-	mac := hmac.New(sha256.New, key[:])
+func (s *realmSigner) signature(claim string) string {
+	mac := hmac.New(sha256.New, s[:])
 	mac.Write([]byte(claim))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (key *realmSigner) authenticate(token string) (framehost.RealmID, bool) {
+func (s *realmSigner) authenticate(token string) (framehost.RealmID, bool) {
 	claimBytes := base64.RawURLEncoding.EncodedLen(frame.MaxNameBytes)
 	signatureBytes := base64.RawURLEncoding.EncodedLen(sha256.Size)
 	if len(token) > claimBytes+len(credentialSeparator)+signatureBytes {
@@ -36,7 +36,7 @@ func (key *realmSigner) authenticate(token string) (framehost.RealmID, bool) {
 	}
 	claim, signature, signed := strings.Cut(token, credentialSeparator)
 	if !signed || len(claim) > claimBytes || len(signature) != signatureBytes ||
-		!hmac.Equal([]byte(signature), []byte(key.signature(claim))) {
+		!hmac.Equal([]byte(signature), []byte(s.signature(claim))) {
 		return "", false
 	}
 	identity, err := base64.RawURLEncoding.Strict().DecodeString(claim)

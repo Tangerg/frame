@@ -34,12 +34,12 @@ const (
 	Cancelled  TaskState = "cancelled"
 )
 
-func (state TaskState) terminal() bool {
-	return state == Completed || state == Failed || state == Cancelled
+func (s TaskState) terminal() bool {
+	return s == Completed || s == Failed || s == Cancelled
 }
 
-func (state TaskState) awaitingRunSettlement() bool {
-	return state == Unsettled || state == Publishing
+func (s TaskState) awaitingRunSettlement() bool {
+	return s == Unsettled || s == Publishing
 }
 
 func (TaskState) JSONSchemaEnum() []string {

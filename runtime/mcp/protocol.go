@@ -80,8 +80,8 @@ func bindSession(setup framehost.Setup, metadata transport.ExportMetadata, maxim
 	return binding, nil
 }
 
-func (call operation) implementation(binding *sessionBinding, method frame.Method) frame.Implementation {
+func (o operation) implementation(binding *sessionBinding, method frame.Method) frame.Implementation {
 	return method.Handle(func(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
-		return call(ctx, binding.session, invocation)
+		return o(ctx, binding.session, invocation)
 	})
 }

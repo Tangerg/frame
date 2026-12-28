@@ -22,30 +22,30 @@ type LaunchRequest struct {
 	CredentialRevision string            `json:"credentialRevision,omitempty"`
 }
 
-func (request LaunchRequest) Validate() error {
-	if err := request.AttemptRef.Validate(); err != nil {
+func (r LaunchRequest) Validate() error {
+	if err := r.AttemptRef.Validate(); err != nil {
 		return err
 	}
-	if !filepath.IsAbs(request.Command) || !validProgramText(request.Command) {
-		return fmt.Errorf("%w: the command %q must be an absolute path in UTF-8 without NUL", frame.ErrInvalid, request.Command)
+	if !filepath.IsAbs(r.Command) || !validProgramText(r.Command) {
+		return fmt.Errorf("%w: the command %q must be an absolute path in UTF-8 without NUL", frame.ErrInvalid, r.Command)
 	}
-	if request.ExecutableDigest.Validate() != nil || request.Configuration.Validate() != nil {
+	if r.ExecutableDigest.Validate() != nil || r.Configuration.Validate() != nil {
 		return fmt.Errorf("%w: a process needs the digests of its executable and its configuration", frame.ErrInvalid)
 	}
-	if request.Directory != "" && (!filepath.IsAbs(request.Directory) || !validProgramText(request.Directory)) {
-		return fmt.Errorf("%w: the working directory %q must be an absolute path in UTF-8 without NUL", frame.ErrInvalid, request.Directory)
+	if r.Directory != "" && (!filepath.IsAbs(r.Directory) || !validProgramText(r.Directory)) {
+		return fmt.Errorf("%w: the working directory %q must be an absolute path in UTF-8 without NUL", frame.ErrInvalid, r.Directory)
 	}
-	if request.CredentialRevision != "" {
-		if err := frame.ValidateName("credential revision", request.CredentialRevision); err != nil {
+	if r.CredentialRevision != "" {
+		if err := frame.ValidateName("credential revision", r.CredentialRevision); err != nil {
 			return err
 		}
 	}
-	for _, argument := range request.Args {
+	for _, argument := range r.Args {
 		if !validProgramText(argument) {
 			return fmt.Errorf("%w: the arguments of a process must be UTF-8 without NUL", frame.ErrInvalid)
 		}
 	}
-	return validateEnvironment(request.Env)
+	return validateEnvironment(r.Env)
 }
 
 func validateEnvironment(entries []string) error {
@@ -68,9 +68,9 @@ func validProgramText(text string) bool {
 	return utf8.ValidString(text) && !strings.ContainsRune(text, '\x00')
 }
 
-func (request LaunchRequest) durableIdentity() (framevalue.Digest, error) {
-	request.Env = nil
-	data, err := json.Marshal(request)
+func (r LaunchRequest) durableIdentity() (framevalue.Digest, error) {
+	r.Env = nil
+	data, err := json.Marshal(r)
 	if err != nil {
 		return framevalue.Digest{}, err
 	}

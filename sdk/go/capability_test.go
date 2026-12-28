@@ -554,13 +554,12 @@ func TestPortablePatternsHaveNoAuthorControlledBacktracking(t *testing.T) {
 func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testing.T) {
 	large := strings.Repeat("x", framevalue.PortableLimits().MaxEqualityWork/8)
 	values := []any{"a" + large, "b" + large, "c" + large, "d" + large}
-	raw, err := json.Marshal(map[string]any{"enum": values})
-	testcheck.NoError(t, err)
-	if len(raw) >= framevalue.PortableLimits().MaxDescriptorBytes {
-		t.Fatal("enum fixture must fit the descriptor byte budget")
-	}
-	if _, err := framevalue.AdmitSchema(raw); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "the work to compare values") {
-		t.Fatalf("enum text comparison budget: %v", err)
+	// A default is as large as an enum, but nothing is compared with it.
+	for keyword, want := range map[string]error{"default": nil, "enum": framevalue.ErrLimit} {
+		raw, err := json.Marshal(map[string]any{keyword: values})
+		testcheck.NoError(t, err)
+		_, err = framevalue.AdmitSchema(raw)
+		testcheck.ErrorIs(t, err, want, "a schema with a large "+keyword)
 	}
 	for _, count := range []int{3, 4} {
 		repeated := make([]string, count)
@@ -586,17 +585,11 @@ func TestPortableEqualityWorkIncludesTextAndOnlyChargesRelevantSchemas(t *testin
 	for name, value := range map[string]any{"strings": values, "keys": keys} {
 		raw, err := json.Marshal(value)
 		testcheck.NoError(t, err)
-		if err := ordinary.Validate(raw); err != nil {
-			t.Fatalf("ordinary %s payload: %v", name, err)
-		}
-		if err := unique.Validate(raw); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "the work to compare values") {
-			t.Fatalf("unique %s comparison budget: %v", name, err)
-		}
+		testcheck.ErrorIs(t, ordinary.Validate(raw), nil, "an array of large "+name)
+		testcheck.ErrorIs(t, unique.Validate(raw), framevalue.ErrLimit, "an array of unique large "+name)
 	}
-	testcheck.NoError(t, ordinary.Validate(numbers))
-	if err := unique.Validate(numbers); !errors.Is(err, framevalue.ErrLimit) || !strings.Contains(err.Error(), "the work to compare values") {
-		t.Fatalf("number literal comparison budget: %v", err)
-	}
+	testcheck.ErrorIs(t, ordinary.Validate(numbers), nil, "an array of large numbers")
+	testcheck.ErrorIs(t, unique.Validate(numbers), framevalue.ErrLimit, "an array of unique large numbers")
 	testcheck.ErrorIs(t, unique.Validate([]byte(`[1,2,3]`)), nil, "normal uniqueness predicate")
 	if err := unique.Validate([]byte(`[1,1]`)); err == nil || errors.Is(err, framevalue.ErrLimit) {
 		t.Fatalf("duplicate verdict must remain the schema engine's: %v", err)

@@ -173,7 +173,7 @@ func attachmentFixture(t *testing.T, helper string) (*Server, LaunchRequest, *pr
 
 var attachMethods = []controlMethod[AttemptRef, accepted]{attachControlMethod, attachStreamMethod}
 
-func openAttachmentPipe(t *testing.T, server *Server, ctx context.Context, method controlMethod[AttemptRef, accepted], ref AttemptRef) (controlConnection, <-chan struct{}, error) {
+func openAttachmentPipe(ctx context.Context, t *testing.T, server *Server, method controlMethod[AttemptRef, accepted], ref AttemptRef) (controlConnection, <-chan struct{}, error) {
 	t.Helper()
 	host, runner := net.Pipe()
 	done, slotReturned := make(chan struct{}), make(chan struct{})
@@ -238,9 +238,9 @@ func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
 			server.mu.Lock()
 			live.stdin = input
 			server.mu.Unlock()
-			control, controlDone, err := openAttachmentPipe(t, server, ctx, attachControlMethod, request.AttemptRef)
+			control, controlDone, err := openAttachmentPipe(ctx, t, server, attachControlMethod, request.AttemptRef)
 			testcheck.NoError(t, err)
-			stream, streamDone, err := openAttachmentPipe(t, server, ctx, attachStreamMethod, request.AttemptRef)
+			stream, streamDone, err := openAttachmentPipe(ctx, t, server, attachStreamMethod, request.AttemptRef)
 			testcheck.NoError(t, err)
 			if line, err := stream.reader.ReadString('\n'); err != nil || line != "ready\n" {
 				t.Fatalf("child readiness: %q %v", line, err)
@@ -287,7 +287,7 @@ func TestFailedAttachmentStreamReleasesControlAndOriginalChild(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server, request, _, pipe, ctx, _ := attachmentFixture(t, "wait-for-kill")
-			_, controlDone, err := openAttachmentPipe(t, server, ctx, attachControlMethod, request.AttemptRef)
+			_, controlDone, err := openAttachmentPipe(ctx, t, server, attachControlMethod, request.AttemptRef)
 			testcheck.NoError(t, err)
 			connection := failedAttachConnection{bytes.NewReader(encoded(t, attachStreamMethod, request.AttemptRef)), test.writeErr, test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed stream was admitted for forwarding") })
@@ -305,7 +305,7 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 	for _, interrupt := range []string{"host-disconnect", "server-cancel", "child-exit"} {
 		t.Run(interrupt, func(t *testing.T) {
 			server, request, live, pipe, ctx, cancel := attachmentFixture(t, "wait-for-kill")
-			control, done, err := openAttachmentPipe(t, server, ctx, attachControlMethod, request.AttemptRef)
+			control, done, err := openAttachmentPipe(ctx, t, server, attachControlMethod, request.AttemptRef)
 			testcheck.NoError(t, err)
 			switch interrupt {
 			case "host-disconnect":
@@ -320,7 +320,7 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 			defer stop()
 			waitAttachment(joined, t, done)
 			waitAttachment(joined, t, live.done)
-			_, _, err = openAttachmentPipe(t, server, joined, attachStreamMethod, request.AttemptRef)
+			_, _, err = openAttachmentPipe(joined, t, server, attachStreamMethod, request.AttemptRef)
 			testcheck.ErrorIs(t, err, frame.ErrProcessUnavailable, "late stream revived a closed attachment")
 			assertPipeReleased(t, pipe)
 		})
@@ -329,17 +329,17 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 
 func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
 	server, request, _, pipe, ctx, _ := attachmentFixture(t, "wait-for-kill")
-	_, _, err := openAttachmentPipe(t, server, ctx, attachStreamMethod, request.AttemptRef)
+	_, _, err := openAttachmentPipe(ctx, t, server, attachStreamMethod, request.AttemptRef)
 	testcheck.ErrorIs(t, err, frame.ErrInvalid, "data connection acquired attachment ownership")
-	control, controlDone, err := openAttachmentPipe(t, server, ctx, attachControlMethod, request.AttemptRef)
+	control, controlDone, err := openAttachmentPipe(ctx, t, server, attachControlMethod, request.AttemptRef)
 	testcheck.NoError(t, err)
 	foreign := request.AttemptRef
 	foreign.Epoch++
-	_, _, err = openAttachmentPipe(t, server, ctx, attachStreamMethod, foreign)
+	_, _, err = openAttachmentPipe(ctx, t, server, attachStreamMethod, foreign)
 	testcheck.ErrorIs(t, err, ErrFenced, "foreign stream joined original attachment")
-	stream, streamDone, err := openAttachmentPipe(t, server, ctx, attachStreamMethod, request.AttemptRef)
+	stream, streamDone, err := openAttachmentPipe(ctx, t, server, attachStreamMethod, request.AttemptRef)
 	testcheck.NoError(t, err)
-	_, _, err = openAttachmentPipe(t, server, ctx, attachStreamMethod, request.AttemptRef)
+	_, _, err = openAttachmentPipe(ctx, t, server, attachStreamMethod, request.AttemptRef)
 	testcheck.ErrorIs(t, err, ErrAttached, "original attachment admitted a second stream")
 	if line, err := stream.reader.ReadString('\n'); err != nil || line != "ready\n" {
 		t.Fatalf("refusals damaged original stream: %q %v", line, err)
@@ -352,9 +352,9 @@ func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
 
 func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 	server, request, live, pipe, ctx, _ := attachmentFixture(t, "reply-and-exit")
-	_, controlDone, err := openAttachmentPipe(t, server, ctx, attachControlMethod, request.AttemptRef)
+	_, controlDone, err := openAttachmentPipe(ctx, t, server, attachControlMethod, request.AttemptRef)
 	testcheck.NoError(t, err)
-	stream, streamDone, err := openAttachmentPipe(t, server, ctx, attachStreamMethod, request.AttemptRef)
+	stream, streamDone, err := openAttachmentPipe(ctx, t, server, attachStreamMethod, request.AttemptRef)
 	testcheck.NoError(t, err)
 	_, err = stream.Write([]byte("x"))
 	testcheck.NoError(t, err)
@@ -393,14 +393,14 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 			testcheck.NoError(t, client.AcknowledgeExit(ctx, receipt))
 		}
 		for _, method := range attachMethods {
-			if _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) {
+			if _, _, err := openAttachmentPipe(ctx, t, server, method, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) {
 				t.Errorf("%s lost confirmed original exit: %v", method.name, err)
 			}
 			for _, foreign := range []AttemptRef{
 				{AttemptID: request.AttemptID, Epoch: request.Epoch + 1, RunnerID: request.RunnerID},
 				{AttemptID: request.AttemptID, Epoch: request.Epoch, RunnerID: "another-runner"},
 			} {
-				if _, _, err := openAttachmentPipe(t, server, ctx, method, foreign); !errors.Is(err, ErrFenced) {
+				if _, _, err := openAttachmentPipe(ctx, t, server, method, foreign); !errors.Is(err, ErrFenced) {
 					t.Errorf("%s accepted another creation domain: %v", method.name, err)
 				}
 			}
@@ -411,7 +411,7 @@ func TestAttachmentAfterOriginalExitIsUnavailable(t *testing.T) {
 	}
 	testcheck.NoError(t, server.Close())
 	for _, method := range attachMethods {
-		if _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, frame.ErrClosed) {
+		if _, _, err := openAttachmentPipe(ctx, t, server, method, request.AttemptRef); !errors.Is(err, frame.ErrClosed) {
 			t.Errorf("%s lost original runner shutdown: %v", method.name, err)
 		}
 	}
@@ -427,7 +427,7 @@ func TestFailedLaunchAttachmentIsUnavailable(t *testing.T) {
 		t.Fatalf("failed launch lost original non-creation proof: %+v %v", result, err)
 	}
 	for _, method := range attachMethods {
-		if _, _, err := openAttachmentPipe(t, server, ctx, method, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) || errors.Is(err, frame.ErrClosed) {
+		if _, _, err := openAttachmentPipe(ctx, t, server, method, request.AttemptRef); !errors.Is(err, frame.ErrProcessUnavailable) || errors.Is(err, frame.ErrClosed) {
 			t.Errorf("%s confused failed creation with runner shutdown: %v", method.name, err)
 		}
 	}

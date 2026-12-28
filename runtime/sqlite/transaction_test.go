@@ -689,7 +689,7 @@ func TestNestedReaderCannotOutliveItsGrantInsideTheOriginalWriter(t *testing.T) 
 	})
 	testcheck.NoError(t, err)
 	var count int
-	if err := databaseQuery(database, t.Context(), `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
+	if err := databaseQuery(t.Context(), database, `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("reader changed writer facts: count=%d error=%v", count, err)
 	}
 }
@@ -750,7 +750,7 @@ func TestInitializerKeepsWhatAnotherOneHasDoneSince(t *testing.T) {
 	defer database.Close()
 	testcheck.NoError(t, database.installSchema(t.Context(), schema))
 	var count int
-	testcheck.NoError(t, databaseQuery(database, t.Context(), `SELECT count(*) FROM facts`).Scan(&count))
+	testcheck.NoError(t, databaseQuery(t.Context(), database, `SELECT count(*) FROM facts`).Scan(&count))
 	if !initialized.Load() || count != 0 {
 		t.Fatalf("a late initializer repeated the seed of another: initialized=%t count=%d", initialized.Load(), count)
 	}

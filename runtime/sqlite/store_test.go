@@ -429,7 +429,7 @@ type standaloneQuery struct {
 	args      []any
 }
 
-func databaseQuery(database Database, ctx context.Context, statement string, args ...any) standaloneQuery {
+func databaseQuery(ctx context.Context, database Database, statement string, args ...any) standaloneQuery {
 	return standaloneQuery{database, ctx, statement, args}
 }
 

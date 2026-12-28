@@ -74,7 +74,7 @@ func TestWALAdmissionKeepsCallerCancellationBeforeSchemaInitialization(t *testin
 	if err := observer.QueryRowContext(t.Context(), `PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "wal" {
 		t.Fatalf("admitted journal mode = %q, %v", mode, err)
 	}
-	if err := databaseQuery(db, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil || value != "original" {
+	if err := databaseQuery(t.Context(), db, `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil || value != "original" {
 		t.Fatalf("original owner fact = %q, %v", value, err)
 	}
 }
@@ -109,7 +109,7 @@ func TestSchemaAdmissionSupportsExplicitMemoryDatabase(t *testing.T) {
 	testcheck.NoError(t, err)
 	defer db.Close()
 	var value string
-	if err := databaseQuery(db, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil || value != "original" {
+	if err := databaseQuery(t.Context(), db, `SELECT value FROM identity WHERE id=1`).Scan(&value); err != nil || value != "original" {
 		t.Fatalf("memory owner fact = %q, %v", value, err)
 	}
 }
@@ -136,7 +136,7 @@ func TestCurrentSchemaAdmissionDoesNotAcquireAnotherOwnersWriteSet(t *testing.T)
 	testcheck.ErrorIs(t, err, nil, "current schema admission required a competing write-set")
 	defer reader.Close()
 	var value string
-	testcheck.NoError(t, databaseQuery(reader, t.Context(), `SELECT value FROM identity WHERE id=1`).Scan(&value))
+	testcheck.NoError(t, databaseQuery(t.Context(), reader, `SELECT value FROM identity WHERE id=1`).Scan(&value))
 	testcheck.Equal(t, value, "original", "schema admission read an uncommitted owner fact")
 }
 
@@ -144,14 +144,14 @@ func TestCurrentSchemaAdmissionNeverRecreatesAnOwnersMissingFact(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "current.db")
 	owner, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
 	testcheck.NoError(t, err)
-	_, err = execDatabase(owner, t.Context(), `DELETE FROM identity`)
+	_, err = execDatabase(t.Context(), owner, `DELETE FROM identity`)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, owner.Close())
 	reader, err := sqlite.OpenSchema(t.Context(), path, seededSchema)
 	testcheck.NoError(t, err)
 	defer reader.Close()
 	var count int
-	testcheck.NoError(t, databaseQuery(reader, t.Context(), `SELECT count(*) FROM identity`).Scan(&count))
+	testcheck.NoError(t, databaseQuery(t.Context(), reader, `SELECT count(*) FROM identity`).Scan(&count))
 	testcheck.Equal(t, count, 0, "schema admission recreated an owner fact from initialization SQL")
 }
 
@@ -168,7 +168,7 @@ func TestConcurrentSchemaInitializationAdmitsOneOwnerFact(t *testing.T) {
 				return
 			}
 			var count int
-			err = databaseQuery(db, t.Context(), `SELECT count(*) FROM identity`).Scan(&count)
+			err = databaseQuery(t.Context(), db, `SELECT count(*) FROM identity`).Scan(&count)
 			if err == nil && count != 1 {
 				err = fmt.Errorf("initialization facts = %d, want one", count)
 			}
@@ -188,7 +188,7 @@ func TestSchemaRoundTripUsesSQLiteObjectDefinitions(t *testing.T) {
 		db, err := sqlite.OpenSchema(t.Context(), path, statements)
 		testcheck.NoError(t, err)
 		var n int
-		err = databaseQuery(db, t.Context(), `SELECT count(*) FROM "user facts"`).Scan(&n)
+		err = databaseQuery(t.Context(), db, `SELECT count(*) FROM "user facts"`).Scan(&n)
 		if closeErr := db.Close(); err != nil || closeErr != nil || n != 1 {
 			t.Fatalf("schema or seed changed after reopen: %d %v %v", n, err, closeErr)
 		}
@@ -433,7 +433,7 @@ type standaloneQuery struct {
 	statement string
 }
 
-func databaseQuery(database sqlite.Database, ctx context.Context, statement string) standaloneQuery {
+func databaseQuery(ctx context.Context, database sqlite.Database, statement string) standaloneQuery {
 	return standaloneQuery{database, ctx, statement}
 }
 
@@ -443,7 +443,7 @@ func (q standaloneQuery) Scan(dest ...any) error {
 	})
 }
 
-func execDatabase(database sqlite.Database, ctx context.Context, statement string, args ...any) (result sql.Result, err error) {
+func execDatabase(ctx context.Context, database sqlite.Database, statement string, args ...any) (result sql.Result, err error) {
 	err = database.RunInTx(ctx, func(ctx context.Context) error {
 		var err error
 		result, err = database.Executor(ctx).ExecContext(ctx, statement, args...)

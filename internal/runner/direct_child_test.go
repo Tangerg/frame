@@ -21,7 +21,7 @@ const stderrDescendantMode = "FRAME_STDERR_DESCENDANT"
 
 func TestDirectChildExitDoesNotWaitForDescendantStderr(t *testing.T) {
 	server, _, ctx := serveFixture(t)
-	checkDirectChildExit(t, server, ctx)
+	checkDirectChildExit(ctx, t, server)
 }
 
 func TestDirectChildWaitWithNoControlTransport(t *testing.T) {
@@ -30,7 +30,7 @@ func TestDirectChildWaitWithNoControlTransport(t *testing.T) {
 	t.Cleanup(func() { testcheck.Check(t, server.Close()) })
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	checkDirectChildExit(t, server, ctx)
+	checkDirectChildExit(ctx, t, server)
 }
 
 func TestFailedContainmentLeavesNoPipeOpen(t *testing.T) {
@@ -56,7 +56,7 @@ func openDescriptors(t *testing.T) int {
 	return len(entries)
 }
 
-func checkDirectChildExit(t *testing.T, server *Server, ctx context.Context) {
+func checkDirectChildExit(ctx context.Context, t *testing.T, server *Server) {
 	t.Helper()
 	testcheck.NoError(t, server.Fence(ctx, 1))
 	directory := t.TempDir()

@@ -61,7 +61,7 @@ func TestReadSnapshotClosesItsCursorsBeforeRestoringWriter(t *testing.T) {
 		return nil
 	}), sql.ErrTxDone, "expired writer context")
 	var value string
-	if err := databaseQuery(database, t.Context(), `SELECT value FROM facts`).Scan(&value); err != nil || value != "original writer" {
+	if err := databaseQuery(t.Context(), database, `SELECT value FROM facts`).Scan(&value); err != nil || value != "original writer" {
 		t.Fatalf("cursor cleanup lost its original writer: value=%q error=%v", value, err)
 	}
 }
@@ -161,7 +161,7 @@ func TestHandledCursorErrorsDoNotBecomeConnectionCleanupFailures(t *testing.T) {
 	})
 	testcheck.NoError(t, err)
 	var count int
-	if err := databaseQuery(database, ctx, `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
+	if err := databaseQuery(ctx, database, `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("handled statement errors poisoned the original writer: count=%d error=%v", count, err)
 	}
 }
@@ -270,7 +270,7 @@ func TestOverlappingReadScopesKeepTheirOriginalConnectionReadOnly(t *testing.T) 
 				t.Fatal("an earlier scope restored write mode while another reader was still admitted")
 			}
 			var count int
-			if err := databaseQuery(database, ctx, `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
+			if err := databaseQuery(ctx, database, `SELECT count(*) FROM facts`).Scan(&count); err != nil || count != 1 {
 				t.Fatalf("read scopes changed the original writer's facts: count=%d error=%v", count, err)
 			}
 		})
@@ -386,8 +386,8 @@ func TestTransactionsKeepIndependentDatabaseOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	var firstCount, secondCount int
-	testcheck.NoError(t, databaseQuery(first, t.Context(), `SELECT count(*) FROM facts`).Scan(&firstCount))
-	testcheck.NoError(t, databaseQuery(second, t.Context(), `SELECT count(*) FROM facts`).Scan(&secondCount))
+	testcheck.NoError(t, databaseQuery(t.Context(), first, `SELECT count(*) FROM facts`).Scan(&firstCount))
+	testcheck.NoError(t, databaseQuery(t.Context(), second, `SELECT count(*) FROM facts`).Scan(&secondCount))
 	if firstCount != 0 || secondCount != 1 {
 		t.Fatalf("database owners were conflated: first=%d second=%d", firstCount, secondCount)
 	}

@@ -142,7 +142,7 @@ export class Peer {
       await new Promise<void>((resolve, reject) => {
         failed = reject;
         this.#writing.add(failed);
-        this.output.write(data, (err) => (err ? reject(err) : resolve()));
+        this.output.write(data, (error) => (error ? reject(error) : resolve()));
       });
     } finally {
       this.#writing.delete(failed);
@@ -168,7 +168,7 @@ export class Peer {
     return new Promise((resolve, reject) => {
       const abort = () => {
         reject(ProcessError.cancelledAfterDispatch(signal.reason));
-        void this.#send({ method: WIRE.methods.cancel, params: { id } }).catch((err) => this.stop(err));
+        void this.#send({ method: WIRE.methods.cancel, params: { id } }).catch((error) => this.stop(error));
       };
       const dispose = () => signal.removeEventListener("abort", abort);
       this.#pending.set(id, { method, resolve, reject, dispose });

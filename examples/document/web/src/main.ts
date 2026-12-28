@@ -28,6 +28,12 @@ class DocumentWorkbench {
   #selection: TaskSelection = { id: "" };
 
   constructor() {
+    this.#bindConnection();
+    this.#bindTask();
+    this.#bindConverterUpdate();
+  }
+
+  #bindConnection(): void {
     this.#action("connect", async () => {
       await this.#preview.connect();
       this.#showConnection();
@@ -35,28 +41,6 @@ class DocumentWorkbench {
     this.#action("reconnect", async () => {
       await this.#preview.reconnect();
       this.#showConnection();
-    });
-    this.#action("queue", async () => {
-      const selection = this.#selectedTask();
-      this.#show(selection, await this.#server.request("queue", { id: selection.id, path: this.#path.value }));
-    });
-    this.#action("run", () => this.#run(this.#selectedTask()));
-    this.#action("convert", async () => {
-      const selection = this.#selectedTask();
-      await this.#server.request("queue", { id: selection.id, path: this.#path.value });
-      await this.#run(selection);
-    });
-    this.#action("observe", async () => {
-      const selection = this.#selectedTask();
-      this.#show(selection, await this.#server.request("task", { id: selection.id }));
-    });
-    this.#action(this.#download.id, () => this.#downloadPublication());
-    this.#task.addEventListener("input", () => this.#select(this.#task.value));
-    this.#action("cancel", async () => {
-      const selection = this.#selectedTask();
-      const { id } = selection;
-      await this.#server.request("cancel", { id });
-      this.#show(selection, await this.#server.request("task", { id }));
     });
     this.#action("close", async () => {
       const released = this.#preview.close();
@@ -72,38 +56,68 @@ class DocumentWorkbench {
     });
     this.#action("reload", async () => window.location.reload());
     this.#action("forget-pages", () => this.#preview.forgetOtherPages());
+    window.addEventListener("beforeunload", (event) => {
+      if (this.#preview.needsRelease) event.preventDefault();
+    });
+  }
+
+  #bindTask(): void {
+    this.#task.addEventListener("input", () => this.#select(this.#task.value));
+    this.#action("queue", async () => {
+      const selection = this.#selectedTask();
+      this.#show(selection, await this.#server.request("queue", { id: selection.id, path: this.#path.value }));
+    });
+    this.#action("run", () => this.#run(this.#selectedTask()));
+    this.#action("convert", async () => {
+      const selection = this.#selectedTask();
+      await this.#server.request("queue", { id: selection.id, path: this.#path.value });
+      await this.#run(selection);
+    });
+    this.#action("observe", async () => {
+      const selection = this.#selectedTask();
+      this.#show(selection, await this.#server.request("task", { id: selection.id }));
+    });
+    this.#action("cancel", async () => {
+      const selection = this.#selectedTask();
+      const { id } = selection;
+      await this.#server.request("cancel", { id });
+      this.#show(selection, await this.#server.request("task", { id }));
+    });
+    this.#action(this.#download.id, () => this.#downloadPublication());
+  }
+
+  #bindConverterUpdate(): void {
     for (const revision of ConverterRevisionValues) {
       const option = document.createElement("option");
       option.value = revision;
       option.textContent = revision;
       this.#converterRevision.add(option);
     }
-    this.#converterAction("start-converter-update", async () => {
-      const revision = ConverterRevisionValues.find((value) => value === this.#converterRevision.value);
-      if (!revision) throw new Error("Select a converter revision.");
-      const id = crypto.randomUUID();
-      try {
-        const update = await this.#server.request("beginConverterUpdate", { id, revision, path: this.#path.value });
-        this.#converterUpdateId.value = update.id;
-        return update;
-      } catch (error) {
-        if (error instanceof RealmError && error.code === "outcome_unknown") {
-          this.#converterUpdateId.value = id;
-          this.#resetConverterView();
-        }
-        throw error;
-      }
-    });
+    this.#converterUpdateId.addEventListener("input", () => this.#resetConverterView());
+    this.#converterAction("start-converter-update", () => this.#beginConverterUpdate());
     this.#converterAction("continue-converter-update", () =>
       this.#server.request("continueConverterUpdate", { id: this.#updateId() }),
     );
     this.#converterAction("observe-converter-update", () =>
       this.#server.request("converterUpdate", { id: this.#updateId() }),
     );
-    this.#converterUpdateId.addEventListener("input", () => this.#resetConverterView());
-    window.addEventListener("beforeunload", (event) => {
-      if (this.#preview.needsRelease) event.preventDefault();
-    });
+  }
+
+  async #beginConverterUpdate(): Promise<ConverterUpdateView> {
+    const revision = ConverterRevisionValues.find((value) => value === this.#converterRevision.value);
+    if (!revision) throw new Error("Select a converter revision.");
+    const id = crypto.randomUUID();
+    try {
+      const update = await this.#server.request("beginConverterUpdate", { id, revision, path: this.#path.value });
+      this.#converterUpdateId.value = update.id;
+      return update;
+    } catch (error) {
+      if (error instanceof RealmError && error.code === "outcome_unknown") {
+        this.#converterUpdateId.value = id;
+        this.#resetConverterView();
+      }
+      throw error;
+    }
   }
 
   async #run(selection: TaskSelection): Promise<void> {

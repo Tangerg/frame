@@ -43,6 +43,71 @@ function moduleURL(bytes: Uint8Array<ArrayBuffer>, blob: boolean): string {
   return `data:text/javascript;base64,${btoa(binary)}`;
 }
 
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+function reloadRequired(path: string, reason: string, cause?: unknown): RealmError {
+  return new RealmError("reload_required", `load the page again to run the module ${path}: ${reason}`, { cause });
+}
+
+/** What one owner holds of a module: the lease of its bytes and a share of its evaluation. */
+class LeasedModule {
+  readonly #owner: Lifetime;
+  readonly #cleanup: Cleanup;
+  #lease: Pick<ModuleLease, "close"> | undefined;
+  #evaluation: Evaluation | undefined;
+
+  constructor(owner: Lifetime, path: string) {
+    this.#owner = owner;
+    this.#cleanup = owner.cleanup(() => this.#close(), `module ${path}`);
+  }
+
+  read(open: (signal: AbortSignal) => Promise<ModuleLease>): Promise<Uint8Array<ArrayBuffer>> {
+    return this.#owner.run(async (signal) => {
+      const opened = await open(signal);
+      this.#lease = opened;
+      const lease = { close: opened.close.bind(opened) };
+      this.#lease = lease;
+      const bytes = new Uint8Array(opened.bytes);
+      const closed = opened.closed;
+      if (closed) {
+        const ended = () => {
+          if (this.#lease === lease) this.#owner.beginClose();
+        };
+        void closed.then(ended, ended);
+      }
+      return bytes;
+    });
+  }
+
+  share(evaluation: Evaluation): void {
+    this.#evaluation = evaluation;
+    evaluation.leases++;
+  }
+
+  async #close(): Promise<void | Release> {
+    if (!this.#lease) return;
+    const result = await this.#lease.close({
+      confirmReleased: (evidence) => {
+        this.#cleanup.confirmReleased(evidence);
+        this.#retire();
+      },
+    });
+    if (result === undefined || result.status === "released") this.#retire();
+    return result;
+  }
+
+  #retire(): void {
+    if (!this.#lease) return;
+    this.#lease = undefined;
+    if (!this.#evaluation) return;
+    this.#evaluation.leases--;
+    if (this.#evaluation.leases === 0) this.#evaluation.retired = true;
+  }
+}
+
 export class RealmModules {
   readonly #open: (unit: PlannedUnit, signal: AbortSignal) => Promise<ModuleLease>;
   readonly #evaluated = new Map<string, Evaluation>();
@@ -55,89 +120,52 @@ export class RealmModules {
   async evaluate(plan: LocalPlan, owner: Lifetime): Promise<Readonly<Record<string, unknown>>> {
     owner.assertOpen();
     const { unit } = plan;
-    const { installationId: installation, release } = unit.source;
     const { path, digest } = unit.module;
-    const reload = (reason: string, cause?: unknown) =>
-      new RealmError("reload_required", `load the page again to run the module ${path}: ${reason}`, { cause });
-    const evaluated = () => {
-      const running = this.#releases.get(installation) ?? release;
-      if (running !== release) throw reload(`the page has already run release ${running} of ${installation}`);
-      const current = this.#evaluated.get(digest);
-      if (current?.retired) throw reload("nothing in the page uses it any more");
-      return current;
-    };
-    evaluated();
-    let lease: Pick<ModuleLease, "close"> | undefined;
-    let evaluation: Evaluation | undefined;
-    const retire = () => {
-      if (!lease) return;
-      lease = undefined;
-      if (evaluation) {
-        evaluation.leases--;
-        if (!evaluation.leases) evaluation.retired = true;
-      }
-    };
-    const cleanup = owner.cleanup(async () => {
-      if (!lease) return;
-      const result = await lease.close({
-        confirmReleased(evidence) {
-          cleanup.confirmReleased(evidence);
-          retire();
-        },
-      });
-      if (result === undefined || result.status === "released") {
-        retire();
-      }
-      return result;
-    }, `module ${path}`);
-    const bytes = await owner.run(async (signal) => {
-      const captured = await this.#open(unit, signal);
-      lease = captured;
-      const held = { close: captured.close.bind(captured) };
-      lease = held;
-      const bytes = new Uint8Array(captured.bytes);
-      const closed = captured.closed;
-      if (closed) {
-        const ended = () => {
-          if (lease === held) owner.beginClose();
-        };
-        void closed.then(ended, ended);
-      }
-      return bytes;
-    });
+    this.#existing(unit);
+    const leased = new LeasedModule(owner, path);
+    const bytes = await leased.read((signal) => this.#open(unit, signal));
     owner.assertOpen();
-    const actualDigest = await owner.run(async () =>
-      Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (value) =>
-        value.toString(16).padStart(2, "0"),
-      ).join(""),
-    );
+    const actualDigest = await owner.run(() => sha256(bytes));
     owner.assertOpen();
     if (actualDigest !== digest) {
       throw new RealmError("contract_mismatch", `the module ${path} has the digest ${actualDigest}, not ${digest}`);
     }
     const blob = await importsBlobModules();
     owner.assertOpen();
-    evaluation = evaluated();
-    if (!evaluation) {
-      const url = moduleURL(bytes, blob);
-      const imported = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
-      const promise = blob ? imported.finally(() => URL.revokeObjectURL(url)) : imported;
-      // A new Blob URL for the same bytes evaluates them again, so a failure stays here too.
-      evaluation = { promise, leases: 0, retired: false };
-      this.#evaluated.set(digest, evaluation);
-    }
-    this.#releases.set(installation, release);
-    evaluation.leases++;
+    const evaluation = this.#existing(unit) ?? this.#start(digest, moduleURL(bytes, blob), blob);
+    this.#releases.set(unit.source.installationId, unit.source.release);
+    leased.share(evaluation);
     let exports: Record<string, unknown>;
     try {
       // An import cannot be cancelled.
       exports = await observePromise(evaluation.promise, owner.signal);
     } catch (cause) {
       owner.signal.throwIfAborted();
-      throw reload(`its evaluation failed: ${String(cause)}`, cause);
+      throw reloadRequired(path, `its evaluation failed: ${String(cause)}`, cause);
     }
     owner.assertOpen();
     return exports;
+  }
+
+  /** Throws if only another page can run the module. */
+  #existing({ source, module }: PlannedUnit): Evaluation | undefined {
+    const { installationId: installation, release } = source;
+    const running = this.#releases.get(installation) ?? release;
+    if (running !== release) {
+      throw reloadRequired(module.path, `the page has already run release ${running} of ${installation}`);
+    }
+    const evaluation = this.#evaluated.get(module.digest);
+    if (evaluation?.retired) throw reloadRequired(module.path, "nothing in the page uses it any more");
+    return evaluation;
+  }
+
+  #start(digest: string, url: string, blob: boolean): Evaluation {
+    const imported = import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>;
+    const promise = blob ? imported.finally(() => URL.revokeObjectURL(url)) : imported;
+    // A new Blob URL for the same bytes evaluates them again, so a failure stays here too.
+    const evaluation = { promise, leases: 0, retired: false };
+    this.#evaluated.set(digest, evaluation);
+    return evaluation;
   }
 
   async load(plan: LocalPlan, owner: Lifetime): Promise<Unit> {

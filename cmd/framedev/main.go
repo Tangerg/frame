@@ -88,21 +88,13 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	d, observed, err := build.open(state, node, realmPath)
+	build.state = state.path
+	target := &browserTarget{build: build, node: node, realmScript: realmPath}
+	d, observed, err := openDevelopment(target, build.state, build.diagnostics, build.toolchain)
 	if err != nil {
 		return state.release(err)
 	}
 	return runDevelopment(d, observed, *once, state)
-}
-
-func (b authorBuild) open(state developmentState, node, realm string) (*development, observedReload, error) {
-	b.state = state.path
-	observed, err := b.observeReload()
-	if err != nil {
-		return nil, observedReload{}, err
-	}
-	d, err := openDevelopment(options{build: b, node: node, realmScript: realm, emit: eventEmitter()})
-	return d, observed, err
 }
 
 func eventEmitter() func(event) {

@@ -100,10 +100,13 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	t.Cleanup(release)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, "dist", "plugin.mjs"), []byte("export const units = [1];\n"), 0o600))
 	originalRealm := unreachableRealm(errors.New("unexpected retirement dispatch"))
-	d := &development{host: host, owner: t.Context(), realm: originalRealm,
-		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate}, emit: func(event) {}}
+	page := &browserTarget{
+		build: authorBuild{directory: directory, state: t.TempDir(), npm: npm, diagnostics: gate},
+		realm: originalRealm,
+	}
+	d := &development{host: host, target: page, owner: t.Context(), emit: func(event) {}}
 	observed := framevalue.Hash([]byte("original source"))
-	operation, err := d.reload(observedReload{revision: observed, run: (*development).reloadBrowser}, requestedReload)
+	operation, err := d.reload(observedReload{revision: observed, run: page.reload}, requestedReload)
 	testcheck.NoError(t, err)
 	<-gate.entered
 	canceled, cancel := context.WithCancel(t.Context())
@@ -113,7 +116,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if !errors.Is(err, context.Canceled) || waiting.Complete {
 		t.Fatalf("observer cancellation became completion: view=%+v error=%v", waiting, err)
 	}
-	joined, err := d.reload(observedReload{revision: framevalue.Hash([]byte("changed source")), run: (*development).reloadBrowser}, watchedReload)
+	joined, err := d.reload(observedReload{revision: framevalue.Hash([]byte("changed source")), run: page.reload}, watchedReload)
 	if err != nil || joined != operation {
 		t.Fatalf("pending update was redispatched: operation=%p joined=%p error=%v", operation, joined, err)
 	}
@@ -126,7 +129,7 @@ func TestReloadKeepsOriginalExpectedAndOperationAfterObserverCancellation(t *tes
 	if !errors.Is(err, framehost.ErrStaleBinding) || result.Phase != commitFailed || result.ID != waiting.ID || result.ObservedInputs != observed {
 		t.Fatalf("reload replaced its original expected record: view=%+v error=%v", result, err)
 	}
-	if d.realm != originalRealm || originalRealm.closing.Started() {
+	if page.realm != originalRealm || originalRealm.closing.Started() {
 		t.Fatal("rejected commit attempted to retire the original Realm")
 	}
 	current, ok := host.Installation(installationID)
@@ -163,14 +166,14 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 		testcheck.NoError(t, os.WriteFile(path, []byte("changed after capture"), 0o600))
 	}
 	testcheck.Equal(t, captured.artifact.Plugin().Revision(), release, "an installation copy changed the captured release")
-	d := &development{realm: &realmProcess{candidate: captured}}
-	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return d.currentCandidate().artifact })
+	page := &browserTarget{realm: &realmProcess{candidate: captured}}
+	modules := browserauthor.NewModuleSource(installationID, func() browserauthor.Artifact { return page.currentCandidate().artifact })
 	binding := framehost.UnitBinding{Source: frame.UnitRef{InstallationID: installationID, Release: release, UnitID: "converter"}}
 	artifact, err := modules.Module(t.Context(), binding)
 	testcheck.NoError(t, err)
 	mux := http.NewServeMux()
 	modules.Mount(mux)
-	mux.HandleFunc(http.MethodGet+" "+clientPathPrefix, d.serveClient)
+	mux.HandleFunc(http.MethodGet+" "+clientPathPrefix, page.serveClient)
 	if artifact.Digest != framevalue.Hash(original) || captured.clientDigest != framevalue.Hash(originalClient) {
 		t.Fatal("a reported digest diverged from the captured bytes")
 	}
@@ -181,7 +184,7 @@ func TestRealmServesCapturedModuleAndClientAfterBuildCleanup(t *testing.T) {
 			t.Fatalf("%s did not serve the captured bytes: %d %q", asset.path, response.Code, response.Body)
 		}
 	}
-	d.realm = nil
+	page.realm = nil
 	_, err = modules.Module(t.Context(), binding)
 	testcheck.ErrorIs(t, err, framehost.ErrStaleBinding, "retired Realm still grants its module")
 	for _, path := range []string{artifact.Path, captured.clientPath()} {
@@ -319,7 +322,7 @@ func TestASlowQueryDoesNotHoldTheSession(t *testing.T) {
 		realm := newRealmProcess(candidate{}, browser.Credentials{}, discardedInput{io.Discard}, 0)
 		realm.prepared = true
 		events := make(chan event, 1)
-		d := &development{realm: realm, emit: func(e event) { events <- e }}
+		d := &development{target: &browserTarget{realm: realm}, emit: func(e event) { events <- e }}
 		watching, stop := context.WithCancel(t.Context())
 		d.perform(watching, queryCommand)
 		stop()
@@ -342,7 +345,8 @@ func TestTerminalReloadEventAdmitsCommandsBeforeItsWriterReturns(t *testing.T) {
 	realm := unreachableRealm(queryFailure)
 	realm.prepared = true
 	d := &development{
-		host: host, realm: realm,
+		host:   host,
+		target: &browserTarget{realm: realm},
 		emit: func(e event) {
 			view := e.Operation
 			switch {

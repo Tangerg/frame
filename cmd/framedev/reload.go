@@ -62,7 +62,7 @@ type reloadView struct {
 
 type reloadOperation struct {
 	expected framehost.InstallationRecord
-	original *realmProcess
+	realms   []*realmProcess
 	mu       sync.Mutex
 	view     reloadView
 	reported chan struct{}
@@ -132,9 +132,11 @@ func (d *development) reload(observed observedReload, trigger reloadTrigger) (*r
 	}
 	expected, _ := d.host.Installation(installationID)
 	op := &reloadOperation{
-		expected: expected, original: d.realm,
+		expected: expected,
+		realms:   d.target.realms(),
 		view:     reloadView{ID: rand.Text(), Phase: building, ObservedInputs: observed.revision, Toolchain: d.toolchain},
-		reported: make(chan struct{}), emit: d.emit,
+		reported: make(chan struct{}),
+		emit:     d.emit,
 	}
 	d.operation = op
 	go func() {
@@ -146,72 +148,6 @@ func (d *development) reload(observed observedReload, trigger reloadTrigger) (*r
 		op.finish(phase, err)
 	}()
 	return op, nil
-}
-
-func (d *development) reloadBrowser(op *reloadOperation) (reloadPhase, error) {
-	next, err := d.build.build(d.owner)
-	if err != nil {
-		return buildFailed, err
-	}
-	release := next.artifact.Release()
-	op.mu.Lock()
-	op.view.Release = release
-	op.view.ClientDigest = next.clientDigest
-	op.mu.Unlock()
-	expected, oldRealm := op.expected, op.original
-	sameRelease := expected.ID != "" && expected.Release == release
-	originals, err := d.installCandidate(op, next.artifact.Plugin())
-	if err != nil {
-		return commitPhase(err), err
-	}
-	if sameRelease && expected.Enabled && oldRealm != nil && oldRealm.matches(next) {
-		return unchanged, nil
-	}
-	var originalRealm framehost.RealmID
-	var retirementDiagnostic error
-	if oldRealm != nil {
-		originalRealm = oldRealm.credentials.Realm
-		op.mu.Lock()
-		op.view.OriginalRealm = originalRealm
-		op.mu.Unlock()
-		op.report(draining)
-		released, err := oldRealm.close(d.owner)
-		if !released {
-			return retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, err)
-		}
-		retirementDiagnostic = err
-		d.mu.Lock()
-		d.realm = nil
-		d.mu.Unlock()
-	}
-	op.report(retiring)
-	for _, original := range originals {
-		if err := d.host.WaitInstanceRetired(d.owner, original); err != nil {
-			return retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, retirementDiagnostic, err)
-		}
-	}
-	if originalRealm != "" {
-		for _, observation := range d.host.Observations() {
-			if observation.Realm == originalRealm {
-				if err := d.host.WaitInstanceRetired(d.owner, observation.ID); err != nil {
-					return retirementFailed, errors.Join(frame.ErrUnconfirmedRelease, retirementDiagnostic, err)
-				}
-			}
-		}
-	}
-	op.report(preparing)
-	realm, err := d.openRealm(next)
-	if err != nil {
-		return preparationFailed, errors.Join(retirementDiagnostic, err)
-	}
-	result, err := realm.request(d.owner, prepareRealm)
-	if err != nil {
-		return preparationFailed, errors.Join(retirementDiagnostic, err)
-	}
-	op.mu.Lock()
-	op.view.Result = result
-	op.mu.Unlock()
-	return callable, retirementDiagnostic
 }
 
 func (d *development) installCandidate(op *reloadOperation, plugin *frame.Plugin) ([]string, error) {
@@ -256,12 +192,12 @@ func (d *development) watch(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		revision, err := d.observeReload()
+		observed, err := d.target.observeReload()
 		if err != nil {
 			d.emit(errorEventOf(err))
 			continue
 		}
-		op, err := d.reload(revision, watchedReload)
+		op, err := d.reload(observed, watchedReload)
 		if err != nil {
 			if !errors.Is(err, frame.ErrClosed) {
 				d.emit(errorEventOf(err))

@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +18,6 @@ import (
 	"github.com/Tangerg/frame/internal/localfile"
 	framehost "github.com/Tangerg/frame/runtime/host"
 	"github.com/Tangerg/frame/runtime/managed"
-	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 	"github.com/Tangerg/frame/sdk/go/wire"
@@ -35,15 +33,15 @@ const (
 	processCloseTimeout = 5 * time.Second
 )
 
+// processTarget runs one Node module as a process.
 type processTarget struct {
 	directory, state   string
 	interpreter, entry string
 	diagnostics        io.Writer
 	toolchain          buildToolchain
 	launcherDigest     framevalue.Digest
-	contract           frame.Contract[frame.Service]
 	export             string
-	probe              frame.Invocation
+	readiness          readiness
 	scope              framehost.ScopeGrant
 	supervisor         *managed.Supervisor
 
@@ -104,13 +102,19 @@ func runProcess(args []string) error {
 	if err != nil {
 		return err
 	}
-	contract, probe, err := readinessProbe(filepath.Join(directory, *descriptor), *version, *method, *input)
+	ready, err := newReadiness(filepath.Join(directory, *descriptor), *version, *method, *input)
 	if err != nil {
 		return err
 	}
-	p := &processTarget{directory: directory, diagnostics: os.Stderr,
-		interpreter: executable, entry: filepath.Join(directory, *entry), launcherDigest: framevalue.Hash([]byte(scriptLauncher)),
-		contract: contract, export: *name, probe: probe}
+	p := &processTarget{
+		directory:      directory,
+		diagnostics:    os.Stderr,
+		interpreter:    executable,
+		entry:          filepath.Join(directory, *entry),
+		launcherDigest: framevalue.Hash([]byte(scriptLauncher)),
+		export:         *name,
+		readiness:      ready,
+	}
 	runtimeVersion, err := toolVersion(executable, directory, p.diagnostics)
 	if err != nil {
 		return err
@@ -121,7 +125,8 @@ func runProcess(args []string) error {
 	if err != nil {
 		return err
 	}
-	d, observed, err := p.open(state)
+	p.state = state.path
+	d, observed, err := openDevelopment(p, p.state, p.diagnostics, p.toolchain)
 	if err != nil {
 		return state.release(err)
 	}
@@ -136,100 +141,42 @@ func processInterpreter(requested string) (string, error) {
 	return filepath.Abs(executable)
 }
 
-func readinessProbe(descriptorPath, version, method, input string) (frame.Contract[frame.Service], frame.Invocation, error) {
+// readiness is the query whose result shows that a new process works.
+type readiness struct {
+	contract frame.Contract[frame.Service]
+	probe    frame.Invocation
+}
+
+func newReadiness(descriptorPath, version, method, input string) (readiness, error) {
 	descriptor, err := localfile.ReadRegular(descriptorPath, maxAuthorInputBytes)
 	if err != nil {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
+		return readiness{}, err
 	}
 	capability, err := frame.ParseCapability(descriptor)
 	if err != nil {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
+		return readiness{}, err
 	}
 	contract, err := frame.NewPortableContract[frame.Service](version, capability)
 	if err != nil {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
+		return readiness{}, err
 	}
 	data, err := framevalue.ParseJSON([]byte(input))
 	if err != nil {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
+		return readiness{}, err
 	}
 	probe, err := frame.NewQueryInvocation(method, data)
 	if err != nil {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
+		return readiness{}, err
 	}
 	query, found := capability.Method(method)
 	if !found || query.Streaming() {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, fmt.Errorf("%w: %s has no query %s that gives one result", frame.ErrContractMismatch, descriptorPath, method)
+		return readiness{}, fmt.Errorf("%w: %s has no query %s that gives one result", frame.ErrContractMismatch, descriptorPath, method)
 	}
 	probe, err = query.AdmitInvocation(probe)
 	if err != nil {
-		return frame.Contract[frame.Service]{}, frame.Invocation{}, err
+		return readiness{}, err
 	}
-	return contract, probe, nil
-}
-
-func (p *processTarget) open(state developmentState) (*development, observedReload, error) {
-	p.state = state.path
-	observed, err := p.observeReload()
-	if err != nil {
-		return nil, observedReload{}, err
-	}
-	d, err := openProcessDevelopment(p)
-	return d, observed, err
-}
-
-func openProcessDevelopment(p *processTarget) (_ *development, returned error) {
-	ctx := context.Background()
-	// The runner executes a copy of its command, and a copied interpreter may
-	// not find its own libraries.
-	if err := os.WriteFile(filepath.Join(p.state, scriptLauncherFile), []byte(scriptLauncher), 0o500); err != nil {
-		return nil, err
-	}
-	supervisor, err := managed.OpenLocal(os.Stderr)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if returned != nil {
-			returned = errors.Join(returned, supervisor.Close(ctx))
-		}
-	}()
-	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(p.state, "development.db"), Admission: framehost.NewAdmission()})
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if returned != nil {
-			returned = errors.Join(returned, store.Close())
-		}
-	}()
-	host, err := framehost.New(ctx, framehost.Config{Authority: store, Log: slog.New(slog.NewTextHandler(p.diagnostics, nil))})
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if returned != nil {
-			_, err := host.Close(ctx)
-			returned = errors.Join(returned, err)
-		}
-	}()
-	if err := host.Register(p.contract); err != nil {
-		return nil, err
-	}
-	driver, err := managed.New(managed.Config{Host: host, Supervisor: supervisor, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: wire.MaxFrameBytes()})
-	if err != nil {
-		return nil, err
-	}
-	if err := host.RegisterDriver(driver); err != nil {
-		return nil, err
-	}
-	p.scope, err = host.Admission().OpenScope(ctx, "development:process")
-	if err != nil {
-		return nil, err
-	}
-	p.supervisor = supervisor
-	owner, cancel := context.WithCancel(ctx)
-	return &development{process: p, host: host, store: store, toolchain: p.toolchain, owner: owner, cancel: cancel, emit: eventEmitter()}, nil
+	return readiness{contract: contract, probe: probe}, nil
 }
 
 func (p *processTarget) observeReload() (observedReload, error) {
@@ -244,8 +191,51 @@ func (p *processTarget) observeReload() (observedReload, error) {
 	}
 	input := scriptInput{data: data, revision: framevalue.Hash(data)}
 	return observedReload{revision: input.revision, run: func(d *development, op *reloadOperation) (reloadPhase, error) {
-		return d.reloadProcess(op, input)
+		return p.reload(d, op, input)
 	}}, nil
+}
+
+func (p *processTarget) attach(host framehost.Host) (returned error) {
+	ctx := context.Background()
+	// The runner executes a copy of its command, and a copied interpreter may
+	// not find its own libraries.
+	if err := os.WriteFile(filepath.Join(p.state, scriptLauncherFile), []byte(scriptLauncher), 0o500); err != nil {
+		return err
+	}
+	supervisor, err := managed.OpenLocal(os.Stderr)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if returned != nil {
+			returned = errors.Join(returned, supervisor.Close(ctx))
+		}
+	}()
+	if err := host.Register(p.readiness.contract); err != nil {
+		return err
+	}
+	driver, err := managed.New(managed.Config{Host: host, Supervisor: supervisor, Source: p, CloseTimeout: processCloseTimeout, MaxFrameBytes: wire.MaxFrameBytes()})
+	if err != nil {
+		return err
+	}
+	if err := host.RegisterDriver(driver); err != nil {
+		return err
+	}
+	p.scope, err = host.Admission().OpenScope(ctx, "development:process")
+	if err != nil {
+		return err
+	}
+	p.supervisor = supervisor
+	return nil
+}
+
+func (*processTarget) realms() []*realmProcess { return nil }
+
+func (*processTarget) retire(context.Context) (bool, error) { return true, nil }
+
+func (p *processTarget) release(ctx context.Context) (bool, error) {
+	err := p.supervisor.Close(ctx)
+	return err == nil, err
 }
 
 func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *scriptCandidate, returned error) {
@@ -267,8 +257,11 @@ func (p *processTarget) stage(ctx context.Context, input scriptInput) (_ *script
 	if err := command.Run(); err != nil {
 		return nil, fmt.Errorf("%s --check %s: %w", p.interpreter, p.entry, err)
 	}
-	unit := frame.UnitDeclaration{ID: processUnit, Profile: frame.LocalProcess,
-		Exports: []frame.ExportDeclaration{{Name: p.export, Contract: p.contract.Ref()}}}
+	unit := frame.UnitDeclaration{
+		ID:      processUnit,
+		Profile: frame.LocalProcess,
+		Exports: []frame.ExportDeclaration{{Name: p.export, Contract: p.readiness.contract.Ref()}},
+	}
 	plugin, err := frame.Define(frame.Definition{Revision: input.revision, Units: []frame.Unit{{Declaration: unit}}})
 	if err != nil {
 		return nil, err
@@ -290,8 +283,12 @@ func (p *processTarget) Program(_ context.Context, binding framehost.UnitBinding
 	return managed.Program{Command: filepath.Join(p.state, scriptLauncherFile), ExecutableDigest: p.launcherDigest, Args: []string{p.interpreter, current.entry}, Directory: p.directory}, nil
 }
 
-func (p *processTarget) query(ctx context.Context, host framehost.Host, unit frame.UnitRef) (*framevalue.JSON, error) {
-	root := unit.Export(p.export, p.contract.Ref())
+func (p *processTarget) query(ctx context.Context, host framehost.Host) (*framevalue.JSON, error) {
+	installation, found := host.Installation(installationID)
+	if !found {
+		return nil, errNothingRuns
+	}
+	root := installation.Unit(processUnit).Export(p.export, p.readiness.contract.Ref())
 	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{root}})
 	if err != nil {
 		return nil, err
@@ -300,7 +297,7 @@ func (p *processTarget) query(ctx context.Context, host framehost.Host, unit fra
 	err = host.WithUse(ctx, p.scope, plan, func(use framehost.Use) error {
 		return framehost.BorrowExport(ctx, use, root, func(ctx context.Context, service frame.Service) error {
 			var err error
-			result, err = service.Invoke(ctx, p.probe)
+			result, err = service.Invoke(ctx, p.readiness.probe)
 			return err
 		})
 	})
@@ -310,8 +307,7 @@ func (p *processTarget) query(ctx context.Context, host framehost.Host, unit fra
 	return &result, nil
 }
 
-func (d *development) reloadProcess(op *reloadOperation, input scriptInput) (reloadPhase, error) {
-	p := d.process
+func (p *processTarget) reload(d *development, op *reloadOperation, input scriptInput) (reloadPhase, error) {
 	original := p.current()
 	next := original
 	if next == nil || next.plugin.Revision() != input.revision {
@@ -359,7 +355,7 @@ func (d *development) reloadProcess(op *reloadOperation, input scriptInput) (rel
 	}
 	ctx, cancel := context.WithTimeout(d.owner, readinessTimeout)
 	defer cancel()
-	result, err := p.query(ctx, d.host, unit)
+	result, err := p.query(ctx, d.host)
 	if err != nil {
 		return preparationFailed, errors.Join(err, cleanupErr)
 	}

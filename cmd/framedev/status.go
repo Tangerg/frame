@@ -33,7 +33,7 @@ type childWaitView struct {
 func (d *development) status(ctx context.Context) event {
 	observedAt := time.Now().UTC()
 	d.mu.Lock()
-	operation, current := d.operation, d.realm
+	operation, current := d.operation, d.target.realms()
 	d.mu.Unlock()
 	if operation == nil {
 		return event{Kind: errorEvent, Error: "no development operation"}
@@ -45,10 +45,7 @@ func (d *development) status(ctx context.Context) event {
 		Refusal:           refusal,
 	}
 	var diagnostics statusView
-	for _, realm := range []*realmProcess{operation.original, current} {
-		if realm == nil {
-			continue
-		}
+	for _, realm := range slices.Concat(operation.realms, current) {
 		id := realm.credentials.Realm
 		if !slices.Contains(subject.Realms, id) {
 			subject.Realms = append(subject.Realms, id)

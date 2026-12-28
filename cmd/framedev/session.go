@@ -120,9 +120,9 @@ func (d *development) perform(watching context.Context, received command) {
 		defer cancel()
 		d.emit(d.status(ctx))
 	case reloadCommand:
-		revision, err := d.observeReload()
+		observed, err := d.target.observeReload()
 		if err == nil {
-			_, err = d.reload(revision, requestedReload)
+			_, err = d.reload(observed, requestedReload)
 		}
 		if err != nil {
 			d.emit(errorEventOf(err))

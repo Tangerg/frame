@@ -207,7 +207,7 @@ func statusDevelopment(t *testing.T, owners ...sqlite.OwnerSchema) *development 
 		_, err := h.Close(context.Background())
 		testcheck.Check(t, err)
 	})
-	return &development{host: h, store: store}
+	return &development{host: h, store: store, target: &browserTarget{}}
 }
 
 func installForStatus(t *testing.T, h framehost.Host, id frame.InstallationID, unit frame.Unit) framehost.InstallationRecord {

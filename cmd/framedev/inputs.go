@@ -34,11 +34,11 @@ const maxAuthorInputBytes = 16 << 20
 
 type buildInputs map[string]buildInput
 
-func (b authorBuild) observeReload() (observedReload, error) {
+func (b authorBuild) observeInputs() (framevalue.Digest, error) {
 	manifestPath := filepath.Join(b.directory, authorManifest)
 	manifest, err := localfile.ReadRegular(manifestPath, maxAuthorInputBytes)
 	if err != nil {
-		return observedReload{}, err
+		return framevalue.Digest{}, err
 	}
 	var project struct {
 		Framedev struct {
@@ -46,7 +46,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 		} `json:"framedev"`
 	}
 	if err := jsonv1.Unmarshal(manifest, &project); err != nil {
-		return observedReload{}, fmt.Errorf("read %s: %w", manifestPath, err)
+		return framevalue.Digest{}, fmt.Errorf("read %s: %w", manifestPath, err)
 	}
 
 	roots := []string{
@@ -57,7 +57,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 	}
 	for _, name := range project.Framedev.BuildInputs {
 		if name == "" || filepath.IsAbs(name) || filepath.VolumeName(name) != "" {
-			return observedReload{}, fmt.Errorf("%s: framedev.buildInputs contains %q, which is not relative to the project", manifestPath, name)
+			return framevalue.Digest{}, fmt.Errorf("%s: framedev.buildInputs contains %q, which is not relative to the project", manifestPath, name)
 		}
 		roots = append(roots, filepath.Join(b.directory, name))
 	}
@@ -65,7 +65,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 	inputs := buildInputs{manifestPath: {kind: inputFile}}
 	for _, root := range roots {
 		if err := inputs.collect(root, b.state); err != nil {
-			return observedReload{}, fmt.Errorf("build input %s: %w", root, err)
+			return framevalue.Digest{}, fmt.Errorf("build input %s: %w", root, err)
 		}
 	}
 	digest := framevalue.NewDigester()
@@ -79,7 +79,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 			var err error
 			data, err = localfile.ReadRegular(path, maxAuthorInputBytes)
 			if err != nil {
-				return observedReload{}, err
+				return framevalue.Digest{}, err
 			}
 		case input.kind == inputLink:
 			data = []byte(input.target)
@@ -87,7 +87,7 @@ func (b authorBuild) observeReload() (observedReload, error) {
 		_, _ = fmt.Fprintf(digest, "%d:%s:%s:%d:", len(path), path, input.kind, len(data))
 		_, _ = digest.Write(data)
 	}
-	return observedReload{revision: digest.Digest(), run: (*development).reloadBrowser}, nil
+	return digest.Digest(), nil
 }
 
 func (b buildInputs) collect(root, state string) error {

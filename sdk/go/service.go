@@ -152,8 +152,8 @@ func (b boundMethod) dispatch(ctx context.Context, invocation Invocation, emit S
 	if err := ContextError(ctx); err != nil {
 		return framevalue.JSON{}, err
 	}
-	if size, max := len(invocation.Input().String()), b.service.maxInputBytes; max != 0 && uint64(size) > uint64(max) {
-		return framevalue.JSON{}, fmt.Errorf("%w: the input of method %s has %d bytes; the limit is %d", ErrCapacity, method.Name(), size, max)
+	if size, limit := len(invocation.Input().String()), b.service.maxInputBytes; limit != 0 && uint64(size) > uint64(limit) {
+		return framevalue.JSON{}, fmt.Errorf("%w: the input of method %s has %d bytes; the limit is %d", ErrCapacity, method.Name(), size, limit)
 	}
 	invocation, err := method.AdmitInvocation(invocation)
 	if err != nil {

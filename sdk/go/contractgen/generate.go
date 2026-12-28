@@ -134,7 +134,7 @@ func readDescriptor(source string) (_ []byte, _ os.FileInfo, err error) {
 	}
 	maximum := framevalue.PortableLimits().MaxDescriptorBytes
 	data, err := boundedio.ReadAll(reader, file.Size(), int64(maximum))
-	if err == boundedio.ErrTooLarge {
+	if errors.Is(err, boundedio.ErrTooLarge) {
 		return nil, nil, fmt.Errorf("%w: capability: %w", frame.ErrInvalid, framevalue.NewLimitError("the bytes of a descriptor", maximum))
 	}
 	return data, file, err

@@ -343,6 +343,8 @@ func (i *unitInstance) withdrawLocked() {
 		h := i.host
 		i.endStartClaims()
 		<-i.preparation.outcome.Done()
+		// Only the end of its context can interrupt this wait, and Background does
+		// not end.
 		if err := i.lifetime.AwaitUnheld(context.Background()); err != nil {
 			panic(err)
 		}

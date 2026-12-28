@@ -17,7 +17,7 @@ func ReadRegular(path string, limit int64) (_ []byte, err error) {
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	data, err := boundedio.ReadAll(file, info.Size(), limit)
-	if err == boundedio.ErrTooLarge {
+	if errors.Is(err, boundedio.ErrTooLarge) {
 		return nil, fmt.Errorf("%w: %s has more than %d bytes", frame.ErrCapacity, path, limit)
 	}
 	return data, err

@@ -108,6 +108,7 @@ type InstallationFailure struct {
 func (e *InstallationFailure) Error() string {
 	return "host: installation " + e.ID.String() + " (" + string(e.State) + "): " + e.Cause.Error()
 }
+
 func (e *InstallationFailure) Unwrap() error { return e.Cause }
 
 func installationFailure(id frame.InstallationID, state CommitState, cause error) error {
@@ -190,6 +191,8 @@ func (h *hostState) Update(ctx context.Context, expected InstallationRecord, con
 	})
 }
 
+// Enable lets new plans use the installation. The store gets intent in the
+// InstallationChange.
 func (h *hostState) Enable(ctx context.Context, id frame.InstallationID, intent any) error {
 	_, err := h.changeInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		return current.withEnabled(true), nil
@@ -197,7 +200,8 @@ func (h *hostState) Enable(ctx context.Context, id frame.InstallationID, intent 
 	return err
 }
 
-// Disable also retires every instance of the installation.
+// Disable also retires every instance of the installation. The store gets
+// intent in the InstallationChange.
 func (h *hostState) Disable(ctx context.Context, id frame.InstallationID, intent any) error {
 	_, err := h.changeInstallation(ctx, id, intent, func(current *installed) (*installed, error) {
 		return current.withEnabled(false), nil
@@ -205,6 +209,9 @@ func (h *hostState) Disable(ctx context.Context, id frame.InstallationID, intent
 	return err
 }
 
+// Replace changes the release and the configuration, but not whether the
+// installation is enabled. It fails with ErrInUse while the installation is in
+// use. The store gets intent in the InstallationChange.
 func (h *hostState) Replace(ctx context.Context, id frame.InstallationID, plugin *frame.Plugin, configuration []byte, intent any) error {
 	next, err := (InstallationConfig{ID: id, Plugin: plugin, Configuration: configuration}).capture()
 	if err != nil {
@@ -217,6 +224,8 @@ func (h *hostState) Replace(ctx context.Context, id frame.InstallationID, plugin
 	return err
 }
 
+// Uninstall fails with ErrInUse while the installation is in use. The store gets
+// intent in the InstallationChange.
 func (h *hostState) Uninstall(ctx context.Context, id frame.InstallationID, intent any) error {
 	_, err := h.changeInstallation(ctx, id, intent, func(*installed) (*installed, error) { return nil, nil })
 	return err

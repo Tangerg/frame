@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -294,9 +295,9 @@ func (r *bindingResolution) providers(ref frame.UnitRef, requirement frame.Impor
 	}
 	if err := requirement.ValidateProviders(providers); err != nil {
 		switch {
-		case err == frame.ErrRequiredProvider:
+		case errors.Is(err, frame.ErrRequiredProvider):
 			err = fmt.Errorf("%w: no provider", ErrUnavailable)
-		case err == frame.ErrServiceCardinality && automatic:
+		case automatic && errors.Is(err, frame.ErrServiceCardinality):
 			err = ErrAmbiguous
 		}
 		return nil, importFailure(ref, requirement, providers, err)

@@ -119,13 +119,13 @@ func (p *Peer) End(err error) {
 	})
 }
 
-var errIncomingFrameTooLarge = fmt.Errorf("process: the other side sent a message that is too long: %w", boundedio.ErrTooLarge)
+var errIncomingFrameTooLarge = fmt.Errorf("duplex: the other side sent a message that is too long: %w", boundedio.ErrTooLarge)
 
 func (p *Peer) ReduceFrame(size int64) error {
 	p.mu.Lock()
 	if size < 1 || size > int64(p.maxFrame) {
 		p.mu.Unlock()
-		return fmt.Errorf("process: the other side chose maxFrameBytes %d; it must be between 1 and %d", size, p.maxFrame)
+		return fmt.Errorf("duplex: the other side chose maxFrameBytes %d; it must be between 1 and %d", size, p.maxFrame)
 	}
 	p.maxFrame = int(size)
 	tooLarge := p.partialFrameBytes > p.maxFrame
@@ -207,7 +207,7 @@ func (p *Peer) readLoop() {
 	}
 }
 
-var errInvalidEnvelope = errors.New("process: received something other than a protocol message; a plugin must not print to its standard output")
+var errInvalidEnvelope = errors.New("duplex: received something other than a protocol message; a plugin must not print to its standard output")
 
 type incoming interface {
 	deliverTo(*Peer) error
@@ -334,14 +334,14 @@ func (r incomingReply) deliverTo(p *Peer) error {
 		return cause
 	}
 	if r.number > p.next {
-		return fmt.Errorf("process: the other side answered request %d, which it never received", r.number)
+		return fmt.Errorf("duplex: the other side answered request %d, which it never received", r.number)
 	}
 	request, ok := p.pending[r.number]
 	if !ok {
-		return fmt.Errorf("process: the other side answered request %d twice", r.number)
+		return fmt.Errorf("duplex: the other side answered request %d twice", r.number)
 	}
 	if _, refused := r.answer.failure.(*frame.Refusal); refused && request.method != spec.Methods.Call {
-		return fmt.Errorf("process: the other side answered %s with a refusal, which only a call can have", request.method)
+		return fmt.Errorf("duplex: the other side answered %s with a refusal, which only a call can have", request.method)
 	}
 	delete(p.pending, r.number)
 	request.reply <- r.answer
@@ -355,7 +355,7 @@ func (r incomingRequest) deliverTo(p *Peer) error {
 		return cause
 	}
 	if r.number <= p.lastIn {
-		return fmt.Errorf("process: the other side sent request %d after request %d", r.number, p.lastIn)
+		return fmt.Errorf("duplex: the other side sent request %d after request %d", r.number, p.lastIn)
 	}
 	p.lastIn = r.number
 	if len(p.running) >= spec.MaxInFlight {

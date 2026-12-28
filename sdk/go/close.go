@@ -219,7 +219,7 @@ func (c *closeOperation) Outcome() CloseOutcome {
 	return c.outcomeLocked()
 }
 
-var errNoCloseOperation = fmt.Errorf("%w: the CloseOperation is empty", ErrInvalid)
+var errNoCloseOperation = fmt.Errorf("%w: the Close is empty", ErrInvalid)
 
 func (c *closeOperation) ReleaseProof() (ReleaseProof, error) {
 	if c == nil || c.lifetime == nil {

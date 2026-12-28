@@ -15,7 +15,7 @@ import (
 
 // ErrHandshake means that the opening exchange failed, so the unit was never
 // asked to prepare.
-var ErrHandshake = errors.New("process: handshake failed")
+var ErrHandshake = errors.New("transport: handshake failed")
 
 // Stdio is the Frame protocol. A managed driver uses it by default.
 type Stdio struct{}

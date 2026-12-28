@@ -98,7 +98,7 @@ func Compare(before, after frame.Capability) (ContractDiff, error) {
 }
 
 func (d *ContractDiff) record(method, facet string, result Compatibility, edits ...DiffEdit) {
-	d.Changes = append(d.Changes, ContractChange{method, facet, result, edits})
+	d.Changes = append(d.Changes, ContractChange{Method: method, Facet: facet, Compatibility: result, Edits: edits})
 	if result == Breaking || (result == NeedsReview && d.Compatibility == ShapeCompatible) {
 		d.Compatibility = result
 	}
@@ -162,17 +162,17 @@ func schemaEdits(before, after jsontext.Value) []DiffEdit {
 		}
 		path := jsontext.Pointer("").AppendToken(key)
 		if key != framevalue.KeywordProperties {
-			edits = append(edits, DiffEdit{path, previous, current})
+			edits = append(edits, DiffEdit{Path: path, Before: previous, After: current})
 			continue
 		}
 		oldProperties, newProperties := objectFields(previous), objectFields(current)
 		for _, name := range fieldNames(oldProperties, newProperties) {
 			if a, b := oldProperties[name], newProperties[name]; !sameJSON(a, b) {
-				edits = append(edits, DiffEdit{path.AppendToken(name), a, b})
+				edits = append(edits, DiffEdit{Path: path.AppendToken(name), Before: a, After: b})
 			}
 		}
 		if len(oldProperties) == 0 && len(newProperties) == 0 {
-			edits = append(edits, DiffEdit{path, previous, current})
+			edits = append(edits, DiffEdit{Path: path, Before: previous, After: current})
 		}
 	}
 	return edits

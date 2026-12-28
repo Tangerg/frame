@@ -37,8 +37,8 @@ func UnitStartup() Startup {
 	)
 	return Startup{
 		Initial:  initial,
-		Prepare:  Stage{described, preparing, prepared},
-		Activate: Stage{prepared, activating, active},
+		Prepare:  Stage{Before: described, Running: preparing, Complete: prepared},
+		Activate: Stage{Before: prepared, Running: activating, Complete: active},
 	}
 }
 

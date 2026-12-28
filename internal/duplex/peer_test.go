@@ -769,9 +769,9 @@ func TestWireStreamTokenIsAdmittedBeforeDispatch(t *testing.T) {
 		name, token string
 		client      *Peer
 	}{
-		{"unary with empty token", "", plain},
-		{"stream with whitespace", "two words", stream},
-		{"stream over name budget", strings.Repeat("a", frame.MaxNameBytes+1), stream},
+		{name: "unary with empty token", token: "", client: plain},
+		{name: "stream with whitespace", token: "two words", client: stream},
+		{name: "stream over name budget", token: strings.Repeat("a", frame.MaxNameBytes+1), client: stream},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := calls.Load()
@@ -844,11 +844,11 @@ func TestHandshakeNamesWhatTheDeclarationAndTheProcessDoNotShare(t *testing.T) {
 		exports, imports contracts
 		problem          string
 	}{
-		{"another unit", "other", contracts{"documents": reader}, contracts{"settings": reader}, `serves unit "other" instead of unit "unit"`},
-		{"an export is missing", "unit", nil, contracts{"settings": reader}, `exports ["documents"]`},
-		{"an export has another contract", "unit", contracts{"documents": writer}, contracts{"settings": reader}, `exports ["documents"]`},
-		{"an export is not declared", "unit", contracts{"documents": reader, "images": reader}, contracts{"settings": reader}, `exports ["images"]`},
-		{"an import is missing", "unit", contracts{"documents": reader}, nil, `imports ["settings"]`},
+		{name: "another unit", unit: "other", exports: contracts{"documents": reader}, imports: contracts{"settings": reader}, problem: `serves unit "other" instead of unit "unit"`},
+		{name: "an export is missing", unit: "unit", exports: nil, imports: contracts{"settings": reader}, problem: `exports ["documents"]`},
+		{name: "an export has another contract", unit: "unit", exports: contracts{"documents": writer}, imports: contracts{"settings": reader}, problem: `exports ["documents"]`},
+		{name: "an export is not declared", unit: "unit", exports: contracts{"documents": reader, "images": reader}, imports: contracts{"settings": reader}, problem: `exports ["images"]`},
+		{name: "an import is missing", unit: "unit", exports: contracts{"documents": reader}, imports: nil, problem: `imports ["settings"]`},
 	} {
 		t.Run(served.name, func(t *testing.T) {
 			client := NewPeer(spec.MaxFrameBytes, nil, silent)

@@ -657,9 +657,9 @@ type retirementProgressContext struct {
 	advance func()
 }
 
-func (ctx retirementProgressContext) Done() <-chan struct{} {
-	ctx.advance()
-	return ctx.Context.Done()
+func (c retirementProgressContext) Done() <-chan struct{} {
+	c.advance()
+	return c.Context.Done()
 }
 
 func TestRetirementWaitReadsConclusionBeforeObserverCancellation(t *testing.T) {

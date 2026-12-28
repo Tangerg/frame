@@ -22,7 +22,7 @@ func writeDevelopmentWire(path string) error {
 		Prepare realmMethod `json:"prepare"`
 		Query   realmMethod `json:"query"`
 		Close   realmMethod `json:"close"`
-	}{prepareRealm, queryRealm, closeRealm})
+	}{Prepare: prepareRealm, Query: queryRealm, Close: closeRealm})
 	if err != nil {
 		return err
 	}

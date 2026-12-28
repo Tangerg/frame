@@ -283,9 +283,9 @@ func TestUnexpectedCoordinatorExitProvesOnlyAnInProcessDocument(t *testing.T) {
 		exitCode int
 		released bool
 	}{
-		{"Node document", `{"documentInProcess":true}`, 7, true},
-		{"finished Node document", `{"documentInProcess":true}`, 0, true},
-		{"external document", `{"documentInProcess":false}`, 7, false},
+		{name: "Node document", location: `{"documentInProcess":true}`, exitCode: 7, released: true},
+		{name: "finished Node document", location: `{"documentInProcess":true}`, exitCode: 0, released: true},
+		{name: "external document", location: `{"documentInProcess":false}`, exitCode: 7, released: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			script := filepath.Join(t.TempDir(), "coordinator")

@@ -24,9 +24,11 @@ import (
 	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
-func launchFixture(t *testing.T, owner interface {
-	Identity(context.Context) (string, error)
-}, id string, epoch uint64, directory string) LaunchRequest {
+type identified interface {
+	Identity(ctx context.Context) (string, error)
+}
+
+func launchFixture(t *testing.T, owner identified, id string, epoch uint64, directory string) LaunchRequest {
 	t.Helper()
 	executable, err := os.Executable()
 	testcheck.NoError(t, err)

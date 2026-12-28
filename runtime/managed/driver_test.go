@@ -178,7 +178,7 @@ func localSupervisorFixture(t *testing.T) (*managed.Supervisor, string, context.
 	entries, err := os.ReadDir(parent)
 	testcheck.NoError(t, err)
 	if len(entries) != 1 {
-		t.Fatalf("expected one temporary journal, found %v", entries)
+		t.Fatalf("ReadDir(%s) = %v, want one temporary journal", parent, entries)
 	}
 	return supervisor, filepath.Join(parent, entries[0].Name()), ctx
 }

@@ -30,7 +30,7 @@ func BenchmarkManagedProcessRetirement(b *testing.B) {
 		b.StopTimer()
 		records, err := env.store.PendingAttempts(ctx)
 		if err != nil || len(records) != 1 {
-			b.Fatalf("expected one original execution record: %v, %v", records, err)
+			b.Fatalf("PendingAttempts() = %v, %v; want one original execution record", records, err)
 		}
 		attemptID := records[0].Attempt.ID
 		b.StartTimer()

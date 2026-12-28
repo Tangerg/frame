@@ -48,10 +48,10 @@ func TestFiniteComparisonRequiresAConclusiveValidation(t *testing.T) {
 		source, destination jsontext.Value
 		want                contractgen.Compatibility
 	}{
-		{"source undecided", fixedUnique, text, contractgen.NeedsReview},
-		{"destination undecided", fixed, unique, contractgen.NeedsReview},
-		{"destination accepts", fixedUnique, array, contractgen.ShapeCompatible},
-		{"another value proves a break", withText, jsontext.Value(`{"type":"boolean"}`), contractgen.Breaking},
+		{name: "source undecided", source: fixedUnique, destination: text, want: contractgen.NeedsReview},
+		{name: "destination undecided", source: fixed, destination: unique, want: contractgen.NeedsReview},
+		{name: "destination accepts", source: fixedUnique, destination: array, want: contractgen.ShapeCompatible},
+		{name: "another value proves a break", source: withText, destination: jsontext.Value(`{"type":"boolean"}`), want: contractgen.Breaking},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			method := frame.MethodDescriptor{Name: "read", Kind: frame.Query, Input: test.source, Output: text}

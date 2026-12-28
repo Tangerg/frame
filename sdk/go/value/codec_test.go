@@ -194,7 +194,7 @@ func TestFloatRangeRefusalPrecedesSiblingCodec(t *testing.T) {
 		raw := jsontext.Value(`{"first":` + boundaryRecordJSON + `,` + tail + `}`)
 		shape, ok := errors.AsType[*framevalue.ShapeError](framevalue.DecodeValue(raw, &dst, "request"))
 		if !ok || shape.JSONPointer != pointer {
-			t.Fatalf("expected refusal at %s, got %v", pointer, shape)
+			t.Fatalf("DecodeValue(%s) = %v, want a refusal at %s", raw, shape, pointer)
 		}
 	}
 }
@@ -390,13 +390,13 @@ func TestAllocatableEmbeddedFieldsShareSchemaAndCodec(t *testing.T) {
 
 type restrictedMapKey string
 
-func (key restrictedMapKey) MarshalText() ([]byte, error) { return []byte(key), nil }
+func (k restrictedMapKey) MarshalText() ([]byte, error) { return []byte(k), nil }
 
-func (key *restrictedMapKey) UnmarshalText(raw []byte) error {
+func (k *restrictedMapKey) UnmarshalText(raw []byte) error {
 	if string(raw) != "allowed" {
 		return errors.New("key is outside the domain")
 	}
-	*key = restrictedMapKey(raw)
+	*k = restrictedMapKey(raw)
 	return nil
 }
 
@@ -1054,7 +1054,7 @@ func TestSharedSchemaProfileCorpus(t *testing.T) {
 			}
 			for _, sample := range test.Rejects {
 				if err := schema.Validate(sample); !framevalue.IsSchemaMismatch(err) {
-					t.Errorf("expected schema mismatch for %s, got %v", sample, err)
+					t.Errorf("Validate(%s) = %v, want a schema mismatch", sample, err)
 				}
 			}
 		})
@@ -1086,7 +1086,7 @@ func TestDirectSchemaMatchesStillCheckOnePortableDocument(t *testing.T) {
 		testcheck.NoError(t, err)
 		for _, raw := range []string{`{"id":1,"id":2}`, "1 2", "[0,"} {
 			if err := schema.Validate([]byte(raw)); err == nil || framevalue.IsSchemaMismatch(err) {
-				t.Errorf("%s: expected invalid JSON for %s, got %v", declaration, raw, err)
+				t.Errorf("Validate(%s) under %s = %v, want an error for invalid JSON", raw, declaration, err)
 			}
 		}
 		testcheck.ErrorIs(t, schema.Validate(oversize), framevalue.ErrLimit, declaration)
@@ -1115,7 +1115,7 @@ func TestRootAndArrayNumbersShareExactBounds(t *testing.T) {
 		for _, number := range []string{"-2", "0.5", "9007199254740993", "1e400", `"1"`} {
 			input := fmt.Appendf(nil, contract.input, number)
 			if err := schema.Validate(input); !framevalue.IsSchemaMismatch(err) {
-				t.Errorf("expected schema mismatch for %s, got %v", input, err)
+				t.Errorf("Validate(%s) = %v, want a schema mismatch", input, err)
 			}
 		}
 	}

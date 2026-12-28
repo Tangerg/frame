@@ -295,8 +295,8 @@ func TestStructuredResultUsesNegotiatedOutput(t *testing.T) {
 	for _, test := range []struct {
 		version, result, want string
 	}{
-		{"2025-11-25", `{"content":[],"structuredContent":{"count":9007199254740993}}`, `{"count":9007199254740993}`},
-		{"2026-07-28", `{"resultType":"complete","content":[],"structuredContent":null}`, `null`},
+		{version: "2025-11-25", result: `{"content":[],"structuredContent":{"count":9007199254740993}}`, want: `{"count":9007199254740993}`},
+		{version: "2026-07-28", result: `{"resultType":"complete","content":[],"structuredContent":null}`, want: `null`},
 	} {
 		service := toolWireService(t, test.version, test.result, StructuredResult, `{"type":["object","null"]}`)
 		reply, err := service.Invoke(t.Context(), commandInvocation(t, "original-command", "write", input))

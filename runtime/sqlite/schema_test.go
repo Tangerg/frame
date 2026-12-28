@@ -256,7 +256,7 @@ func requireSchemaDenied(t *testing.T, err error, rule string) {
 	t.Helper()
 	var denied *modernc.Error
 	if !errors.As(err, &denied) || denied.Code() != sqlite3.SQLITE_AUTH || !strings.Contains(err.Error(), rule) {
-		t.Fatalf("expected a refusal because %s, got %v", rule, err)
+		t.Fatalf("got %v, want a refusal because %s", err, rule)
 	}
 }
 

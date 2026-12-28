@@ -72,8 +72,8 @@ func TestFixedImportSurvivesDeclarationRoundTripOnlyOnItsSlot(t *testing.T) {
 		{Slot: "absent", Contract: contract.Ref(), Optional: true, Fixed: []frame.ExportRef{}},
 		{Slot: "file", Contract: contract.Ref(), Fixed: []frame.ExportRef{provider}},
 	}}
-	copy := unit.Clone()
-	copy.Imports[2].Fixed[0].Export = "other"
+	clone := unit.Clone()
+	clone.Imports[2].Fixed[0].Export = "other"
 	wire, err := json.Marshal(unit)
 	testcheck.NoError(t, err)
 	var decoded frame.UnitDeclaration

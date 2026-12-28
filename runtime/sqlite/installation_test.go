@@ -278,7 +278,7 @@ func TestRecoveredInstallationEnableAdvancesOriginalAuthority(t *testing.T) {
 	})
 	enableErr := host.Enable(t.Context(), installation, nil)
 	if framehost.InstallationConclusion(enableErr) != framehost.CommitIndeterminate || !errors.Is(enableErr, ackLost) {
-		t.Fatalf("expected committed enable with unavailable acknowledgement: %v", enableErr)
+		t.Fatalf("Enable() = %v, want an indeterminate commit that names %v", enableErr, ackLost)
 	}
 	records, err := store.Installations(t.Context())
 	testcheck.NoError(t, err)

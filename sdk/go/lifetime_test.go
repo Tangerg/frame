@@ -571,9 +571,9 @@ type holdWaitContext struct {
 	beforeWait func()
 }
 
-func (ctx holdWaitContext) Done() <-chan struct{} {
-	ctx.beforeWait()
-	return ctx.Context.Done()
+func (c holdWaitContext) Done() <-chan struct{} {
+	c.beforeWait()
+	return c.Context.Done()
 }
 
 func TestReleasedLastHoldSurvivesObserverCancellation(t *testing.T) {

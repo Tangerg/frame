@@ -447,7 +447,7 @@ func TestFailedQueueKeepsEarlierSubmissionEvidence(t *testing.T) {
 	_, err = db.ExecContext(ctx, `CREATE TRIGGER refuse_reservation BEFORE INSERT ON frame_submissions BEGIN SELECT RAISE(ABORT,'reservation unavailable'); END`)
 	testcheck.NoError(t, err)
 	if _, _, err := app.Queue(ctx, "next", "hello.md"); err == nil || !strings.Contains(err.Error(), "reservation unavailable") {
-		t.Fatalf("expected the new reservation to fail: %v", err)
+		t.Fatalf("Queue() = %v, want the refusal of the trigger", err)
 	}
 	if receipt, err := app.ObserveSubmission(ctx, original); err != nil || receipt.State != framehost.Committed || string(receipt.Evidence) != "original" {
 		t.Fatalf("failed reservation consumed earlier task evidence: %+v, %v", receipt, err)

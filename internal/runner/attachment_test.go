@@ -91,7 +91,7 @@ func TestFailedAttachmentReleasesOriginalStdout(t *testing.T) {
 			_, err = server.Launch(ctx, request)
 			testcheck.NoError(t, err)
 			pipe := trackStdout(t, server, request.AttemptID)
-			connection := failedAttachConnection{bytes.NewReader(encoded(t, attachControlMethod, request.AttemptRef)), test.writeErr, test.deadlineErr}
+			connection := failedAttachConnection{Reader: bytes.NewReader(encoded(t, attachControlMethod, request.AttemptRef)), writeErr: test.writeErr, deadlineErr: test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed attachment was admitted for streaming") })
 			if exit, err := server.Inspect(ctx, request.AttemptRef); err != nil || exit.State != Exited {
 				t.Fatalf("original child exit: %+v %v", exit, err)
@@ -289,7 +289,7 @@ func TestFailedAttachmentStreamReleasesControlAndOriginalChild(t *testing.T) {
 			server, request, _, pipe, ctx, _ := attachmentFixture(t, "wait-for-kill")
 			_, controlDone, err := openAttachmentPipe(ctx, t, server, attachControlMethod, request.AttemptRef)
 			testcheck.NoError(t, err)
-			connection := failedAttachConnection{bytes.NewReader(encoded(t, attachStreamMethod, request.AttemptRef)), test.writeErr, test.deadlineErr}
+			connection := failedAttachConnection{Reader: bytes.NewReader(encoded(t, attachStreamMethod, request.AttemptRef)), writeErr: test.writeErr, deadlineErr: test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed stream was admitted for forwarding") })
 			waitAttachment(ctx, t, controlDone)
 			observation, err := server.Inspect(ctx, request.AttemptRef)

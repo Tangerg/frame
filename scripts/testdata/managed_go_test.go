@@ -138,8 +138,8 @@ type managedHost struct {
 
 type approvedProgram managed.Program
 
-func (program approvedProgram) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
-	return managed.Program(program), nil
+func (p approvedProgram) Program(context.Context, framehost.UnitBinding) (managed.Program, error) {
+	return managed.Program(p), nil
 }
 
 func openManagedHost(ctx context.Context, t *testing.T, directory string, supervisor *managed.Supervisor, interrupted chan framehost.ExitProof) managedHost {

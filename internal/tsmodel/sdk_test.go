@@ -23,7 +23,7 @@ func TestAuthorProjectionMatchesGoContractReferences(t *testing.T) {
 	}
 	var samples []sample
 	add := func(ref frame.ContractRef) {
-		samples = append(samples, sample{ref, ref.Validate() == nil, ref == base})
+		samples = append(samples, sample{Ref: ref, Valid: ref.Validate() == nil, Same: ref == base})
 	}
 	add(base)
 	for _, name := range []string{"", "x\u0085y", "x\x00y", "\ufeffx", strings.Repeat("界", frame.MaxNameBytes/3), strings.Repeat("界", frame.MaxNameBytes/3+1)} {

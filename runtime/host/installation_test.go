@@ -397,7 +397,7 @@ func testInstallationRefusalAndRetirement(t *testing.T) {
 	refused := host.Uninstall(ctx, provider.InstallationID, nil)
 	conflict, found := errors.AsType[*framehost.InstallationUseConflict](refused)
 	if !found || !errors.Is(refused, framehost.ErrInUse) || framehost.InstallationConclusion(refused) != framehost.NotCommitted {
-		t.Fatalf("expected refusal with original Use evidence, got %v", refused)
+		t.Fatalf("Uninstall() = %v, want a refusal with the original Use evidence", refused)
 	}
 	if conflict.UseID() != use.ID() || conflict.Dependency() != provider.ReleaseRef {
 		t.Fatalf("refusal lost its original dependency: %v", refused)

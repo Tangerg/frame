@@ -370,12 +370,12 @@ func TestTaskRetainsItsKnownConclusionUntilPersistenceRecovers(t *testing.T) {
 		settle string
 		cause  error
 	}{
-		{"retry run", "run", nil},
-		{"explicit cancel", "cancel", nil},
-		{"retry close", "close", nil},
-		{"known failure", "run", businessFailure},
-		{"unprintable failure", "run", &unprintableValidationFailure{}},
-		{"invalid diagnostic text", "run", errors.New("\xff" + strings.Repeat("界", 1800))},
+		{name: "retry run", settle: "run", cause: nil},
+		{name: "explicit cancel", settle: "cancel", cause: nil},
+		{name: "retry close", settle: "close", cause: nil},
+		{name: "known failure", settle: "run", cause: businessFailure},
+		{name: "unprintable failure", settle: "run", cause: &unprintableValidationFailure{}},
+		{name: "invalid diagnostic text", settle: "run", cause: errors.New("\xff" + strings.Repeat("界", 1800))},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			app, config, ctx := application(t)

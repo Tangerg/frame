@@ -222,10 +222,12 @@ type schemaObject struct {
 	SQL   []string `json:"sql"`
 }
 
-func readSchemaShape(ctx context.Context, executor interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}) (framevalue.Digest, error) {
-	rows, err := executor.QueryContext(ctx, `SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type,name`)
+type rowsQuery interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func readSchemaShape(ctx context.Context, database rowsQuery) (framevalue.Digest, error) {
+	rows, err := database.QueryContext(ctx, `SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY type,name`)
 	if err != nil {
 		return framevalue.Digest{}, err
 	}

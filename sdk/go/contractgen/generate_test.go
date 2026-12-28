@@ -376,7 +376,7 @@ func TestFeatureGenerationReusesTheAdmittedSchemas(t *testing.T) {
 		Schema string                    `json:"$schema"`
 		Ref    string                    `json:"$ref"`
 		Defs   map[string]jsontext.Value `json:"$defs"`
-	}{framevalue.SchemaDialect, root, generated.definitions})
+	}{Schema: framevalue.SchemaDialect, Ref: root, Defs: generated.definitions})
 	testcheck.NoError(t, err)
 	projected, err := jsonschema.Parse(bundle)
 	testcheck.ErrorIs(t, err, nil, "generated Schema references are broken")

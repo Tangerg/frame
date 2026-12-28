@@ -48,30 +48,30 @@ func generateConsumer(t *testing.T, directory string, samples []projectionSample
 func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
 	t.Parallel()
 	samples := []projectionSample{
-		{"number", `{"type":"number"}`, `9007199254740993`},
-		{"integer", `{"type":"integer"}`, `18446744073709551616`},
-		{"unsigned", `{"type":"integer","minimum":0.0,"maximum":18446744073709551615}`, `18446744073709551615`},
-		{"integerExponent", `{"type":"integer","minimum":0,"maximum":10}`, `1e0`},
-		{"negativeZero", `{"type":"integer","minimum":-10,"maximum":10}`, `-0`},
-		{"decimal", `{"type":"number"}`, `2.50`},
-		{"largeExponent", `{"type":"number"}`, `1e400`},
-		{"open", `{"type":"object"}`, `{"memo":"kept"}`},
-		{"mixed", `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, `{"id":"id-1","memo":9007199254740993}`},
-		{"nested", `{"type":"object","properties":{"number":{"type":"number"},"body":{"type":"object"},"at":{"type":"string","format":"date-time"}},"required":["number","body","at"],"additionalProperties":false}`, `{"number":2.50,"body":{"memo":"kept"},"at":"2025-01-01T00:00:00.12345678901Z"}`},
-		{"nullable", `{"type":["number","null"]}`, `1e400`},
-		{"nullableNull", `{"type":["number","null"]}`, `null`},
-		{"nullableString", `{"type":["string","null"]}`, `"kept"`},
-		{"union", `{"oneOf":[{"type":"number"},{"type":"string"}]}`, `"kept"`},
-		{"nullableField", `{"type":"object","properties":{"value":{"type":["number","null"]}},"additionalProperties":false}`, `{"value":null}`},
-		{"nullableReferenceField", `{"type":"object","properties":{"value":{"$ref":"#/$defs/Nullable"}},"additionalProperties":false,"$defs":{"Nullable":{"type":["number","null"]}}}`, `{"value":null}`},
-		{"opaqueField", `{"type":"object","properties":{"value":{}},"additionalProperties":false}`, `{"value":null}`},
-		{"nullField", `{"type":"object","properties":{"value":{"type":"null"}},"additionalProperties":false}`, `{"value":null}`},
-		{"absentNullableField", `{"type":"object","properties":{"value":{"type":["number","null"]}},"additionalProperties":false}`, `{}`},
-		{"anyValue", `true`, `{"value":null}`},
-		{"memberNames", `{"type":"object","properties":{"":{"type":"number"},"-":{"type":"number"},"a,b":{"type":"number"},"a'b":{"type":"number"},"a\"b":{"type":"number"}},"additionalProperties":false}`, `{"":1,"-":2,"a,b":3,"a'b":4,"a\"b":5}`},
-		{"unicodeName", `{"type":"object","properties":{"世界":{"type":"string"}},"additionalProperties":false}`, `{"世界":"kept"}`},
-		{"date", `{"type":"string","format":"date-time","$defs":{"pkg.":{"type":"string"},"Wrapper":{"$ref":"#/$defs/pkg."}}}`, `"2025-01-01T00:00:00Z"`},
-		{"typedAdditional", `{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":{"type":"string"}}`, `{"id":1,"memo":"ok"}`},
+		{name: "number", schema: `{"type":"number"}`, wire: `9007199254740993`},
+		{name: "integer", schema: `{"type":"integer"}`, wire: `18446744073709551616`},
+		{name: "unsigned", schema: `{"type":"integer","minimum":0.0,"maximum":18446744073709551615}`, wire: `18446744073709551615`},
+		{name: "integerExponent", schema: `{"type":"integer","minimum":0,"maximum":10}`, wire: `1e0`},
+		{name: "negativeZero", schema: `{"type":"integer","minimum":-10,"maximum":10}`, wire: `-0`},
+		{name: "decimal", schema: `{"type":"number"}`, wire: `2.50`},
+		{name: "largeExponent", schema: `{"type":"number"}`, wire: `1e400`},
+		{name: "open", schema: `{"type":"object"}`, wire: `{"memo":"kept"}`},
+		{name: "mixed", schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, wire: `{"id":"id-1","memo":9007199254740993}`},
+		{name: "nested", schema: `{"type":"object","properties":{"number":{"type":"number"},"body":{"type":"object"},"at":{"type":"string","format":"date-time"}},"required":["number","body","at"],"additionalProperties":false}`, wire: `{"number":2.50,"body":{"memo":"kept"},"at":"2025-01-01T00:00:00.12345678901Z"}`},
+		{name: "nullable", schema: `{"type":["number","null"]}`, wire: `1e400`},
+		{name: "nullableNull", schema: `{"type":["number","null"]}`, wire: `null`},
+		{name: "nullableString", schema: `{"type":["string","null"]}`, wire: `"kept"`},
+		{name: "union", schema: `{"oneOf":[{"type":"number"},{"type":"string"}]}`, wire: `"kept"`},
+		{name: "nullableField", schema: `{"type":"object","properties":{"value":{"type":["number","null"]}},"additionalProperties":false}`, wire: `{"value":null}`},
+		{name: "nullableReferenceField", schema: `{"type":"object","properties":{"value":{"$ref":"#/$defs/Nullable"}},"additionalProperties":false,"$defs":{"Nullable":{"type":["number","null"]}}}`, wire: `{"value":null}`},
+		{name: "opaqueField", schema: `{"type":"object","properties":{"value":{}},"additionalProperties":false}`, wire: `{"value":null}`},
+		{name: "nullField", schema: `{"type":"object","properties":{"value":{"type":"null"}},"additionalProperties":false}`, wire: `{"value":null}`},
+		{name: "absentNullableField", schema: `{"type":"object","properties":{"value":{"type":["number","null"]}},"additionalProperties":false}`, wire: `{}`},
+		{name: "anyValue", schema: `true`, wire: `{"value":null}`},
+		{name: "memberNames", schema: `{"type":"object","properties":{"":{"type":"number"},"-":{"type":"number"},"a,b":{"type":"number"},"a'b":{"type":"number"},"a\"b":{"type":"number"}},"additionalProperties":false}`, wire: `{"":1,"-":2,"a,b":3,"a'b":4,"a\"b":5}`},
+		{name: "unicodeName", schema: `{"type":"object","properties":{"世界":{"type":"string"}},"additionalProperties":false}`, wire: `{"世界":"kept"}`},
+		{name: "date", schema: `{"type":"string","format":"date-time","$defs":{"pkg.":{"type":"string"},"Wrapper":{"$ref":"#/$defs/pkg."}}}`, wire: `"2025-01-01T00:00:00Z"`},
+		{name: "typedAdditional", schema: `{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":{"type":"string"}}`, wire: `{"id":1,"memo":"ok"}`},
 	}
 	directory := t.TempDir()
 	generateConsumer(t, directory, samples)
@@ -92,18 +92,18 @@ func TestGeneratedGoConsumersPreserveAllAdmittedValues(t *testing.T) {
 func TestGeneratedTypeScriptConsumersPreserveShapeConstraints(t *testing.T) {
 	t.Parallel()
 	samples := []projectionSample{
-		{"array", `{"type":"array","items":{"allOf":[{"type":"string"},{"const":"x"}]}}`, `["x"]`},
-		{"union", `{"type":"object","properties":{"id":{"type":"string"},"kind":{"type":"string"}},"required":["id"],"oneOf":[{"properties":{"kind":{"const":"a"}},"required":["kind"]},{"properties":{"kind":{"const":"b"}},"required":["kind"]}]}`, `{"id":"id-1","kind":"a"}`},
-		{"open", `{"type":"object"}`, `{"memo":"kept"}`},
-		{"nested", `{"$defs":{"Problem":{"type":"object","properties":{"detail":{"type":"string"},"type":{"type":"string"}},"required":["type"],"additionalProperties":false}},"$ref":"#/$defs/Problem","allOf":[{"properties":{"type":{"const":"failed"}},"required":["detail"]}]}`, `{"detail":"explanation","type":"failed"}`},
-		{"impossible", `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"oneOf":[{"properties":{"id":false}}]}`, ""},
-		{"contradictoryLiteral", `{"type":"string","enum":["a"],"const":"b"}`, ""},
-		{"forbidden", `false`, ""},
-		{"exactUnion", `{"oneOf":[{"type":"number"},{"type":"null"}]}`, `1e400`},
-		{"nullableObject", `{"$defs":{"OptionalRecord":{"type":["object","null"],"properties":{"id":{"type":"string"}}}},"$ref":"#/$defs/OptionalRecord","required":["id"]}`, `null`},
-		{"requiredAdditional", `{"type":"object","additionalProperties":{"type":"string"},"required":["id"]}`, `{"id":"id-1"}`},
-		{"applicator", `{"properties":{"id":{"type":"string"}},"required":["id"]}`, `42`},
-		{"bothUnions", `{"anyOf":[{"type":"string"},{"type":"number"}],"oneOf":[{"type":"string"},{"type":"boolean"}]}`, `"kept"`},
+		{name: "array", schema: `{"type":"array","items":{"allOf":[{"type":"string"},{"const":"x"}]}}`, wire: `["x"]`},
+		{name: "union", schema: `{"type":"object","properties":{"id":{"type":"string"},"kind":{"type":"string"}},"required":["id"],"oneOf":[{"properties":{"kind":{"const":"a"}},"required":["kind"]},{"properties":{"kind":{"const":"b"}},"required":["kind"]}]}`, wire: `{"id":"id-1","kind":"a"}`},
+		{name: "open", schema: `{"type":"object"}`, wire: `{"memo":"kept"}`},
+		{name: "nested", schema: `{"$defs":{"Problem":{"type":"object","properties":{"detail":{"type":"string"},"type":{"type":"string"}},"required":["type"],"additionalProperties":false}},"$ref":"#/$defs/Problem","allOf":[{"properties":{"type":{"const":"failed"}},"required":["detail"]}]}`, wire: `{"detail":"explanation","type":"failed"}`},
+		{name: "impossible", schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"oneOf":[{"properties":{"id":false}}]}`, wire: ""},
+		{name: "contradictoryLiteral", schema: `{"type":"string","enum":["a"],"const":"b"}`, wire: ""},
+		{name: "forbidden", schema: `false`, wire: ""},
+		{name: "exactUnion", schema: `{"oneOf":[{"type":"number"},{"type":"null"}]}`, wire: `1e400`},
+		{name: "nullableObject", schema: `{"$defs":{"OptionalRecord":{"type":["object","null"],"properties":{"id":{"type":"string"}}}},"$ref":"#/$defs/OptionalRecord","required":["id"]}`, wire: `null`},
+		{name: "requiredAdditional", schema: `{"type":"object","additionalProperties":{"type":"string"},"required":["id"]}`, wire: `{"id":"id-1"}`},
+		{name: "applicator", schema: `{"properties":{"id":{"type":"string"}},"required":["id"]}`, wire: `42`},
+		{name: "bothUnions", schema: `{"anyOf":[{"type":"string"},{"type":"number"}],"oneOf":[{"type":"string"},{"type":"boolean"}]}`, wire: `"kept"`},
 	}
 	directory := t.TempDir()
 	service := generateConsumer(t, directory, samples)
@@ -178,14 +178,14 @@ func runTypeScriptConsumer(t *testing.T, directory string, additional ...string)
 func TestGenerationResolvesLocalPointersAndPreservesTheirPredicates(t *testing.T) {
 	t.Parallel()
 	samples := []projectionSample{
-		{"escaped", `{"$defs":{"A/B~C":{"type":"string"}},"$ref":"#/$defs/A~1B~0C"}`, `"ok"`},
-		{"nested", `{"$defs":{"Container":{"type":"object","properties":{"name":{"type":"string"}}}},"$ref":"#/$defs/Container/properties/name"}`, `"ok"`},
-		{"property", `{"type":"object","properties":{"source":{"type":"string"},"alias":{"$ref":"#/properties/source"}},"additionalProperties":false}`, `{"source":"ok","alias":"ok"}`},
-		{"legacy", `{"definitions":{"Value":{"type":"string"}},"$ref":"#/definitions/Value"}`, `"ok"`},
-		{"percent", `{"$defs":{"sp ace":{"type":"string"}},"$ref":"#/$defs/sp%20ace"}`, `"ok"`},
-		{"recursive", `{"type":"array","items":{"$ref":"#"}}`, `[[],[[]]]`},
-		{"recursiveObject", `{"type":"object","properties":{"next":{"$ref":"#"}},"required":["next"],"additionalProperties":false}`, ""},
-		{"nullableReference", `{"type":["string","null"],"$defs":{"Text":{"type":["string","null"]}},"$ref":"#/$defs/Text"}`, `"ok"`},
+		{name: "escaped", schema: `{"$defs":{"A/B~C":{"type":"string"}},"$ref":"#/$defs/A~1B~0C"}`, wire: `"ok"`},
+		{name: "nested", schema: `{"$defs":{"Container":{"type":"object","properties":{"name":{"type":"string"}}}},"$ref":"#/$defs/Container/properties/name"}`, wire: `"ok"`},
+		{name: "property", schema: `{"type":"object","properties":{"source":{"type":"string"},"alias":{"$ref":"#/properties/source"}},"additionalProperties":false}`, wire: `{"source":"ok","alias":"ok"}`},
+		{name: "legacy", schema: `{"definitions":{"Value":{"type":"string"}},"$ref":"#/definitions/Value"}`, wire: `"ok"`},
+		{name: "percent", schema: `{"$defs":{"sp ace":{"type":"string"}},"$ref":"#/$defs/sp%20ace"}`, wire: `"ok"`},
+		{name: "recursive", schema: `{"type":"array","items":{"$ref":"#"}}`, wire: `[[],[[]]]`},
+		{name: "recursiveObject", schema: `{"type":"object","properties":{"next":{"$ref":"#"}},"required":["next"],"additionalProperties":false}`, wire: ""},
+		{name: "nullableReference", schema: `{"type":["string","null"],"$defs":{"Text":{"type":["string","null"]}},"$ref":"#/$defs/Text"}`, wire: `"ok"`},
 	}
 	directory := t.TempDir()
 	generateConsumer(t, directory, samples)
@@ -232,10 +232,10 @@ func TestSharedDefinitionEqualityUsesCanonicalJSON(t *testing.T) {
 		t.Fatalf("bad test identities: %v", err)
 	}
 	directory := t.TempDir()
-	generateConsumer(t, directory, []projectionSample{{"one", string(first), `"ok"`}, {"two", string(second), `"ok"`}})
+	generateConsumer(t, directory, []projectionSample{{name: "one", schema: string(first), wire: `"ok"`}, {name: "two", schema: string(second), wire: `"ok"`}})
 	generateConsumer(t, t.TempDir(), []projectionSample{
-		{"one", `{"$defs":{"Value":{"const":{"a":1,"b":2}}},"$ref":"#/$defs/Value"}`, `{"a":1,"b":2}`},
-		{"two", `{"$defs":{"Value":{"const":{"b":2,"a":1}}},"$ref":"#/$defs/Value"}`, `{"a":1,"b":2}`},
+		{name: "one", schema: `{"$defs":{"Value":{"const":{"a":1,"b":2}}},"$ref":"#/$defs/Value"}`, wire: `{"a":1,"b":2}`},
+		{name: "two", schema: `{"$defs":{"Value":{"const":{"b":2,"a":1}}},"$ref":"#/$defs/Value"}`, wire: `{"a":1,"b":2}`},
 	})
 }
 

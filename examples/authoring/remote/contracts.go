@@ -59,7 +59,7 @@ func NewContracts() (*Contracts, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Contracts{inspect, label, reportRef, labelRef, reports, labels}, nil
+	return &Contracts{inspect: inspect, readLabel: label, reports: reportRef, labels: labelRef, report: reports, label: labels}, nil
 }
 
 func (c *Contracts) Unit() process.Unit {

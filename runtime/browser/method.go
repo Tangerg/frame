@@ -32,7 +32,7 @@ type controlMethod struct {
 }
 
 func requestMethod[I, O any](name string, effect methodEffect, call func(*Bridge, context.Context, string, I) (O, error)) controlMethod {
-	return controlMethod{name, effect, payload[I](), payload[O](), func(b *Bridge, ctx context.Context, token string, envelope HTTPEnvelope) (any, error) {
+	return controlMethod{name: name, effect: effect, input: payload[I](), output: payload[O](), handle: func(b *Bridge, ctx context.Context, token string, envelope HTTPEnvelope) (any, error) {
 		input, err := decodeInput[I](envelope.Input)
 		if err != nil {
 			return nil, err

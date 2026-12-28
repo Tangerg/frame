@@ -75,5 +75,5 @@ func runNew(args []string, output io.Writer) error {
 		Directory    string `json:"directory"`
 		Module       string `json:"module"`
 		FrameVersion string `json:"frameVersion"`
-	}{*destination, *projectModule, *version})
+	}{Directory: *destination, Module: *projectModule, FrameVersion: *version})
 }

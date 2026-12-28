@@ -456,11 +456,11 @@ func TestProtectionRollbackDoesNotFenceHealthyStore(t *testing.T) {
 			}
 			var injected atomic.Bool
 			var rollbacks atomic.Int32
-			installTransactionFault(t, store, transactionFault{afterExec: func(sql string) error {
-				if sql == "ROLLBACK" {
+			installTransactionFault(t, store, transactionFault{afterExec: func(executed string) error {
+				if executed == "ROLLBACK" {
 					rollbacks.Add(1)
 				}
-				if strings.HasPrefix(sql, statement) && injected.CompareAndSwap(false, true) {
+				if strings.HasPrefix(executed, statement) && injected.CompareAndSwap(false, true) {
 					if canceled {
 						cancel(failure)
 						return nil
@@ -648,9 +648,9 @@ func TestRecoveredRealmExitSettlesExactlyItsScope(t *testing.T) {
 		uses        []string
 		execution   bool
 	}{
-		{"delegated Use", "child", []string{"child", "grandchild"}, false},
-		{"root Use", "parent", []string{"child", "grandchild", "parent"}, false},
-		{"execution", "", []string{"child", "grandchild", "parent", "unrelated"}, true},
+		{name: "delegated Use", useID: "child", uses: []string{"child", "grandchild"}, execution: false},
+		{name: "root Use", useID: "parent", uses: []string{"child", "grandchild", "parent"}, execution: false},
+		{name: "execution", useID: "", uses: []string{"child", "grandchild", "parent", "unrelated"}, execution: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store, _, admission := testStore(t)

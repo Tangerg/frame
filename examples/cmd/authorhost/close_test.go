@@ -131,9 +131,9 @@ func TestActivateRejectsInvalidCompleteBodyBeforeCreatingExecution(t *testing.T)
 		body   string
 		status int
 	}{
-		{"second-json-value", prefix + "{\"unit\":\"ignored\"}", http.StatusBadRequest},
-		{"invalid-trailing-data", prefix + " not-json", http.StatusBadRequest},
-		{"body-beyond-capacity", prefix + strings.Repeat(" ", browserauthor.MaxRequestBytes), http.StatusRequestEntityTooLarge},
+		{name: "second-json-value", body: prefix + "{\"unit\":\"ignored\"}", status: http.StatusBadRequest},
+		{name: "invalid-trailing-data", body: prefix + " not-json", status: http.StatusBadRequest},
+		{name: "body-beyond-capacity", body: prefix + strings.Repeat(" ", browserauthor.MaxRequestBytes), status: http.StatusRequestEntityTooLarge},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

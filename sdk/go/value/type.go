@@ -45,15 +45,15 @@ func (m *wireModel) admit(target reflect.Type) error {
 	if _, seen := m.shapes[target]; seen {
 		return nil
 	}
-	encoding, err := encodingChain{}.resolve(target)
+	codec, err := encodingChain{}.resolve(target)
 	if err != nil {
 		return err
 	}
 	if needsDynamicNumbers(target) {
 		m.numbers = dynamicNumbers
 	}
-	model := encoding.model
-	shape := typeShape{codecShape: encoding}
+	model := codec.model
+	shape := typeShape{codecShape: codec}
 	if _, standard := standardCodecs[model]; standard || byteSequence(model) {
 		m.shapes[target] = shape
 		return nil

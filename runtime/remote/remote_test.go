@@ -95,7 +95,7 @@ func makeContracts(t testing.TB) contracts {
 	testcheck.NoError(t, err)
 	ref, err := frame.NewPortableContract[frame.Service]("1", api)
 	testcheck.NoError(t, err)
-	return contracts{query, command, api, ref}
+	return contracts{query: query, command: command, api: api, ref: ref}
 }
 
 func (c contracts) implement(handler frame.Handler) (frame.Service, error) {

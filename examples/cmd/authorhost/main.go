@@ -197,7 +197,7 @@ func writeContracts(path string, contracts document.Contracts) error {
 		Files      frame.ContractRef `json:"files"`
 		Converters frame.ContractRef `json:"converters"`
 		Validators frame.ContractRef `json:"validators"`
-	}{contracts.Files.Ref(), contracts.Converters.Ref(), contracts.Validators.Ref()}, "", "  ")
+	}{Files: contracts.Files.Ref(), Converters: contracts.Converters.Ref(), Validators: contracts.Validators.Ref()}, "", "  ")
 	if err != nil {
 		return err
 	}

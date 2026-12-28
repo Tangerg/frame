@@ -156,12 +156,12 @@ func TestContractBatchRejectsConflictsWithoutPartialRegistration(t *testing.T) {
 		first  frame.Declaration
 		second frame.Declaration
 	}{
-		{"native service type", text, number},
-		{"point metadata type", point, pointMetadata},
-		{"point value type", point, pointValue},
-		{"event payload type", event, eventPayload},
-		{"portable descriptor", portable(`{"method":"one"}`), portable(`{"method":"two"}`)},
-		{"execution mode", text, portable(`{"method":"portable"}`)},
+		{name: "native service type", first: text, second: number},
+		{name: "point metadata type", first: point, second: pointMetadata},
+		{name: "point value type", first: point, second: pointValue},
+		{name: "event payload type", first: event, second: eventPayload},
+		{name: "portable descriptor", first: portable(`{"method":"one"}`), second: portable(`{"method":"two"}`)},
+		{name: "execution mode", first: text, second: portable(`{"method":"portable"}`)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			host := testHost(t, framehost.Config{})
@@ -261,7 +261,10 @@ func TestKnownCapabilityIsAdmittedBeforeBindingOrRegistration(t *testing.T) {
 		name       string
 		reference  string
 		descriptor []byte
-	}{{"changed reference", "test.other", capability.Identity().Bytes()}, {"invalid method", "test.admitted", malformed}} {
+	}{
+		{name: "changed reference", reference: "test.other", descriptor: capability.Identity().Bytes()},
+		{name: "invalid method", reference: "test.admitted", descriptor: malformed},
+	} {
 		t.Run(sample.name, func(t *testing.T) {
 			ref := frame.ContractRef{Name: sample.reference, Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: framevalue.Hash(sample.descriptor)}
 			_, err := frame.BindContract[any](ref, sample.descriptor)

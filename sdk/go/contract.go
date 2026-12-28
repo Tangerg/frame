@@ -112,8 +112,15 @@ func InspectContract(token Declaration) (ContractInfo, error) {
 	return info, nil
 }
 
+// Contract declares a service. A unit that exports it provides a T, and a
+// unit that imports it gets the T of one provider.
 type Contract[T any] struct{ *declaration }
+
+// Point declares a collection whose members come from many units. A member is a
+// V, with metadata of type M that describes it.
 type Point[M, V any] struct{ *declaration }
+
+// Event declares a notification that carries a T.
 type Event[T any] struct{ *declaration }
 
 func (d *declaration) definition() *declaration { return d }

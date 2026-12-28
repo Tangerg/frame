@@ -17,6 +17,9 @@ type LifetimeLimits struct {
 	MaxResources int
 }
 
+// Lifetime owns work and resources that end together. Closing it cancels its
+// context, waits for the work and then releases the resources. Copies share its
+// state.
 type Lifetime struct{ *lifetimeRecord }
 
 type LifetimeID struct{ owner *lifetimeRecord }

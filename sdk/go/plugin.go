@@ -50,16 +50,22 @@ type BoundValue struct {
 	Local bool
 }
 
+// Unit is a part of a plugin that starts on its own. Only a unit that runs in
+// the Host has a Setup.
 type Unit struct {
 	Declaration UnitDeclaration
 	Setup       SetupFunc
 }
 
+// Definition describes a plugin to Define. Revision identifies the release
+// that the units come from.
 type Definition struct {
 	Revision framevalue.Digest
 	Units    []Unit
 }
 
+// Plugin is a checked Definition that a Host can install. Copies share it, and
+// so can several installations.
 type Plugin struct{ *pluginDefinition }
 
 type pluginDefinition struct {

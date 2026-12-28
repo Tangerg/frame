@@ -16,6 +16,8 @@ type CapabilityDescriptor struct {
 	Methods   []MethodDescriptor `json:"methods"`
 }
 
+// Capability describes a portable service as a set of methods. Descriptions
+// are not part of its identity.
 type Capability struct {
 	reference string
 	methods   []Method

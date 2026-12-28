@@ -18,6 +18,7 @@ type Send[Chunk any] func(context.Context, Chunk) error
 type Handler func(context.Context, Invocation) (framevalue.JSON, error)
 type StreamHandler func(context.Context, Invocation, Send[framevalue.JSON]) (framevalue.JSON, error)
 
+// Implementation is a Method with the handler that performs it.
 type Implementation struct {
 	method Method
 	call   StreamHandler

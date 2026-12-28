@@ -36,6 +36,8 @@ func (d MethodDescriptor) clone() MethodDescriptor {
 	return d
 }
 
+// Method describes one operation of a Capability with the JSON schemas of its
+// input, its output and, if it streams, its chunks.
 type Method struct {
 	*methodContract
 	description string

@@ -28,10 +28,10 @@ func CaptureError(err error) error {
 	return &capturedError{cause: err, detail: diagnosticText(err.Error)}
 }
 
-// A separate goroutine: recover cannot resume a goroutine that runtime.Goexit
-// stopped.
 func diagnosticText(render func() string) string {
 	done := make(chan string)
+	// The callback gets its own goroutine, because recover cannot resume one that
+	// runtime.Goexit stopped.
 	go func() {
 		detail := "frame: diagnostic callback exited without returning"
 		defer func() {

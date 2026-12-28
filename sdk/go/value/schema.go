@@ -17,6 +17,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+// Schema checks documents against an admitted JSON schema.
 type Schema struct {
 	compiled *jsonschema.Schema
 	work     []int
@@ -24,6 +25,8 @@ type Schema struct {
 	accept   func(jsontext.Value) bool
 }
 
+// AdmitSchema accepts the subset of JSON Schema that every Frame runtime applies
+// in the same way.
 func AdmitSchema(raw []byte) (Schema, error) {
 	document, err := newSchemaDocument(raw)
 	if err != nil {

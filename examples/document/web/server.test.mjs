@@ -9,7 +9,9 @@ async function application(t, respond) {
   const requests = [];
   const server = createServer(async (request, response) => {
     const chunks = [];
-    for await (const chunk of request) chunks.push(chunk);
+    for await (const chunk of request) {
+      chunks.push(chunk);
+    }
     const body = Buffer.concat(chunks).toString("utf8");
     requests.push({ method: request.method, path: request.url, input: body === "" ? undefined : JSON.parse(body) });
     const reply = respond(requests.at(-1));

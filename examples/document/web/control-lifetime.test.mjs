@@ -37,10 +37,11 @@ async function sessionFixture(t) {
     const { method, input: request } = JSON.parse(init.body);
     controlRequests.push({ method, signal: init.signal });
     assert.equal(method, "poll");
-    if (request.after !== undefined)
+    if (request.after !== undefined) {
       await new Promise((_resolve, reject) =>
         init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),
       );
+    }
     if (interruptReplacement && resumed > 0) {
       interruptReplacement = false;
       throw new Error("replacement transport interrupted");

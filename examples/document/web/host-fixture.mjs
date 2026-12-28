@@ -63,8 +63,9 @@ export function documentHost(state, documents, web) {
 export async function removeDocumentState(state) {
   async function writable(path) {
     await chmod(path, 0o700);
-    for (const entry of await readdir(path, { withFileTypes: true }))
+    for (const entry of await readdir(path, { withFileTypes: true })) {
       if (entry.isDirectory()) await writable(join(path, entry.name));
+    }
   }
   await writable(state);
   await rm(state, { recursive: true, force: true });

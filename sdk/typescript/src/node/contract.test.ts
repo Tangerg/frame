@@ -126,8 +126,9 @@ it("admits the exact values represented by the inferred structural types", () =>
     ["constant", new ExactNumber("1.0")],
     ["enumerated", new ExactNumber("1e0")],
     ["nested", { items: [1n], empty: {} }],
-  ] as const)
+  ] as const) {
     expect(() => shapes.method(name).admitInput(input)).not.toThrow();
+  }
 
   for (const [name, input] of [
     ["open", { extension: true }],
@@ -138,8 +139,9 @@ it("admits the exact values represented by the inferred structural types", () =>
     ["constant", "1"],
     ["enumerated", "other"],
     ["nested", { items: [1], empty: "not an object" }],
-  ] as const)
+  ] as const) {
     expect(() => shapes.method(name).admitInput(input)).toThrow();
+  }
 });
 
 it("keeps method and capability identity independent of description prose", () => {

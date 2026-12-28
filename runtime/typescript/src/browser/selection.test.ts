@@ -31,8 +31,9 @@ function fixture() {
 }
 
 function decodePriority(value: unknown): Priority {
-  if (value === null || typeof value !== "object" || !("priority" in value) || typeof value.priority !== "number")
+  if (value === null || typeof value !== "object" || !("priority" in value) || typeof value.priority !== "number") {
     throw new TypeError("priority metadata is required");
+  }
   return { priority: value.priority };
 }
 

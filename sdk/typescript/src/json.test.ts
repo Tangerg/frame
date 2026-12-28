@@ -37,7 +37,9 @@ describe("feature JSON values", () => {
   it("round-trips the same feature numeric corpus as the Go transport", () => {
     const source = readFileSync(new URL("../../../sdk/go/value/testdata/values.json", import.meta.url), "utf8").trim();
     const parsed = parseJSON(source);
-    for (const value of [parsed, cloneJSON(parsed), freezeJSON(parsed)]) expect(stringifyJSON(value)).toBe(source);
+    for (const value of [parsed, cloneJSON(parsed), freezeJSON(parsed)]) {
+      expect(stringifyJSON(value)).toBe(source);
+    }
   });
   it.each([
     "18446744073709551615",
@@ -117,8 +119,9 @@ describe("feature JSON values", () => {
     }
   });
   it("refuses already rounded numbers and unsupported values before dispatch", () => {
-    for (const value of [9007199254740992, Infinity, NaN, { fn: () => undefined }, new Map()])
+    for (const value of [9007199254740992, Infinity, NaN, { fn: () => undefined }, new Map()]) {
       expect(() => stringifyJSON(value)).toThrow(TypeError);
+    }
     expect(() => new ExactNumber("1 2")).toThrow(/EndOfFileExpected/);
     expect(() => new ExactNumber('"1"')).toThrow(TypeError);
     expect(() => new ExactNumber(" 1 ")).toThrow(TypeError);
@@ -216,7 +219,9 @@ describe("captured JSON values", () => {
     const cycle: unknown[] = [];
     cycle.push(cycle);
     for (const value of [cycle, { bad: NaN }, [9007199254740992], { ["\ud800"]: true }, ["\udc00"], new Map()]) {
-      for (const encode of [cloneJSON, freezeJSON, stringifyJSON]) expect(() => encode(value)).toThrow();
+      for (const encode of [cloneJSON, freezeJSON, stringifyJSON]) {
+        expect(() => encode(value)).toThrow();
+      }
     }
   });
 
@@ -262,8 +267,9 @@ describe("recorded JSON presentation", () => {
   });
 
   it("retains the serializer's refusal of unsafe and unsupported values", () => {
-    for (const value of [undefined, NaN, 9007199254740992, new Map()])
+    for (const value of [undefined, NaN, 9007199254740992, new Map()]) {
       expect(() => prettyJSON(value)).toThrow(TypeError);
+    }
   });
 });
 
@@ -309,7 +315,9 @@ describe("number projection", () => {
     const sparse: unknown[] = [];
     sparse.length = 1;
     const invalid: unknown[] = [undefined, NaN, new Map(), sparse, { nested: undefined }, cycle];
-    for (const value of invalid) expect(() => projectNumbers(value)).toThrow(TypeError);
+    for (const value of invalid) {
+      expect(() => projectNumbers(value)).toThrow(TypeError);
+    }
     const shared: unknown = { amount: 3n };
     expect(projectNumbers([shared, shared])).toEqual([{ amount: 3 }, { amount: 3 }]);
   });

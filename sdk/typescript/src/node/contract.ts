@@ -81,12 +81,15 @@ class Method {
   constructor(descriptor: MethodDescriptor, schemas: MethodSchemas) {
     const { name } = descriptor;
     if (!validName(name)) throw new TypeError("the name of a method " + NAME_RULE);
-    if (descriptor.target && !validName(descriptor.target))
+    if (descriptor.target && !validName(descriptor.target)) {
       throw new TypeError(`the target of method ${name} ${NAME_RULE}`);
+    }
     if (descriptor.target === "") {
       const { target: _, ...untargeted } = descriptor;
       this.descriptor = Object.freeze(untargeted);
-    } else this.descriptor = descriptor;
+    } else {
+      this.descriptor = descriptor;
+    }
     const input = describing(`input schema of method ${name}`, () => schemas.compile(descriptor.input));
     if (input.acceptsNull()) throw new TypeError(`the input schema of method ${name} must not allow null`);
     const output = describing(`output schema of method ${name}`, () => schemas.compile(descriptor.output));
@@ -103,10 +106,11 @@ class Method {
 
   admitInvocation(input: unknown, commandID: unknown): JSONValue {
     if (this.descriptor.kind === COMMAND_KIND) {
-      if (!validCommandID(commandID))
+      if (!validCommandID(commandID)) {
         throw new TypeError(
           `command ${this.descriptor.name} needs a commandID of 1 to ${PORTABLE_LIMITS.maxCommandIDCharacters} characters`,
         );
+      }
     } else if (commandID !== undefined) {
       throw new TypeError(`query ${this.descriptor.name} cannot have a commandID`);
     }
@@ -177,8 +181,9 @@ type Described<C extends ServiceContract> =
   C extends Capability<infer D> ? D["methods"][number] : C["descriptor"]["methods"][number];
 
 function snapshot(value: unknown, subject: string): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`${subject} must be an object`);
+  }
   return { ...value };
 }
 
@@ -191,15 +196,17 @@ export function admitCallerInvocation(value: unknown): Invocation {
 
 export function freezeInvocation(invocation: Invocation): Invocation {
   const { id, origin, parent, target } = invocation;
-  if (!validName(id) || !validName(origin) || (parent && (!validName(parent) || parent === id)))
+  if (!validName(id) || !validName(origin) || (parent && (!validName(parent) || parent === id))) {
     throw new TypeError("an invocation needs an ID and an origin without spaces, and its parent needs a different ID");
+  }
   if (
     !validName(target.scope) ||
     !target.reference ||
     !target.reference.isWellFormed() ||
     /\p{Cc}/u.test(target.reference)
-  )
+  ) {
     throw new TypeError("a target needs a scope without spaces, and a reference without control characters");
+  }
   Object.freeze(target);
   if (parent === "") {
     const { parent: _, ...root } = invocation;
@@ -253,26 +260,30 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
   constructor(source: D);
   constructor(source: CapabilityDescriptor extends D ? unknown : never);
   constructor(source: unknown) {
-    if (typeof source === "string" && Buffer.byteLength(source) > PORTABLE_LIMITS.maxDescriptorBytes)
+    if (typeof source === "string" && Buffer.byteLength(source) > PORTABLE_LIMITS.maxDescriptorBytes) {
       exceeded("the bytes of a descriptor", PORTABLE_LIMITS.maxDescriptorBytes);
+    }
     const descriptor = decodeMessage(
       "capability",
       captureDescriptor(typeof source === "string" ? parseJSON(source) : source),
     );
     const { reference, protocol } = descriptor;
     if (!validName(reference)) throw new TypeError("the reference of a capability " + NAME_RULE);
-    if (protocol !== PROTOCOL)
+    if (protocol !== PROTOCOL) {
       throw new TypeError(`capability ${reference} has the protocol ${protocol}, not ${PROTOCOL}`);
+    }
     if (descriptor.methods.length === 0) throw new TypeError(`capability ${reference} has no methods`);
-    if (descriptor.methods.length > PORTABLE_LIMITS.maxMethods)
+    if (descriptor.methods.length > PORTABLE_LIMITS.maxMethods) {
       exceeded("the number of methods", PORTABLE_LIMITS.maxMethods);
+    }
     const schemas = new MethodSchemas();
     const methods = descriptor.methods
       .map((value) => new Method(value, schemas))
       .sort((a, b) => compareTokens(a.descriptor.name, b.descriptor.name));
     this.#methods = new Map(methods.map((method) => [method.descriptor.name, method]));
-    if (this.#methods.size !== methods.length)
+    if (this.#methods.size !== methods.length) {
       throw new TypeError(`capability ${reference} has two methods with the same name`);
+    }
     this.descriptor = Object.freeze({
       ...descriptor,
       methods: Object.freeze(methods.map((method) => method.descriptor)),
@@ -291,8 +302,9 @@ export class Capability<const D extends CapabilityDescriptor = CapabilityDescrip
         captured,
         this.descriptor.methods.map((method) => method.name),
       );
-      for (const [name, handler] of Object.entries(captured))
+      for (const [name, handler] of Object.entries(captured)) {
         if (typeof handler !== "function") throw new TypeError(`the member ${name} is not a function`);
+      }
     });
     Object.freeze(captured);
     return captured;

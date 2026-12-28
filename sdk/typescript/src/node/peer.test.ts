@@ -154,7 +154,9 @@ describe("process request admission", () => {
     });
     const send = (id: number) =>
       input.write(JSON.stringify({ id: String(id), method: wire.methods.call, params: {} }) + "\n");
-    for (let id = 1; id <= wire.maxInFlight; id++) send(id);
+    for (let id = 1; id <= wire.maxInFlight; id++) {
+      send(id);
+    }
     await replied.promise;
     send(wire.maxInFlight + 1);
     await setImmediate();
@@ -171,12 +173,15 @@ describe("process request admission", () => {
     owner.abort(new Error("caller stopped waiting"));
     await cancelled;
     const accepted: Promise<unknown>[] = [];
-    for (let index = 1; index < wire.maxInFlight; index++)
+    for (let index = 1; index < wire.maxInFlight; index++) {
       accepted.push(peer.request(wire.methods.call, {}, new AbortController().signal));
+    }
     expect(() => peer.request(wire.methods.call, {}, new AbortController().signal)).toThrow(
       expect.objectContaining({ code: wire.errors.capacity, outcomeUnknown: false }),
     );
-    for (const frame of frames) if (frame.id) reply(frame.id, true);
+    for (const frame of frames) {
+      if (frame.id) reply(frame.id, true);
+    }
     await Promise.all(accepted);
     const next = peer.request(wire.methods.call, {}, new AbortController().signal);
     reply(String(wire.maxInFlight + 1), true);

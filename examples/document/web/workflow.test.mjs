@@ -88,8 +88,11 @@ test("document CLI, Host control, actual JS preview and durable exit", async (t)
       themeSignal = init.signal;
       await new Promise((_resolve, reject) => {
         const cancel = () => reject(themeSignal.reason);
-        if (themeSignal.aborted) cancel();
-        else themeSignal.addEventListener("abort", cancel, { once: true });
+        if (themeSignal.aborted) {
+          cancel();
+        } else {
+          themeSignal.addEventListener("abort", cancel, { once: true });
+        }
       });
     }
     const message = url.pathname === "/frame/control" ? JSON.parse(init.body) : undefined;
@@ -224,11 +227,12 @@ test("dynamic native publication exits through its original execution and resend
           if (id === fixture) return id;
         },
         load(id) {
-          if (id === fixture)
+          if (id === fixture) {
             return [
               'export { connectRealm, select } from "@frame/runtime/browser";',
               'export { Point } from "@frame/sdk";',
             ].join("\n");
+          }
         },
       },
     ],

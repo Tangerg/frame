@@ -83,8 +83,9 @@ export class Instance<I extends Imports, E extends Exports> {
 
   #transition(before: Phase, after: Phase): void {
     if (this.lifetime.closing) throw new ProcessError(wire.errors.closed, "the unit is closing");
-    if (this.#phase !== before)
+    if (this.#phase !== before) {
       throw new ProcessError(wire.errors.invalid, "hello, prepare and activate are accepted once and in this order");
+    }
     this.#phase = after;
   }
 
@@ -151,26 +152,29 @@ export class Instance<I extends Imports, E extends Exports> {
 
   #imports(raw: Messages["preparation"]["imports"]): Imported<I> {
     const [offered, declared] = [Object.keys(raw).length, Object.keys(this.unit.imports).length];
-    if (offered !== declared)
+    if (offered !== declared) {
       throw new ProcessError(
         wire.errors.contract,
         `the Host offers ${offered} imports, but the unit declares ${declared}`,
       );
+    }
     const values: Record<string, unknown> = Object.create(null);
     for (const [slot, { contract: service, cardinality: mode }] of Object.entries(this.unit.imports)) {
       const bindings = Object.hasOwn(raw, slot) && raw[slot];
       if (!bindings) throw new ProcessError(wire.errors.contract, `the Host does not offer import ${slot}`);
-      if ((mode === "one" && bindings.length !== 1) || (mode === "optional" && bindings.length > 1))
+      if ((mode === "one" && bindings.length !== 1) || (mode === "optional" && bindings.length > 1)) {
         throw new ProcessError(
           wire.errors.contract,
           `the Host offers ${bindings.length} providers for import ${slot}, which takes ${mode === "one" ? "one" : "at most one"}`,
         );
+      }
       const clients = bindings.map((grant) => {
-        if (!provides(service, grant))
+        if (!provides(service, grant)) {
           throw new ProcessError(
             wire.errors.contract,
             `the Host offers a provider for import ${slot} that does not have contract ${service.descriptor.reference}`,
           );
+        }
         const { handle, source } = grant;
         const client = this.#client(handle, service);
         if (mode !== "many") return client;
@@ -203,16 +207,18 @@ export class Instance<I extends Imports, E extends Exports> {
 
   #hello(params: unknown): Messages["description"] {
     const { protocol, maxFrameBytes: offered } = decodeRequest(() => decodeMessage("hello", params));
-    if (protocol !== PROCESS_PROTOCOL)
+    if (protocol !== PROCESS_PROTOCOL) {
       throw new ProcessError(
         wire.errors.contract,
         "the Host and the plugin were built with different versions of the process protocol",
       );
-    if (compareJSONNumbers(offered, 0) <= 0)
+    }
+    if (compareJSONNumbers(offered, 0) <= 0) {
       throw new ProcessError(
         wire.errors.contract,
         `maxFrameBytes is ${jsonNumberLiteral(offered)}; it must be positive`,
       );
+    }
     const maxFrameBytes =
       compareJSONNumbers(offered, wire.maxFrameBytes) > 0 ? wire.maxFrameBytes : projectNumber(offered);
     this.#transition(startup.initial, startup.prepare.before);
@@ -230,8 +236,9 @@ export class Instance<I extends Imports, E extends Exports> {
     try {
       return this.lifetime.withWork(work);
     } catch (cause) {
-      if (cause instanceof FrameError && (cause.code === "closed" || cause.code === "capacity"))
+      if (cause instanceof FrameError && (cause.code === "closed" || cause.code === "capacity")) {
         throw new ProcessError(wire.errors[cause.code], cause.message, { cause });
+      }
       throw cause;
     }
   }
@@ -306,8 +313,9 @@ export class Instance<I extends Imports, E extends Exports> {
   async #chunk(params: unknown, signal: AbortSignal) {
     const { stream, value } = decodeRequest(() => decodeMessage("chunk", params));
     const receive = this.#streams.get(stream);
-    if (!receive)
+    if (!receive) {
       throw new ProcessError(wire.errors.contract, "no running call receives chunks under this stream token");
+    }
     await receive(value, signal);
     return ACKNOWLEDGED;
   }
@@ -323,10 +331,12 @@ export class Instance<I extends Imports, E extends Exports> {
       const receiver = this.#exports[handle]!;
       const handler = receiver[member]!;
       const input = operation.admitInvocation(params.input, commandID);
-      if (operation.admitChunk && !validName(stream))
+      if (operation.admitChunk && !validName(stream)) {
         throw new TypeError(`method ${member} sends chunks and needs a stream token`);
-      if (!operation.admitChunk && stream !== undefined)
+      }
+      if (!operation.admitChunk && stream !== undefined) {
         throw new TypeError(`method ${member} sends no chunks and cannot take a stream token`);
+      }
       return { operation, handler, receiver, input, stream, commandID, invocation };
     });
   }
@@ -343,10 +353,11 @@ export class Instance<I extends Imports, E extends Exports> {
           commandID,
           invocation,
           emit: (chunk) => {
-            if (!call || !operation.admitChunk || !stream)
+            if (!call || !operation.admitChunk || !stream) {
               return Promise.reject(
                 new TypeError(`method ${operation.descriptor.name} is not declared to send chunks`),
               );
+            }
             return call.deliver(running, async (delivery) => {
               const captured = operation.admitChunk!(chunk);
               if (
@@ -355,8 +366,9 @@ export class Instance<I extends Imports, E extends Exports> {
                   { stream, value: captured } satisfies Messages["chunk"],
                   delivery,
                 )) !== ACKNOWLEDGED
-              )
+              ) {
                 throw new Error("the other side did not answer the chunk with true");
+              }
             });
           },
         };

@@ -28,8 +28,9 @@ export async function serve<I extends Imports, E extends Exports>(
   ]);
   const failure = closeFailure(await instance.lifetime.close());
   if (transport.status === "rejected") {
-    if (failure)
+    if (failure) {
       throw new AggregateError([transport.reason, failure], "the connection and the cleanup of the unit failed");
+    }
     throw transport.reason;
   }
   if (failure) throw failure;

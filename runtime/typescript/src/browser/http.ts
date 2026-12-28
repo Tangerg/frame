@@ -39,10 +39,11 @@ export class HTTPControl implements HostControl {
       endpoint.username ||
       endpoint.password ||
       endpoint.hash
-    )
+    ) {
       throw new TypeError(
         "the endpoint needs an HTTPS or loopback address, and cannot have a user name, a password or a fragment",
       );
+    }
     if (!credential) throw new TypeError("the credential is empty");
     this.#endpoint = endpoint.href;
     this.#credential = credential;
@@ -64,8 +65,9 @@ export class HTTPControl implements HostControl {
     signal?.throwIfAborted();
     const body = stringifyJSON({ protocol: PROTOCOL, method, input });
     const bytes = new TextEncoder().encode(body).byteLength;
-    if (bytes > this.#maximumMessageBytes)
+    if (bytes > this.#maximumMessageBytes) {
       throw new RealmError("capacity", `${method} has ${bytes} bytes; the limit is ${this.#maximumMessageBytes}`);
+    }
     let reply: Promise<ControlOutputs[K]>;
     try {
       reply = this.#lifetime.run((owner) =>

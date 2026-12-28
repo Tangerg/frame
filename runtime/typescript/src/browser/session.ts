@@ -28,11 +28,13 @@ function moduleSource(transport: RealmTransport, source: RealmOptions["modules"]
   const origin = new URL(transport.endpoint).origin;
   return async ({ module: { path } }, signal) => {
     const url = new URL(path, origin);
-    if (url.origin !== origin)
+    if (url.origin !== origin) {
       throw new RealmError("invalid_plan", `the module ${path} leads to another origin than ${origin}`);
+    }
     const response = await fetch(url, { signal, redirect: "error", credentials: "omit" });
-    if (!response.ok)
+    if (!response.ok) {
       throw new RealmError("unavailable", `loading the module ${path} failed with status ${response.status}`);
+    }
     return { bytes: await readResponseBytes(response, maximumBytes), close() {} };
   };
 }

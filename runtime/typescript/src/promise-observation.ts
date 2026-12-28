@@ -16,7 +16,10 @@ export function observePromise<T>(work: Promise<T>, signal?: AbortSignal): Promi
     (value) => take()?.completion.resolve(value),
     (error: unknown) => take()?.completion.reject(error),
   );
-  if (signal.aborted) abort();
-  else signal.addEventListener("abort", abort, { once: true });
+  if (signal.aborted) {
+    abort();
+  } else {
+    signal.addEventListener("abort", abort, { once: true });
+  }
   return completion.promise;
 }

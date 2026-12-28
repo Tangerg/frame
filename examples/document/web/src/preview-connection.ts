@@ -89,8 +89,9 @@ export class PreviewConnection {
       try {
         credentials = await this.#server.request("openRealm", request, signal);
       } catch (error) {
-        if (firstOpen && error instanceof ApplicationFailure && error.code === "unauthenticated")
+        if (firstOpen && error instanceof ApplicationFailure && error.code === "unauthenticated") {
           this.#state = { status: "idle" };
+        }
         throw error;
       }
       signal.throwIfAborted();

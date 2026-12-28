@@ -19,11 +19,13 @@ const markdownConverter = Object.freeze({ format: markdownFormat, priority: 10 }
 const titleRule = Object.freeze({ name: "title", order: 10 });
 
 function source(value: unknown): SourceConfiguration {
-  if (value === null || typeof value !== "object" || !("assetBase" in value) || typeof value.assetBase !== "string")
+  if (value === null || typeof value !== "object" || !("assetBase" in value) || typeof value.assetBase !== "string") {
     throw new TypeError("the configuration needs the text assetBase");
+  }
   const url = new URL(value.assetBase);
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new TypeError("assetBase must be an HTTP address without a user name and a password");
+  }
   return { assetBase: url.href };
 }
 
@@ -34,15 +36,17 @@ export const fileReader = defineUnit({
   setup(context) {
     const configuration = source(context.configuration);
     const read: FileReader = async (reference, signal) => {
-      if (!/^[a-z][a-z0-9-]*\.md$/.test(reference.path))
+      if (!/^[a-z][a-z0-9-]*\.md$/.test(reference.path)) {
         throw new TypeError(`${reference.path} is not the name of a Markdown file`);
+      }
       signal.throwIfAborted();
       const response = await fetch(new URL(reference.path, configuration.assetBase), { signal, redirect: "error" });
       if (!response.ok) throw new Error(`loading ${reference.path} failed with status ${response.status}`);
       const bytes = await readResponseBytes(response, maximumDocumentBytes);
       signal.throwIfAborted();
-      if ((await sha256(bytes)) !== reference.revision)
+      if ((await sha256(bytes)) !== reference.revision) {
         throw new Error(`${reference.path} does not have the revision ${reference.revision}`);
+      }
       return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     };
     return { files: read };

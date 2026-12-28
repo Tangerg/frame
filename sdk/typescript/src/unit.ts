@@ -60,14 +60,16 @@ export function defineUnit<const R extends Imports, const P extends Exports>(
     }
     const contract = declared.contract;
     const optional = declared.optional;
-    if (!(contract instanceof Service) || optional !== true)
+    if (!(contract instanceof Service) || optional !== true) {
       throw new TypeError(`import ${name} of unit ${id} must be a Service or optional(Service)`);
+    }
     imports[name] = Object.freeze({ contract, optional });
   }
   for (const [name, contract] of Object.entries(exports)) {
     identity(name, `the name of an export of unit ${id}`);
-    if (!(contract instanceof Service) && !(contract instanceof Point) && !(contract instanceof Event))
+    if (!(contract instanceof Service) && !(contract instanceof Point) && !(contract instanceof Event)) {
       throw new TypeError(`export ${name} of unit ${id} must be a Service, a Point or an Event`);
+    }
   }
   return Object.freeze({
     id,

@@ -15,7 +15,9 @@ function freezeGraph<T>(value: T): T {
     if (node === null || typeof node !== "object" || visited.has(node)) return;
     visited.add(node);
     Object.freeze(node);
-    for (const child of Object.values(node)) freeze(child);
+    for (const child of Object.values(node)) {
+      freeze(child);
+    }
   };
   freeze(value);
   return value;
@@ -33,8 +35,9 @@ export function select<M, V>(
   decode: (value: unknown) => M,
 ): Selection {
   const captured = captureProtocol("Snapshot", snapshot);
-  if (!captured.reads.some((read) => sameContract(read.point, point.ref)))
+  if (!captured.reads.some((read) => sameContract(read.point, point.ref))) {
     throw new RealmError("contract_mismatch", `the snapshot does not contain the point ${contractText(point.ref)}`);
+  }
   if (!rule) throw new TypeError("the selection rule needs a name");
   const choices = Object.freeze(
     captured.candidates
@@ -46,8 +49,9 @@ export function select<M, V>(
   const publicationIds: string[] = [];
   const seen = new Set<Choice<M>>();
   for (const entry of choose(choices)) {
-    if (!choices.includes(entry) || seen.has(entry))
+    if (!choices.includes(entry) || seen.has(entry)) {
       throw new RealmError("stale_binding", `the rule ${rule} chose a member twice or one that it did not receive`);
+    }
     seen.add(entry);
     publicationIds.push(entry.candidate.publicationId);
   }

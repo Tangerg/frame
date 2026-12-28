@@ -57,8 +57,9 @@ export class Runtime {
   }
 
   assertConnected(): void {
-    if (this.#connection !== "connected")
+    if (this.#connection !== "connected") {
       throw new RealmError("unavailable", `the page takes no new work, because its connection is ${this.#connection}`);
+    }
   }
 
   async prepare(plan: LocalPlan): Promise<void> {
@@ -146,11 +147,12 @@ export class Runtime {
     listener: (payload: T, signal: AbortSignal) => Awaitable<void>,
   ): EventRoute<T> {
     const { contract, use } = captureProtocol("RouteGrant", grant);
-    if (!sameContract(event.ref, contract))
+    if (!sameContract(event.ref, contract)) {
       throw new RealmError(
         "contract_mismatch",
         `the route carries ${contractText(contract)}, a different event than ${contractText(event.ref)}`,
       );
+    }
     return openRoute(this.#servingScope(use).lifetime, listener, () => this.assertConnected());
   }
 
@@ -199,15 +201,22 @@ export class Runtime {
     const projection = await channel.request("poll", after === undefined ? {} : { after }, owner);
     channel.assertLive();
     this.#realm ??= projection.realm;
-    if (projection.realm !== this.#realm)
+    if (projection.realm !== this.#realm) {
       throw new RealmError("permission_denied", "the credential belongs to another Realm");
+    }
     return projection;
   }
 
   #apply(channel: ControlChannel, { sealed, fences }: Poll): void {
     if (sealed && this.#connection !== "closed") this.#connection = "cleanupOnly";
-    for (const fence of fences) this.#scope(fence)?.lifetime.beginClose();
-    if (sealed) for (const { scope } of this.#executions.values()) scope.lifetime.beginClose();
+    for (const fence of fences) {
+      this.#scope(fence)?.lifetime.beginClose();
+    }
+    if (sealed) {
+      for (const { scope } of this.#executions.values()) {
+        scope.lifetime.beginClose();
+      }
+    }
     if (this.#connection === "paused" && this.#channel === channel) this.#connection = "connected";
   }
 
@@ -229,8 +238,11 @@ export class Runtime {
   #unprepared(listed: readonly LocalPlan[]): readonly LocalPlan[] {
     const plans = new Map(listed.map((plan) => [plan.executionId, plan]));
     for (const [executionId, { plan, scope }] of this.#executions) {
-      if (scope.lifetime.closing) plans.delete(executionId);
-      else if (scope.unanswered) plans.set(executionId, plan);
+      if (scope.lifetime.closing) {
+        plans.delete(executionId);
+      } else if (scope.unanswered) {
+        plans.set(executionId, plan);
+      }
     }
     return [...plans.values()];
   }

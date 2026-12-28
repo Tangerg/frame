@@ -31,16 +31,18 @@ export interface CloseOutcome {
 
 export function closeFailure(outcome: CloseOutcome): FrameError | undefined {
   const failures = outcome.failures.map(({ phase, label, detail }) => `; ${phase} of ${label} failed: ${detail}`);
-  if (outcome.status === "unconfirmed")
+  if (outcome.status === "unconfirmed") {
     return new FrameError(
       "close_unconfirmed",
       `the release of ${outcome.pending.join(", ")} is not confirmed${failures.join("")}`,
       { cause: outcome },
     );
-  if (failures.length > 0)
+  }
+  if (failures.length > 0) {
     return new FrameError("close_failed", `everything is released, but not without errors${failures.join("")}`, {
       cause: outcome,
     });
+  }
 }
 
 export interface LifetimeLimits {
@@ -58,8 +60,9 @@ const maximumLifetimeTextCodeUnits = 1024;
 const CLOSED_REASON = Object.freeze(new FrameError("closed", "the lifetime is closing"));
 
 function boundedLifetimeText(value: string, subject: string): string {
-  if (typeof value !== "string" || !value.trim() || value.length > maximumLifetimeTextCodeUnits)
+  if (typeof value !== "string" || !value.trim() || value.length > maximumLifetimeTextCodeUnits) {
     throw new TypeError(`${subject} must be a text of 1 to ${maximumLifetimeTextCodeUnits} characters`);
+  }
   return value;
 }
 
@@ -102,9 +105,13 @@ class ExitObservers {
   publish(outcome: CloseOutcome): void {
     const observers = [...this.#members.keys()];
     if (outcome.status === "released") {
-      for (const unsubscribe of this.#members.values()) unsubscribe();
+      for (const unsubscribe of this.#members.values()) {
+        unsubscribe();
+      }
     }
-    for (const observer of observers) observeCallback(observer, outcome, ignoreExitObserverFailure);
+    for (const observer of observers) {
+      observeCallback(observer, outcome, ignoreExitObserverFailure);
+    }
   }
 }
 
@@ -219,8 +226,9 @@ class OwnedResource {
   #confirm(evidence: string): void {
     boundedLifetimeText(evidence, "the evidence of a release");
     if (this.#state.status === "released") return;
-    if (this.#state.status === "pending")
+    if (this.#state.status === "pending") {
       throw new FrameError("invalid", `the cleanup of ${this.label} has not run, so its release cannot be confirmed`);
+    }
     const { resume } = this.#state;
     this.#state = { status: "released" };
     resume();
@@ -260,8 +268,9 @@ export class Lifetime {
     this.label = boundedLifetimeText(label, "the label of a lifetime");
     const captured = { tasks: limits.tasks, resources: limits.resources };
     for (const value of Object.values(captured)) {
-      if (!Number.isSafeInteger(value) || value < 1)
+      if (!Number.isSafeInteger(value) || value < 1) {
         throw new TypeError("the limits of a lifetime must be positive integers");
+      }
     }
     this.#limits = Object.freeze(captured);
   }
@@ -297,8 +306,9 @@ export class Lifetime {
 
   #startWork<T>(work: (signal: AbortSignal) => Awaitable<T>, onFailure?: (error: unknown) => void): Promise<T> {
     this.assertOpen();
-    if (this.#tasks.size >= this.#limits.tasks)
+    if (this.#tasks.size >= this.#limits.tasks) {
       throw new FrameError("capacity", `${this.label} already runs ${this.#limits.tasks} tasks`);
+    }
     const { promise: owned, resolve, reject } = Promise.withResolvers<T>();
     this.#tasks.add(owned);
     owned.then(
@@ -320,8 +330,9 @@ export class Lifetime {
 
   #assertRoom(): void {
     this.assertOpen();
-    if (this.#resources.length + this.#children.size >= this.#limits.resources)
+    if (this.#resources.length + this.#children.size >= this.#limits.resources) {
       throw new FrameError("capacity", `${this.label} already owns ${this.#limits.resources} resources`);
+    }
   }
 
   cleanup(cleanup: () => Awaitable<void | Release>, label = "resource"): Cleanup {
@@ -340,8 +351,9 @@ export class Lifetime {
     create: (signal: AbortSignal, cleanup: Cleanup) => Awaitable<T>,
     closeResource: (value: T) => Awaitable<void | Release>,
   ): Promise<Acquired<T>> {
-    if (typeof create !== "function" || typeof closeResource !== "function")
+    if (typeof create !== "function" || typeof closeResource !== "function") {
       throw new TypeError(`create and closeResource of ${label} must be functions`);
+    }
     return AcquiredValue.create(this.branch(label), create, closeResource);
   }
 
@@ -360,8 +372,9 @@ export class Lifetime {
     }
     const releaseFailure = closeFailure(await acquired.close());
     if (result.status === "rejected") {
-      if (releaseFailure)
+      if (releaseFailure) {
         throw new AggregateError([result.reason, releaseFailure], `the work with ${label} and its release failed`);
+      }
       throw result.reason;
     }
     if (releaseFailure) throw releaseFailure;
@@ -379,8 +392,11 @@ export class Lifetime {
   #childReleased(child: Lifetime, { failures, omittedFailures }: CloseOutcome): void {
     this.#children.delete(child);
     for (const item of failures) {
-      if (this.#failures.length < MAX_CLOSE_FAILURES) this.#failures.push(item);
-      else this.#omittedFailures++;
+      if (this.#failures.length < MAX_CLOSE_FAILURES) {
+        this.#failures.push(item);
+      } else {
+        this.#omittedFailures++;
+      }
     }
     this.#omittedFailures += omittedFailures;
   }
@@ -391,10 +407,15 @@ export class Lifetime {
     provider.assertOpen();
     const reachable = new Set<Lifetime>([this]);
     for (const current of reachable) {
-      if (current === provider)
+      if (current === provider) {
         throw new FrameError("invalid", `${this.label} cannot depend on ${provider.label}, which depends on it`);
-      for (const child of current.#children) reachable.add(child);
-      for (const dependent of current.#dependents) reachable.add(dependent);
+      }
+      for (const child of current.#children) {
+        reachable.add(child);
+      }
+      for (const dependent of current.#dependents) {
+        reachable.add(dependent);
+      }
     }
     this.#providers.add(provider);
     provider.#dependents.add(this);
@@ -411,8 +432,12 @@ export class Lifetime {
       sealed.push(owner);
       pending.push(...owner.#children);
     }
-    for (const owner of sealed) owner.#controller.abort(CLOSED_REASON);
-    for (const owner of sealed) owner.#resume();
+    for (const owner of sealed) {
+      owner.#controller.abort(CLOSED_REASON);
+    }
+    for (const owner of sealed) {
+      owner.#resume();
+    }
     return this.#exit!.view;
   }
 
@@ -424,9 +449,11 @@ export class Lifetime {
   }
 
   #record(phase: Failure["phase"], label: string, error: unknown): void {
-    if (this.#failures.length < MAX_CLOSE_FAILURES)
+    if (this.#failures.length < MAX_CLOSE_FAILURES) {
       this.#failures.push(Object.freeze({ phase, label, detail: describe(error) }));
-    else this.#omittedFailures++;
+    } else {
+      this.#omittedFailures++;
+    }
   }
 
   #resume(): void {
@@ -439,7 +466,9 @@ export class Lifetime {
       if (owner.#parent) pending.push(owner.#parent);
       pending.push(...owner.#providers);
     }
-    for (const owner of draining) void owner.#drain();
+    for (const owner of draining) {
+      void owner.#drain();
+    }
   }
 
   #stillClosing(): Lifetime[] {
@@ -448,8 +477,9 @@ export class Lifetime {
 
   async #drain(): Promise<void> {
     await Promise.allSettled(this.#tasks);
-    for (let others = this.#stillClosing(); others.length > 0; others = this.#stillClosing())
+    for (let others = this.#stillClosing(); others.length > 0; others = this.#stillClosing()) {
       await Promise.all(others.map((other) => other.close()));
+    }
     while (this.#children.size === 0 && this.#dependents.size === 0 && this.#resources.length) {
       const resource = this.#resources.at(-1)!;
       await resource.attempt((error) => this.#record("cleanup", resource.label, error));
@@ -472,7 +502,9 @@ export class Lifetime {
       this.#resources = [];
       this.#children.clear();
       this.#failures = [];
-      for (const provider of this.#providers) provider.#dependents.delete(this);
+      for (const provider of this.#providers) {
+        provider.#dependents.delete(this);
+      }
       this.#providers.clear();
       if (this.#parent) this.#parent.#childReleased(this, outcome);
       this.#parent = undefined;
@@ -507,8 +539,9 @@ class AcquiredValue<T> implements Acquired<T> {
       if (lifetime.closing) throw new FrameError("closed", `${lifetime.label} closed before its resource was ready`);
     } catch (error) {
       const releaseFailure = closeFailure(await lifetime.close());
-      if (releaseFailure)
+      if (releaseFailure) {
         throw new AggregateError([error, releaseFailure], `the creation and the release of ${lifetime.label} failed`);
+      }
       throw error;
     }
     return Object.freeze(acquired);

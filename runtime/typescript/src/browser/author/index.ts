@@ -38,8 +38,9 @@ export function connectAuthor(
   const origin = new URL(bootstrap.origin);
   function applicationURL(path: string): URL {
     const url = new URL(path, origin);
-    if (url.origin !== origin.origin)
+    if (url.origin !== origin.origin) {
       throw new TypeError(`the path ${path} leads to another origin than ${origin.origin}`);
+    }
     return url;
   }
   const credential = bootstrap.credentials.token;

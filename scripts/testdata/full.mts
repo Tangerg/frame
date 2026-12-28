@@ -22,8 +22,9 @@ exactFields(publishedShape, ["a"], ["b"]);
 assert.throws(() => exactFields(publishedShape, ["a"]));
 assert.equal(digestJSON(publishedShape), "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777");
 
-if (!LifetimeProvider || ![useLifetime, serve].every((v) => typeof v === "function"))
+if (!LifetimeProvider || ![useLifetime, serve].every((v) => typeof v === "function")) {
   throw new Error("broken optional entry");
+}
 const enumSchema = '{"enum":[1,1.0,1e0]}';
 const enumContract = new Capability({
   protocol,

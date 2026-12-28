@@ -20,16 +20,20 @@ function report(error) {
 function encodeReply(value) {
   const data = JSON.stringify(value) + "\n";
   const bytes = Buffer.byteLength(data);
-  if (bytes > maximumRealmReplyBytes)
+  if (bytes > maximumRealmReplyBytes) {
     throw new Error(`the reply has ${bytes} bytes; the limit is ${maximumRealmReplyBytes}`);
+  }
   return data;
 }
 
 function writeReply(data) {
   return new Promise((resolve, reject) => {
     process.stdout.write(data, (error) => {
-      if (error) reject(error);
-      else resolve();
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
     });
   });
 }

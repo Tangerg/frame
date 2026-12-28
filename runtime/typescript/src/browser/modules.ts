@@ -37,7 +37,9 @@ function importsBlobModules(): Promise<boolean> {
 function moduleURL(bytes: Uint8Array<ArrayBuffer>, blob: boolean): string {
   if (blob) return URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
   let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
   return `data:text/javascript;base64,${btoa(binary)}`;
 }
 
@@ -110,8 +112,9 @@ export class RealmModules {
       ).join(""),
     );
     owner.assertOpen();
-    if (actualDigest !== digest)
+    if (actualDigest !== digest) {
       throw new RealmError("contract_mismatch", `the module ${path} has the digest ${actualDigest}, not ${digest}`);
+    }
     const blob = await importsBlobModules();
     owner.assertOpen();
     evaluation = evaluated();
@@ -140,11 +143,12 @@ export class RealmModules {
   async load(plan: LocalPlan, owner: Lifetime): Promise<Unit> {
     const exports = await this.evaluate(plan, owner);
     const definition = exports.default as Partial<Unit> | null | undefined;
-    if (typeof definition?.setup !== "function")
+    if (typeof definition?.setup !== "function") {
       throw new RealmError(
         "contract_mismatch",
         `the default export of the module ${plan.unit.module.path} is not a unit`,
       );
+    }
     return definition as Unit;
   }
 }

@@ -64,8 +64,9 @@ export function captureUnit<const I extends Imports, const E extends Exports>(
       continue;
     }
     const { contract, cardinality } = token as Exclude<Import, ServiceContract>;
-    if (!(contract instanceof Capability) || (cardinality !== "many" && cardinality !== "optional"))
+    if (!(contract instanceof Capability) || (cardinality !== "many" && cardinality !== "optional")) {
       throw new TypeError(`import ${name} of unit ${id} must be a Capability, optional(…) or collection(…)`);
+    }
     imports[name] = Object.freeze({ contract, cardinality });
   }
   for (const [name, contract] of Object.entries(exports)) {

@@ -42,10 +42,11 @@ function approvedContract({ local, remote, absent }: Import, providers: Provider
 }
 
 function checkContract(slot: string, declared: ContractRef, approved: ContractRef): void {
-  if (!sameContract(declared, approved))
+  if (!sameContract(declared, approved)) {
     throw mismatch(
       `${slot} of the module has the contract ${contractText(declared)}, but the Host approved a different one, ${contractText(approved)}`,
     );
+  }
 }
 
 function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, imports, exports }: Unit): void {
@@ -60,8 +61,9 @@ function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, impor
   for (const approved of unit.imports) {
     const { contract, optional } = imports[approved.slot]!;
     checkContract(`import ${approved.slot}`, contract.ref, approvedContract(approved, providers));
-    if (approved.absent && !optional)
+    if (approved.absent && !optional) {
       throw mismatch(`unit ${id} needs the import ${approved.slot}, which has no provider`);
+    }
   }
   checkNames(
     exports,
@@ -69,7 +71,9 @@ function checkDeclaration({ unit }: LocalPlan, providers: Providers, { id, impor
     "the Host did not approve the export",
     `unit ${id} does not declare the export`,
   );
-  for (const { name, contract } of unit.exports) checkContract(`export ${name}`, exports[name]!.ref, contract);
+  for (const { name, contract } of unit.exports) {
+    checkContract(`export ${name}`, exports[name]!.ref, contract);
+  }
 }
 
 function preparedExport(
@@ -81,8 +85,9 @@ function preparedExport(
     return { value: exported };
   }
   const { metadata, value } = (exported ?? {}) as Partial<Contribution<unknown, unknown>>;
-  if (metadata === undefined || value == null)
+  if (metadata === undefined || value == null) {
     throw mismatch(`setup returned no metadata or no value for the export ${name}`);
+  }
   return { value, metadataJson: canonicalJSON(metadata) };
 }
 
@@ -127,8 +132,11 @@ export class BrowserExecution {
     checkDeclaration(plan, providers, definition);
     const values: Record<string, unknown> = Object.create(null);
     for (const { slot, local, remote } of imports) {
-      if (remote) values[slot] = await lifetime.run(() => this.#adapters.remote(remote, lifetime));
-      else values[slot] = local === undefined ? undefined : providers.get(local)!.value;
+      if (remote) {
+        values[slot] = await lifetime.run(() => this.#adapters.remote(remote, lifetime));
+      } else {
+        values[slot] = local === undefined ? undefined : providers.get(local)!.value;
+      }
     }
     const context = Object.freeze({
       imports: Object.freeze(values),

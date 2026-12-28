@@ -66,7 +66,9 @@ describe("acquisition of a Use", () => {
     await expect(f.runtime.acquireFrom(endpoint)).rejects.toMatchObject({ code: "outcome_unknown" });
     f.host.withdraw.mockRejectedValueOnce(new RealmError("outcome_unknown", "withdrawal acknowledgement lost"));
     await expect(f.runtime.flush()).rejects.toMatchObject({ code: "outcome_unknown" });
-    for (let held = 0; held < 2; held++) await f.runtime.acquireFrom(endpoint);
+    for (let held = 0; held < 2; held++) {
+      await f.runtime.acquireFrom(endpoint);
+    }
     await f.runtime.flush();
     await f.runtime.acquireFrom(endpoint);
     const [lost, held, heldNext, lostNext] = endpoint.mock.calls.map(([command]) => command);
@@ -104,8 +106,9 @@ describe("acquisition of a Use", () => {
     const f = await readerFixture();
     const owner = await f.use("reader");
     await owner.close();
-    for (const ended of [owner.scope, { executionId: "unknown" }])
+    for (const ended of [owner.scope, { executionId: "unknown" }]) {
       await expect(f.runtime.acquire(request(ended))).rejects.toMatchObject({ code: "stale_binding" });
+    }
     expect(f.host.acquire).not.toHaveBeenCalled();
     await f.runtime.close();
   });
@@ -124,8 +127,11 @@ describe("acquisition of a Use", () => {
     });
     const dropped = expect(f.runtime.acquire(request(owner.scope))).rejects.toMatchObject({ code });
     const { command, signal } = await dispatched.promise;
-    if (interruption === "its owner closes") expect((await owner.close()).status).toBe("released");
-    else f.runtime.disconnect();
+    if (interruption === "its owner closes") {
+      expect((await owner.close()).status).toBe("released");
+    } else {
+      f.runtime.disconnect();
+    }
     expect(signal.aborted).toBe(true);
     await dropped;
     reply.resolve(f.acquired("reader", { owner: owner.scope }));
@@ -212,7 +218,9 @@ describe("acquisition of a Use", () => {
         "response",
       );
       let body = "";
-      for await (const chunk of response.setEncoding("utf8")) body += chunk;
+      for await (const chunk of response.setEncoding("utf8")) {
+        body += chunk;
+      }
       return body;
     };
     const select = async (id: string, signal?: AbortSignal): Promise<AcquiredUse> =>

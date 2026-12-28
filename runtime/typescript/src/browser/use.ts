@@ -39,8 +39,9 @@ export function openUse(
       const { borrowed, assertConnected } = open();
       assertConnected();
       const object = borrowed.get(objectId);
-      if (!object || !sameContract(ref, object.reference.contract))
+      if (!object || !sameContract(ref, object.reference.contract)) {
         throw new RealmError("permission_denied", `the Use did not acquire this member of ${contractText(ref)}`);
+      }
       return lifetime.run((signal) => work(object.value as T, signal));
     },
     close: (signal?: AbortSignal) => lifetime.close(signal),

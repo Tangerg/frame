@@ -43,8 +43,9 @@ if (
     () => {},
     (value) => value * 2,
   )) !== 14
-)
+) {
   throw new Error("broken scoped borrowing");
+}
 await owner.close();
 
 function checkContracts(service: Service<string>, point: Point<string, number>, event: Event<number>) {

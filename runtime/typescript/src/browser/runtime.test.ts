@@ -106,8 +106,11 @@ describe("replacement of the control channel", () => {
         exports: {},
         setup({ lifetime }) {
           const reenter = () => {
-            if (decision === "closes") closing = f.runtime.close();
-            else f.runtime.disconnect();
+            if (decision === "closes") {
+              closing = f.runtime.close();
+            } else {
+              f.runtime.disconnect();
+            }
           };
           lifetime.signal.addEventListener("abort", reenter, { once: true });
           return {};

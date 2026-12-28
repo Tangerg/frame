@@ -80,10 +80,11 @@ async function withApplication(t, intercept, inspect) {
           return Response.json(taskView("original-task"));
         case "/frame/control":
           if (body.method === "poll") {
-            if (body.input.after !== undefined)
+            if (body.input.after !== undefined) {
               await new Promise((_resolve, reject) =>
                 init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }),
               );
+            }
             return Response.json({ realm, revision: "0", sealed: false, plans: [], fences: [] });
           }
           throw new Error(`unexpected control method: ${body.method}`);
@@ -138,7 +139,9 @@ test("connection recovery retries activation in the original Realm and exposes a
       assert.equal(requests.filter(({ path }) => path === "/api/realm/open").length, 1);
       const activations = requests.filter(({ path }) => path === "/api/preview/activate");
       assert.equal(activations.length, 3);
-      for (const { body } of activations) assert.deepEqual(body, { token: credentials.token });
+      for (const { body } of activations) {
+        assert.deepEqual(body, { token: credentials.token });
+      }
       element("task").value = "original-task";
       await click("convert");
       assert.match(element("status").textContent, /original-task: completed/);
@@ -352,8 +355,9 @@ test("the page offers to forget closed pages when they block the server", async 
         blocked = false;
         return Response.json(null);
       }
-      if (request.path === "/api/queue" && blocked)
+      if (request.path === "/api/queue" && blocked) {
         return Response.json({ code: "preview_unreleased", error: "a page is gone" }, { status: 503 });
+      }
       return next();
     },
     async ({ click, element, requests, credentials }) => {

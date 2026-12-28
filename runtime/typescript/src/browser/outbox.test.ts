@@ -18,7 +18,9 @@ it("joins one delivery, which states everything in order and also takes what is 
   const acknowledgement = Promise.withResolvers<void>();
   const acknowledge = vi.fn<Acknowledge>(() => acknowledgement.promise);
   const channel = channelTo(acknowledge);
-  for (const statement of [first, second]) outbox.record(statement, () => {});
+  for (const statement of [first, second]) {
+    outbox.record(statement, () => {});
+  }
   const delivery = outbox.flush(() => channel);
   expect(outbox.flush(() => channel)).toBe(delivery);
   expect(acknowledge).toHaveBeenCalledExactlyOnceWith(first.input, expect.any(AbortSignal));
@@ -45,7 +47,9 @@ it("keeps what the Host has not acknowledged, and what follows it, for the next 
   acknowledge.mockRejectedValueOnce(failure);
   const channel = channelTo(acknowledge);
   const settled = vi.fn();
-  for (const statement of [first, second]) outbox.record(statement, () => settled(statement));
+  for (const statement of [first, second]) {
+    outbox.record(statement, () => settled(statement));
+  }
   await expect(outbox.flush(() => channel)).rejects.toBe(failure);
   expect(settled).not.toHaveBeenCalled();
   await outbox.flush(() => channel);

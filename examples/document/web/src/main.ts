@@ -223,8 +223,9 @@ class DocumentWorkbench {
 
   #report(error: unknown): void {
     const signal = this.#preview.signal;
-    if (signal.aborted && (error === signal.reason || (error instanceof Error && error.cause === signal.reason)))
+    if (signal.aborted && (error === signal.reason || (error instanceof Error && error.cause === signal.reason))) {
       return;
+    }
     element("error").textContent = error instanceof Error ? error.message : String(error);
     element("forget-pages").hidden = !(error instanceof ApplicationFailure && error.code === "preview_unreleased");
   }

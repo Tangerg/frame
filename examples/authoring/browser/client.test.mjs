@@ -56,7 +56,9 @@ function fixture(t, application, control) {
   });
   const client = connect({ origin: "http://localhost:8080", credentials });
   t.after(async () => {
-    for (const finish of release) await finish();
+    for (const finish of release) {
+      await finish();
+    }
     await client.close();
   });
   return { client, requests, release };
@@ -108,7 +110,9 @@ test("close seals application admission, cancels requests, and joins their actua
   await closing;
   assert.equal(client.session.connection, "closed");
   await assert.rejects(client.createConversion(converter, {}).run(), { code: "unavailable" });
-  for (const request of requests) assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
+  for (const request of requests) {
+    assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
+  }
 });
 
 test("an incomplete activation reply cannot name the owner of a query", async (t) => {
@@ -116,8 +120,9 @@ test("an incomplete activation reply cannot name the owner of a query", async (t
   const { client } = fixture(t, (path) => {
     if (path === activatePath) return replies.shift();
   });
-  for (let attempt = 0; attempt < 2; attempt++)
+  for (let attempt = 0; attempt < 2; attempt++) {
     await assert.rejects(client.activate("converter"), { code: "outcome_unknown" });
+  }
 });
 
 test("the author credential stays on its bootstrap origin", async (t) => {
@@ -208,8 +213,9 @@ for (const failure of ["lost acknowledgement", "invalid acknowledgement"]) {
     await client.close();
     assert.equal(attempts, 2);
     assert.equal(client.session.connection, "closed");
-    for (const request of requests.filter(({ path }) => path === sealRealmPath))
+    for (const request of requests.filter(({ path }) => path === sealRealmPath)) {
       assert.equal(request.headers.Authorization, `Bearer ${credentials.token}`);
+    }
   });
 }
 
@@ -236,8 +242,9 @@ async function ownerFixture(t, control) {
       if (path === plan.unit.module.path) return new Response(module);
     },
     (method, input, signal) => {
-      if (method === "poll" && input.after === undefined)
+      if (method === "poll" && input.after === undefined) {
         return json({ realm, revision: "1", sealed: false, plans: [plan], fences: [] });
+      }
       if (method === "snapshot") return json({ reads: [], candidates: [] });
       if (method === "ready") prepared.resolve();
       return control(method, input, signal);

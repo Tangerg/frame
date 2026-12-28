@@ -274,12 +274,15 @@ describe("process outcome evidence", () => {
       await wait;
       return true;
     });
-    for (let id = 1; id <= wire.maxInFlight + 1; id++)
+    for (let id = 1; id <= wire.maxInFlight + 1; id++) {
       input.write(JSON.stringify({ id: String(id), method: "test", params: {} }) + "\n");
+    }
     const refused = JSON.parse((await lines.next()).value!);
     expect(refused).toMatchObject({ id: String(wire.maxInFlight + 1), error: { code: wire.errors.capacity } });
     release();
-    for (let i = 0; i < wire.maxInFlight; i++) expect(JSON.parse((await lines.next()).value!).result).toBe(true);
+    for (let i = 0; i < wire.maxInFlight; i++) {
+      expect(JSON.parse((await lines.next()).value!).result).toBe(true);
+    }
     input.write(JSON.stringify({ id: String(wire.maxInFlight + 2), method: "test", params: {} }) + "\n");
     expect(JSON.parse((await lines.next()).value!).result).toBe(true);
     input.end();
@@ -411,8 +414,9 @@ describe("query and command invocation identity", () => {
         expect(method).toBe(wire.methods.call);
         exactFields(params, ["handle", "member", "input"], ["stream", "commandID"]);
         requests.push(params);
-        if (params.stream)
+        if (params.stream) {
           await peer.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal);
+        }
         return params.input;
       },
     );
@@ -750,8 +754,9 @@ describe("stream delivery ownership", () => {
       serviceBinding("numbers", numbers),
       async (_peer, _method, _params, signal) => {
         dispatched.resolve();
-        if (!signal.aborted)
+        if (!signal.aborted) {
           await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+        }
         return 7;
       },
     );
@@ -919,8 +924,9 @@ describe("stream delivery ownership", () => {
       async (_peer, _method, _params, signal) => {
         chunks++;
         entered.resolve();
-        if (!signal.aborted)
+        if (!signal.aborted) {
           await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+        }
         return true;
       },
     );
@@ -1038,8 +1044,9 @@ describe("post-dispatch failure evidence", () => {
     const peer = new Peer(input, output, silent);
     const lines = createInterface({ input: output })[Symbol.asyncIterator]();
     const run = peer.run(async (_method, _params, signal) => {
-      if (!signal.aborted)
+      if (!signal.aborted) {
         await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      }
       return "confirmed";
     });
     input.write(JSON.stringify({ id: "1", method: wire.methods.call, params: {} }) + "\n");

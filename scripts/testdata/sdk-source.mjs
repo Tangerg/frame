@@ -6,8 +6,9 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@frame/sdk") return nextResolve(new URL("index.ts", source).href, context);
     if (specifier === "@frame/sdk/json") return nextResolve(new URL("json.ts", source).href, context);
-    if (context.parentURL?.startsWith(source.href) && specifier.startsWith("./") && specifier.endsWith(".js"))
+    if (context.parentURL?.startsWith(source.href) && specifier.startsWith("./") && specifier.endsWith(".js")) {
       return nextResolve(specifier.slice(0, -3) + ".ts", context);
+    }
     return nextResolve(specifier, context);
   },
 });

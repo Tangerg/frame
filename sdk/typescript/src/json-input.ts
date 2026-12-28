@@ -15,8 +15,9 @@ export function isSafeJSONNumber(value: number): boolean {
 }
 
 export function jsonNumber(value: number): number {
-  if (!isSafeJSONNumber(value))
+  if (!isSafeJSONNumber(value)) {
     throw new TypeError(`the number ${value} is not exact in JSON; use a bigint or an ExactNumber`);
+  }
   return value === 0 ? 0 : value;
 }
 

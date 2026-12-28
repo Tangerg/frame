@@ -243,7 +243,9 @@ describe("structured lifetime", () => {
   it("checks deep owner graphs without a call stack limit", async () => {
     const root = new Lifetime("root");
     let leaf = root;
-    for (let i = 0; i < 4096; i++) leaf = leaf.branch("child");
+    for (let i = 0; i < 4096; i++) {
+      leaf = leaf.branch("child");
+    }
     expect(() => root.dependsOn(leaf)).toThrow("which depends on it");
     const provider = new Lifetime("provider");
     root.dependsOn(provider);

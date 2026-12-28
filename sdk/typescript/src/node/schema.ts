@@ -45,8 +45,9 @@ function pointerToken(key: string): string {
   return key.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 function localReference(value: unknown): string {
-  if (typeof value !== "string" || (value !== "#" && !value.startsWith("#/")))
+  if (typeof value !== "string" || (value !== "#" && !value.startsWith("#/"))) {
     throw new Error('$ref must be "#" or start with "#/"');
+  }
   return value;
 }
 function sizeConstraint(key: string, field: unknown): number {
@@ -55,8 +56,9 @@ function sizeConstraint(key: string, field: unknown): number {
     !isJSONInteger(field) ||
     compareJSONNumbers(field, 0) < 0 ||
     compareJSONNumbers(field, PORTABLE_LIMITS.maxSizeConstraint) > 0
-  )
+  ) {
     throw new Error(`${key} must be an integer from 0 to ${PORTABLE_LIMITS.maxSizeConstraint}`);
+  }
   return Number(jsonNumberLiteral(field));
 }
 function unimplemented(key: string): never {
@@ -98,7 +100,9 @@ function distinct(items: JSONValue[]): boolean {
 
 export function runeCount(text: string): number {
   let count = 0;
-  for (const _ of text) count++;
+  for (const _ of text) {
+    count++;
+  }
   return count;
 }
 
@@ -120,7 +124,9 @@ function memberSchemas({ fields, patterned, additional }: SchemaNode, name: stri
   const targets: number[] = [];
   const declared = fields.get(name);
   if (declared !== undefined) targets.push(declared);
-  for (const [pattern, target] of patterned) if (pattern.test(name)) targets.push(target);
+  for (const [pattern, target] of patterned) {
+    if (pattern.test(name)) targets.push(target);
+  }
   if (targets.length === 0 && additional !== undefined) targets.push(additional);
   return targets;
 }
@@ -255,16 +261,21 @@ class SchemaGraph {
     if (!isJSONObject(operand)) throw new Error(`${keyword} must be an object whose members are schemas`);
     for (const [name, schema] of Object.entries(operand)) {
       const target = this.#visitChild(node, schema, path + "/" + pointerToken(name), declared);
-      if (keyword === "properties") node.fields.set(name, target);
-      else if (keyword === "patternProperties") node.patterned.set(this.#pattern(name), target);
-      else if (!declared.annotation) unimplemented(keyword);
+      if (keyword === "properties") {
+        node.fields.set(name, target);
+      } else if (keyword === "patternProperties") {
+        node.patterned.set(this.#pattern(name), target);
+      } else if (!declared.annotation) {
+        unimplemented(keyword);
+      }
     }
   }
 
   #visitArray(node: SchemaNode, rule: Rule, path: string, declared: Keyword): void {
     const { keyword, operand } = rule;
-    if (!Array.isArray(operand) || operand.length === 0)
+    if (!Array.isArray(operand) || operand.length === 0) {
       throw new Error(`${keyword} must be an array with at least one schema`);
+    }
     const branches = operand.map((schema, index) => this.#visitChild(node, schema, path + "/" + index, declared));
     switch (keyword) {
       case "allOf":
@@ -314,8 +325,9 @@ class SchemaGraph {
 
   #addReference(source: SchemaNode, reference: unknown): void {
     this.#references.push({ source, path: decodeURIComponent(localReference(reference).slice(1)) });
-    if (this.#references.length > PORTABLE_LIMITS.maxReferences)
+    if (this.#references.length > PORTABLE_LIMITS.maxReferences) {
       exceeded("the number of $ref", PORTABLE_LIMITS.maxReferences);
+    }
   }
 
   #resolveReferences(): void {
@@ -377,7 +389,9 @@ function compileGraph(document: unknown): CompiledSchema {
   const work = workByDepth(nodes, expansionOrder(nodes));
   const unique = comparesItems(nodes);
   const local: Check[] = nodes.map((node) => (value) => {
-    for (const { rule, holds } of node.checks) if (!holds(value)) return rule;
+    for (const { rule, holds } of node.checks) {
+      if (!holds(value)) return rule;
+    }
     return node.descend.length > 0 ? memberFailure(node, value, failureOf) : undefined;
   });
   const complete: Check[] = nodes.map((node, index) =>
@@ -387,10 +401,12 @@ function compileGraph(document: unknown): CompiledSchema {
     return complete[target]!(value);
   }
   function validate({ value, size }: ReturnType<typeof captureValue>): Failure | undefined {
-    if (unique && size.equality > PORTABLE_LIMITS.maxEqualityWork)
+    if (unique && size.equality > PORTABLE_LIMITS.maxEqualityWork) {
       exceeded(equalityWork, PORTABLE_LIMITS.maxEqualityWork);
-    if (work[size.depth]! > PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys))
+    }
+    if (work[size.depth]! > PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys)) {
       exceeded("the work to validate a value", PORTABLE_LIMITS.maxValidationWork);
+    }
     return failureOf(0, value);
   }
   return {
@@ -416,7 +432,9 @@ function evaluate(nodes: SchemaNode[], local: Check[], root: number, value: JSON
       continue;
     }
     let failure = local[current]!(value);
-    for (const condition of node.conditions) failure ??= condition(failures);
+    for (const condition of node.conditions) {
+      failure ??= condition(failures);
+    }
     failures.set(current, failure);
   }
   return failures.get(root);
@@ -426,14 +444,16 @@ function checkAnnotation({ keyword, operand }: Rule, shape: Keyword["value"]): v
   if (shape === "string" && typeof operand !== "string") throw new Error(`${keyword} must be a string`);
   if (shape === "boolean" && typeof operand !== "boolean") throw new Error(`${keyword} must be a boolean`);
   if (shape === "array" && !Array.isArray(operand)) throw new Error(`${keyword} must be an array`);
-  if (keyword === "$schema" && operand !== profile.schema.dialect)
+  if (keyword === "$schema" && operand !== profile.schema.dialect) {
     throw new Error(`$schema must be ${profile.schema.dialect}`);
+  }
 }
 
 function numberPredicate(keyword: string, operand: unknown, shape: "number" | "positive-number"): Predicate {
   if (!numeric(operand)) throw new Error(`${keyword} must be a number`);
-  if (shape === "positive-number" && compareJSONNumbers(operand, 0) <= 0)
+  if (shape === "positive-number" && compareJSONNumbers(operand, 0) <= 0) {
     throw new Error(`${keyword} must be positive`);
+  }
   switch (keyword) {
     case "minimum":
       return (value) => !numeric(value) || compareJSONNumbers(value, operand) >= 0;
@@ -472,8 +492,9 @@ function sizePredicate(keyword: string, operand: unknown): Predicate {
 
 function typesPredicate(operand: unknown): Predicate {
   const types = Array.isArray(operand) ? operand : [operand];
-  if (!types.length || new Set(types).size !== types.length)
+  if (!types.length || new Set(types).size !== types.length) {
     throw new Error("type must name one or more types, each of them once");
+  }
   const checks = types.map(typePredicate);
   return checks.length === 1 ? checks[0]! : (value) => checks.some((accepts) => accepts(value));
 }
@@ -481,8 +502,9 @@ function typesPredicate(operand: unknown): Predicate {
 function enumMembers(operand: unknown): { members: unknown[]; weight: number } {
   if (!Array.isArray(operand) || !operand.length) throw new Error("enum must be an array with at least one value");
   const weight = captureValue(operand).size.weight - 1;
-  if ((operand.length - 1) * weight > PORTABLE_LIMITS.maxEqualityWork)
+  if ((operand.length - 1) * weight > PORTABLE_LIMITS.maxEqualityWork) {
     exceeded(equalityWork, PORTABLE_LIMITS.maxEqualityWork);
+  }
   return { members: operand, weight };
 }
 
@@ -491,8 +513,9 @@ function requiredPredicate(operand: unknown): Predicate {
     !Array.isArray(operand) ||
     operand.some((name) => typeof name !== "string") ||
     new Set(operand).size !== operand.length
-  )
+  ) {
     throw new Error("required must be an array of different member names");
+  }
   return (value) => !isJSONObject(value) || operand.every((name) => Object.hasOwn(value, name));
 }
 
@@ -537,15 +560,19 @@ function expansionOrder(nodes: SchemaNode[]): number[] {
       expand(child);
       expansion[index] = expansion[index]! + expansion[child]!;
       depths[index] = Math.max(depths[index]!, 1 + depths[child]!);
-      if (expansion[index]! > PORTABLE_LIMITS.maxReferenceWork)
+      if (expansion[index]! > PORTABLE_LIMITS.maxReferenceWork) {
         exceeded("the number of schemas for one value", PORTABLE_LIMITS.maxReferenceWork);
-      if (depths[index]! > PORTABLE_LIMITS.maxReferenceDepth)
+      }
+      if (depths[index]! > PORTABLE_LIMITS.maxReferenceDepth) {
         exceeded("the depth of schemas for one value", PORTABLE_LIMITS.maxReferenceDepth);
+      }
     }
     states.set(index, "visited");
     order.push(index);
   }
-  for (let index = 0; index < nodes.length; index++) expand(index);
+  for (let index = 0; index < nodes.length; index++) {
+    expand(index);
+  }
   return order;
 }
 
@@ -557,10 +584,12 @@ function workByDepth(nodes: SchemaNode[], order: number[]): Uint32Array {
     let stable = true;
     for (const index of order) {
       let cost = nodes[index]!.local;
-      for (const child of nodes[index]!.same)
+      for (const child of nodes[index]!.same) {
         cost = Math.min(PORTABLE_LIMITS.maxValidationWork + 1, cost + current[child]!);
-      for (const child of nodes[index]!.descend)
+      }
+      for (const child of nodes[index]!.descend) {
         cost = Math.min(PORTABLE_LIMITS.maxValidationWork + 1, cost + previous[child]!);
+      }
       current[index] = cost;
       if (cost !== previous[index]) stable = false;
     }

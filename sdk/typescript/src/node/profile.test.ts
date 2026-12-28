@@ -24,15 +24,18 @@ describe("shared Go and Node schema profile", () => {
     const method = { name: "read", description: "", input: { type: "integer" }, output: true };
     const publish = (member: unknown) =>
       new Capability({ protocol: PROTOCOL, reference: "projection", methods: [member] });
-    for (const kind of MethodKindValues) expect(publish({ ...method, kind }).method("read").descriptor.kind).toBe(kind);
+    for (const kind of MethodKindValues) {
+      expect(publish({ ...method, kind }).method("read").descriptor.kind).toBe(kind);
+    }
     expect(Object.isFrozen(MethodKindValues)).toBe(true);
     for (const member of [
       { ...method, kind: "other" },
       { ...method, kind: MethodKindValues[0], target: 1 },
       { ...method, kind: MethodKindValues[0], extra: true },
       { ...method, kind: MethodKindValues[0], output: undefined },
-    ])
+    ]) {
       expect(() => publish(member)).toThrow();
+    }
   });
 
   it("projects captured values only when all numbers can be represented", () => {
@@ -54,8 +57,12 @@ describe("shared Go and Node schema profile", () => {
       }
       const validate = compileSchema(sample.schema);
       expect(digestJSON(sample.schema)).toBe(sample.digest);
-      for (const value of sample.accepts ?? []) validate(value);
-      for (const value of sample.rejects ?? []) expect(() => validate(value)).toThrow(SchemaMismatch);
+      for (const value of sample.accepts ?? []) {
+        validate(value);
+      }
+      for (const value of sample.rejects ?? []) {
+        expect(() => validate(value)).toThrow(SchemaMismatch);
+      }
     });
   }
 
@@ -107,7 +114,9 @@ describe("shared Go and Node schema profile", () => {
       stream: excludesNull,
     });
     for (const validate of [method.admitInput, method.admitOutput, method.admitChunk!]) {
-      for (const value of [{}, 1, "ok"]) expect(() => validate(value)).not.toThrow();
+      for (const value of [{}, 1, "ok"]) {
+        expect(() => validate(value)).not.toThrow();
+      }
       expect(() => validate(null)).toThrow(SchemaMismatch);
     }
     expect(() =>

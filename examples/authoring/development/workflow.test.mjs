@@ -49,8 +49,11 @@ test(
     const dependency = createServer((request, response) => {
       response.setHeader("Access-Control-Allow-Origin", "*");
       if (request.url === "/build") {
-        if (holdBuild) blockedBuilds.push(response);
-        else response.end();
+        if (holdBuild) {
+          blockedBuilds.push(response);
+        } else {
+          response.end();
+        }
         return;
       }
       if (request.url === "/preview") {
@@ -296,7 +299,9 @@ test(
       assert.equal(blockedPreviews.length, 1);
       assert.equal(events.at(-1).kind, "closed");
     } finally {
-      for (const response of [...blockedPreviews, ...blockedBuilds]) response.end();
+      for (const response of [...blockedPreviews, ...blockedBuilds]) {
+        response.end();
+      }
     }
   },
 );

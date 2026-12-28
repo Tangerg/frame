@@ -23,8 +23,9 @@ export function openDevelopment(bootstrap: Bootstrap & SourceConfiguration, repo
           pngSelection,
           (choices) => choices.filter(({ metadata }) => metadata.format === pngFormat).slice(0, 1),
           (value) => {
-            if (!value || typeof value !== "object" || !("format" in value) || typeof value.format !== "string")
+            if (!value || typeof value !== "object" || !("format" in value) || typeof value.format !== "string") {
               throw new TypeError("the metadata of an inspector needs the text format");
+            }
             return { format: value.format };
           },
         ),

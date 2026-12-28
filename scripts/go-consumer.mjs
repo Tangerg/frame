@@ -47,8 +47,9 @@ try {
 
 // The Go module cache leaves its directories read-only.
 function removeTree(path) {
-  for (const entry of readdirSync(path, { recursive: true, withFileTypes: true }))
+  for (const entry of readdirSync(path, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) chmodSync(join(entry.parentPath, entry.name), 0o755);
+  }
   rmSync(path, { recursive: true, force: true });
 }
 
@@ -164,8 +165,9 @@ function verifyAuthorProjects(temp, consumer, env, commandEnv, commands, depende
     cwd: consumer,
     env: commandEnv,
   });
-  if (existsSync(state) || !existsSync(projection))
+  if (existsSync(state) || !existsSync(projection)) {
     throw new Error("published document generator opened application state");
+  }
   const scaffold = join(temp, "authored-project");
   run(commands.frame, ["new", "--out", scaffold, "--module", "example.org/authored", "--version", version], {
     cwd: consumer,
@@ -176,15 +178,17 @@ function verifyAuthorProjects(temp, consumer, env, commandEnv, commands, depende
   if (
     dependencies.includes("modernc.org/sqlite") ||
     dependencies.some((name) => name.startsWith(module + "/examples/"))
-  )
+  ) {
     throw new Error("the generated native project depends on a sample application or its storage");
+  }
   run("go", ["test", "-mod=mod", "-count=1", "./..."], { cwd: scaffold, env });
   const moduleSource = output("go", ["list", "-m", "-f", "{{.Dir}}", module], { cwd: consumer, env });
   const policy = join(temp, "import-policy");
   mkdirSync(policy);
   writeFileSync(join(policy, "go.mod"), "module example.org/importpolicy\n\n" + dependency);
   const policySource = join(moduleSource, "examples/authoring/importpolicy");
-  for (const name of readdirSync(policySource).filter((name) => name.endsWith(".go")))
+  for (const name of readdirSync(policySource).filter((name) => name.endsWith(".go"))) {
     copyFileSync(join(policySource, name), join(policy, name));
+  }
   run("go", ["test", "-mod=mod", "-count=1", "-v", "."], { cwd: policy, env });
 }

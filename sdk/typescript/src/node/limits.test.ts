@@ -29,7 +29,9 @@ function referenceChain(depth: number, duplicate = false, leaf: unknown = true) 
 
 function nestedObject(depth: number): unknown {
   let value: unknown = {};
-  for (let index = 1; index < depth; index++) value = { next: value };
+  for (let index = 1; index < depth; index++) {
+    value = { next: value };
+  }
   return value;
 }
 
@@ -91,8 +93,9 @@ describe("Go-owned portable profile budgets", () => {
       { $defs: { a: { $ref: "#/$defs/b" }, b: { allOf: [{ $ref: "#/$defs/a" }] } }, $ref: "#/$defs/a" },
       { $ref: "https://example.invalid/schema" },
       { $id: "https://example.invalid/local", type: "string" },
-    ])
+    ]) {
       expect(() => compileSchema(source)).toThrow();
+    }
     expect(() => compileSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth - 1))).not.toThrow();
     expect(() => compileSchema(referenceChain(PORTABLE_LIMITS.maxReferenceDepth))).toThrow(/depth of schemas/);
     expect(() => compileSchema(referenceChain(14, true))).toThrow(/number of schemas/);
@@ -178,8 +181,9 @@ describe("Go-owned portable profile budgets", () => {
       expect(() => contract.admitInput({ revision: number })).toThrow(/of a number must not exceed/);
       expect(() => contract.admitOutput(number)).toThrow(/of a number must not exceed/);
       expect(() => contract.admitChunk!(number)).toThrow(/of a number must not exceed/);
-      for (const source of [{ minimum: number }, { maximum: number }, { const: number }, { enum: [number] }])
+      for (const source of [{ minimum: number }, { maximum: number }, { const: number }, { enum: [number] }]) {
         expect(() => compileSchema(source)).toThrow(/of a number must not exceed/);
+      }
     }
   });
 
@@ -228,10 +232,12 @@ describe("Go-owned portable profile budgets", () => {
         maximum: new ExactNumber(`1e${exponent}`),
         multipleOf: unit,
       });
-      for (const raw of [`1e-${exponent}`, `2e-${exponent}`, `1e${exponent}`])
+      for (const raw of [`1e-${exponent}`, `2e-${exponent}`, `1e${exponent}`]) {
         expect(() => validate(new ExactNumber(raw))).not.toThrow();
-      for (const raw of [`1.1e-${exponent}`, `0.1e-${exponent}`, `2e${exponent}`])
+      }
+      for (const raw of [`1.1e-${exponent}`, `0.1e-${exponent}`, `2e${exponent}`]) {
         expect(() => validate(new ExactNumber(raw))).toThrow(/does not satisfy/);
+      }
       const indivisible = compileSchema({ multipleOf: new ExactNumber("9".repeat(PORTABLE_LIMITS.maxNumberBytes)) });
       expect(() => indivisible(1)).toThrow(/does not satisfy/);
     } finally {
@@ -240,10 +246,12 @@ describe("Go-owned portable profile budgets", () => {
   });
 
   it("keeps fixed identifier patterns without admitting variable backtracking", () => {
-    for (const pattern of [String.raw`\S`, "^[0-9a-fA-F]{40}$", "^mem_[0-9a-f]{32}$"])
+    for (const pattern of [String.raw`\S`, "^[0-9a-fA-F]{40}$", "^mem_[0-9a-f]{32}$"]) {
       expect(() => compileSchema({ type: "string", pattern })).not.toThrow();
-    for (const pattern of ["(a+)+$", "a|aa", "a*", "a{1,100}", String.raw`(a)\1`, "a{1000000000}"])
+    }
+    for (const pattern of ["(a+)+$", "a|aa", "a*", "a{1,100}", String.raw`(a)\1`, "a{1000000000}"]) {
       expect(() => compileSchema({ type: "string", pattern })).toThrow();
+    }
   });
 
   it("accounts for equality text costs only for relevant schemas", () => {
@@ -277,8 +285,11 @@ it("checks the portable size corpus without changing descriptor lexemes", () => 
     const bound = new ExactNumber(sample.literal);
     for (const keyword of ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"]) {
       const schema = { [keyword]: bound };
-      if (sample.admitted) expect(() => compileSchema(schema)).not.toThrow();
-      else expect(() => compileSchema(schema)).toThrow();
+      if (sample.admitted) {
+        expect(() => compileSchema(schema)).not.toThrow();
+      } else {
+        expect(() => compileSchema(schema)).toThrow();
+      }
       expect(schema[keyword]!.text).toBe(sample.literal);
     }
   }

@@ -13,14 +13,16 @@ const inspect: Inspector = async (image, signal) => {
   if (
     image.length < dataOffset + pngHeaderLength + chunkChecksumLength ||
     !pngSignature.every((byte, offset) => image[offset] === byte)
-  )
+  ) {
     throw new Error("the image is not a PNG file");
+  }
   const header = new DataView(image.buffer, image.byteOffset, image.byteLength);
   const type = new TextDecoder().decode(
     image.subarray(pngSignature.length + Uint32Array.BYTES_PER_ELEMENT, dataOffset),
   );
-  if (type !== pngHeaderType || header.getUint32(pngSignature.length) !== pngHeaderLength)
+  if (type !== pngHeaderType || header.getUint32(pngSignature.length) !== pngHeaderLength) {
     throw new Error(`the PNG file does not start with the chunk ${pngHeaderType}`);
+  }
   const width = header.getUint32(dataOffset);
   const height = header.getUint32(dataOffset + Uint32Array.BYTES_PER_ELEMENT);
   if (width === 0 || height === 0) throw new Error("the PNG file has no width or no height");

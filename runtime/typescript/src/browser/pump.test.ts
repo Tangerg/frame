@@ -113,8 +113,11 @@ describe("reading the Host", () => {
     f.host.poll.mockReturnValueOnce(late.promise);
     const reading = f.pump.synchronize();
     await f.runtime.reconnect(hostControl(f.host));
-    if (outcome === "reply") late.resolve({ ...idle, sealed: true });
-    else late.reject(new Error("retired transport failed"));
+    if (outcome === "reply") {
+      late.resolve({ ...idle, sealed: true });
+    } else {
+      late.reject(new Error("retired transport failed"));
+    }
     await reading;
     expect(f.runtime.connection).toBe("connected");
     expect(f.host.admit).not.toHaveBeenCalled();

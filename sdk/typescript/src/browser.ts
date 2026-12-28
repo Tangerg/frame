@@ -1,6 +1,7 @@
 export async function readResponseBytes(response: Response, maximumBytes: number): Promise<Uint8Array<ArrayBuffer>> {
-  if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0)
+  if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0) {
     throw new TypeError("the byte limit of a response must be zero or a positive integer");
+  }
   if (!response.body) throw new Error("the response has no body");
   const reader = response.body.getReader();
   let bytes = new Uint8Array(0);

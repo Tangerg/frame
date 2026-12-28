@@ -91,7 +91,9 @@ class DecimalValue {
     const coefficient = mantissa.replace("-", "").replace(".", "");
     // The expression /0+$/ takes quadratic time when many zeros come first.
     let end = coefficient.length;
-    while (end > 0 && coefficient[end - 1] === "0") end--;
+    while (end > 0 && coefficient[end - 1] === "0") {
+      end--;
+    }
     this.digits = coefficient.slice(0, end).replace(/^0+/, "");
     this.negative = this.digits.length > 0 && literal.startsWith("-");
     const trailingZeros = coefficient.length - end;
@@ -109,8 +111,9 @@ class DecimalValue {
     } else {
       const leftOrder = BigInt(this.digits.length) + this.exponent;
       const rightOrder = BigInt(other.digits.length) + other.exponent;
-      if (leftOrder !== rightOrder) magnitude = leftOrder < rightOrder ? -1 : 1;
-      else {
+      if (leftOrder !== rightOrder) {
+        magnitude = leftOrder < rightOrder ? -1 : 1;
+      } else {
         const width = Math.max(this.digits.length, other.digits.length);
         const left = this.digits.padEnd(width, "0");
         const right = other.digits.padEnd(width, "0");
@@ -126,8 +129,9 @@ class DecimalValue {
 }
 
 export function compareJSONNumbers(left: JSONNumber, right: JSONNumber): number {
-  if (typeof left === "number" && typeof right === "number" && Number.isFinite(left) && Number.isFinite(right))
+  if (typeof left === "number" && typeof right === "number" && Number.isFinite(left) && Number.isFinite(right)) {
     return left === right ? 0 : left < right ? -1 : 1;
+  }
   return new DecimalValue(jsonNumberLiteral(left)).compare(new DecimalValue(jsonNumberLiteral(right)));
 }
 
@@ -156,8 +160,9 @@ function normalizedDecimal(literal: string): string {
 export function projectNumber(value: unknown): number {
   if (!isJSONNumber(value)) throw notJSON(value, "number");
   const projected = typeof value === "number" ? value : Number(jsonNumberLiteral(value));
-  if (!isSafeJSONNumber(projected) || (typeof value !== "number" && compareJSONNumbers(value, projected) !== 0))
+  if (!isSafeJSONNumber(projected) || (typeof value !== "number" && compareJSONNumbers(value, projected) !== 0)) {
     throw new RangeError(`a JavaScript number cannot represent ${jsonNumberLiteral(value)} exactly`);
+  }
   return projected;
 }
 
@@ -234,8 +239,9 @@ function capture(input: unknown, mode: "input"): unknown;
 function capture(input: unknown, mode: "wire" | "input"): unknown {
   const ancestors = new Set<object>();
   function copy(value: unknown): unknown {
-    if (value === null || typeof value !== "object" || ExactNumber.is(value))
+    if (value === null || typeof value !== "object" || ExactNumber.is(value)) {
       return mode === "wire" ? wireScalar(value) : value;
+    }
     if (value instanceof Date) return jsonDate(value);
     if (ancestors.has(value)) throw new TypeError("cyclic JSON value");
     ancestors.add(value);
@@ -244,8 +250,11 @@ function capture(input: unknown, mode: "wire" | "input"): unknown {
       const items: unknown[] = [];
       items.length = value.length;
       for (let index = 0; index < items.length; index++) {
-        if (mode === "wire") items[index] = copy(jsonArrayItem(value, index));
-        else if (Object.hasOwn(value, index)) items[index] = copy(value[index]);
+        if (mode === "wire") {
+          items[index] = copy(jsonArrayItem(value, index));
+        } else if (Object.hasOwn(value, index)) {
+          items[index] = copy(value[index]);
+        }
       }
       result = items;
     } else {
@@ -276,7 +285,9 @@ export function parseFrozenJSON(text: string): FrozenJSONValue {
 
 function freezeTree(value: JSONValue): FrozenJSONValue {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freezeTree(child);
+    for (const child of Object.values(value)) {
+      freezeTree(child);
+    }
     Object.freeze(value);
   }
   return value;
@@ -289,9 +300,11 @@ function readNumber(raw: string, value: number): JSONNumber {
 }
 
 function setMember(record: Record<string, unknown>, key: string, value: unknown): void {
-  if (key in Object.prototype)
+  if (key in Object.prototype) {
     Object.defineProperty(record, key, { value, enumerable: true, configurable: true, writable: true });
-  else record[key] = value;
+  } else {
+    record[key] = value;
+  }
 }
 
 export function parseJSON(text: string): JSONValue {
@@ -301,9 +314,13 @@ export function parseJSON(text: string): JSONValue {
   let root: JSONValue = null;
   const place = (value: JSONValue): void => {
     const parent = open.at(-1);
-    if (parent === undefined) root = value;
-    else if (Array.isArray(parent)) parent.push(value);
-    else setMember(parent, member, value);
+    if (parent === undefined) {
+      root = value;
+    } else if (Array.isArray(parent)) {
+      parent.push(value);
+    } else {
+      setMember(parent, member, value);
+    }
   };
   visit(
     text,
@@ -315,8 +332,9 @@ export function parseJSON(text: string): JSONValue {
       },
       onObjectProperty(name, offset) {
         assertJSONUnicode(name, "member", offset);
-        if (Object.hasOwn(open.at(-1)!, name))
+        if (Object.hasOwn(open.at(-1)!, name)) {
           throw new SyntaxError(`duplicate JSON member ${JSON.stringify(name)} at offset ${offset}`);
+        }
         member = name;
       },
       onArrayBegin() {
@@ -418,8 +436,11 @@ class JSONWriter {
     }
     if (this.#ancestors.has(value)) throw new TypeError("cyclic JSON value");
     this.#ancestors.add(value);
-    if (Array.isArray(value)) this.#writeArray(value);
-    else this.#writeRecord(value);
+    if (Array.isArray(value)) {
+      this.#writeArray(value);
+    } else {
+      this.#writeRecord(value);
+    }
     this.#ancestors.delete(value);
   }
 

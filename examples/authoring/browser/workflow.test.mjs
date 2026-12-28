@@ -53,8 +53,9 @@ test("public TS author tasks use the real Host and original resource owners", { 
   const originalFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", async (input, init) => {
     const response = await originalFetch(input, init);
-    if (observeControl && new URL(input).pathname === "/frame/control" && init.body)
+    if (observeControl && new URL(input).pathname === "/frame/control" && init.body) {
       await observeControl(JSON.parse(init.body), response);
+    }
     return response;
   });
   client = connect(bootstrap, (error) => {

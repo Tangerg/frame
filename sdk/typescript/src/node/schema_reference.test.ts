@@ -23,7 +23,9 @@ describe("admitted schema reference graph", () => {
     const method = admittedMethod(descriptor);
     for (const validate of [method.admitInput, method.admitOutput, method.admitChunk!]) {
       expect(() => validate("abc")).not.toThrow();
-      for (const value of ["ab", "xbc", 7, null]) expect(() => validate(value)).toThrow(SchemaMismatch);
+      for (const value of ["ab", "xbc", 7, null]) {
+        expect(() => validate(value)).toThrow(SchemaMismatch);
+      }
     }
     expect(digestJSON(descriptor)).toBe(original);
     expect(digestJSON(method.descriptor)).toBe(original);
@@ -48,8 +50,11 @@ describe("admitted schema reference graph", () => {
   it("keeps references to boolean schemas exact", () => {
     for (const allowed of [true, false]) {
       const validate = compileSchema({ $defs: { allowed }, $ref: "#/$defs/allowed" });
-      if (allowed) expect(() => validate({})).not.toThrow();
-      else expect(() => validate({})).toThrow(SchemaMismatch);
+      if (allowed) {
+        expect(() => validate({})).not.toThrow();
+      } else {
+        expect(() => validate({})).toThrow(SchemaMismatch);
+      }
     }
   });
 

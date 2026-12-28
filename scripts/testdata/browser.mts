@@ -3,8 +3,9 @@ import { connectAuthor } from "@frame/runtime/browser/author";
 import * as browser from "@frame/runtime/browser";
 import { PROTOCOL, decodeProtocolValue } from "@frame/runtime/protocol";
 
-if (![browser.connectRealm, connectAuthor].every((v) => typeof v === "function") || !PROTOCOL)
+if (![browser.connectRealm, connectAuthor].every((v) => typeof v === "function") || !PROTOCOL) {
   throw new Error("broken host entry");
+}
 const reference: ContractRef = decodeProtocolValue("ContractRef", {
   name: "external.value",
   version: "1",
@@ -13,8 +14,9 @@ const reference: ContractRef = decodeProtocolValue("ContractRef", {
   mode: "native",
 });
 if (reference.name !== "external.value") throw new Error("broken projected reference");
-for (const internal of ["Runtime", "HTTPControl", "ControlPump", "RealmModules"])
+for (const internal of ["Runtime", "HTTPControl", "ControlPump", "RealmModules"]) {
   if (Object.hasOwn(browser, internal)) throw new Error("private browser implementation exported: " + internal);
+}
 const runtimePath = "@frame/runtime/dist/browser/runtime.js";
 await import(runtimePath).then(
   () => {

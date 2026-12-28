@@ -14,8 +14,9 @@ function checkNumber(number: string): void {
   if (index < 0) return;
   const exponent = number.slice(index + 1).replace(/^[+-]?0*/, "");
   const maximum = String(PORTABLE_LIMITS.maxAbsExponent);
-  if (exponent.length > maximum.length || (exponent.length === maximum.length && exponent > maximum))
+  if (exponent.length > maximum.length || (exponent.length === maximum.length && exponent > maximum)) {
     exceeded("the exponent of a number", PORTABLE_LIMITS.maxAbsExponent);
+  }
 }
 
 interface JSONSize {
@@ -31,13 +32,15 @@ class DescriptorBytes {
 
   add(count: number): void {
     this.#bytes += count;
-    if (this.#bytes > PORTABLE_LIMITS.maxDescriptorBytes)
+    if (this.#bytes > PORTABLE_LIMITS.maxDescriptorBytes) {
       exceeded("the bytes of a descriptor", PORTABLE_LIMITS.maxDescriptorBytes);
+    }
   }
 
   encoded(value: string): void {
-    if (value.length > PORTABLE_LIMITS.maxDescriptorBytes)
+    if (value.length > PORTABLE_LIMITS.maxDescriptorBytes) {
       exceeded("the bytes of a descriptor", PORTABLE_LIMITS.maxDescriptorBytes);
+    }
     this.add(Buffer.byteLength(JSON.stringify(value)));
   }
 }
@@ -73,9 +76,13 @@ class JSONCapture {
       this.size.weight += Buffer.byteLength(value);
       this.#bytes?.encoded(value);
       assertJSONUnicode(value, "string");
-    } else if (value === null) this.#bytes?.add(NULL_BYTES);
-    else if (typeof value === "boolean") this.#bytes?.add(value ? TRUE_BYTES : FALSE_BYTES);
-    else return this.#container(value, depth);
+    } else if (value === null) {
+      this.#bytes?.add(NULL_BYTES);
+    } else if (typeof value === "boolean") {
+      this.#bytes?.add(value ? TRUE_BYTES : FALSE_BYTES);
+    } else {
+      return this.#container(value, depth);
+    }
     return value;
   }
 
@@ -105,11 +112,12 @@ class JSONCapture {
       if (index > 0) this.#bytes?.add(SEPARATOR_BYTES);
       captured.push(this.visit(jsonArrayItem(value, index), depth + 1));
     }
-    if (length > 1)
+    if (length > 1) {
       this.size.equality = Math.min(
         PORTABLE_LIMITS.maxEqualityWork + 1,
         this.size.equality + (length - 1) * (this.size.weight - startWeight),
       );
+    }
     return captured;
   }
 

@@ -214,10 +214,13 @@ test("real browser preview, original proofs, Host recovery and publication", { t
     await page.evaluate(() => {
       globalThis.removedPreviewCount = 0;
       const observer = new MutationObserver((records) => {
-        for (const record of records)
-          for (const node of record.removedNodes)
-            if (node instanceof HTMLIFrameElement && node.classList.contains("document-preview"))
+        for (const record of records) {
+          for (const node of record.removedNodes) {
+            if (node instanceof HTMLIFrameElement && node.classList.contains("document-preview")) {
               globalThis.removedPreviewCount++;
+            }
+          }
+        }
       });
       observer.observe(document.querySelector("#preview"), { childList: true, subtree: true });
       globalThis.previewObserver = observer;

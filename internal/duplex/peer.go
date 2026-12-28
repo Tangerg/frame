@@ -231,16 +231,15 @@ func parseEnvelope(raw []byte) (incoming, error) {
 	if err := json.Unmarshal(raw, &env, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidEnvelope, err)
 	}
-	shapes := currentWire().Shapes
 	switch names := env.names(); {
-	case shapes["request"].Admits(names):
+	case requestShape.Admits(names):
 		number, ok := requestNumber(env.text(env.ID))
 		method := env.text(env.Method)
 		if !ok || method == "" || method == spec.Methods.Cancel || env.Params.Kind() != '{' {
 			return nil, errInvalidEnvelope
 		}
 		return incomingRequest{number: number, method: method, params: env.Params}, nil
-	case shapes["cancel"].Admits(names):
+	case cancelShape.Admits(names):
 		var target cancelParams
 		if env.text(env.Method) != spec.Methods.Cancel || DecodeRequest(env.Params, &target) != nil {
 			return nil, errInvalidEnvelope
@@ -250,13 +249,13 @@ func parseEnvelope(raw []byte) (incoming, error) {
 			return nil, errInvalidEnvelope
 		}
 		return incomingCancel{number: number}, nil
-	case shapes["result"].Admits(names):
+	case resultShape.Admits(names):
 		number, ok := requestNumber(env.text(env.ID))
 		if !ok {
 			return nil, errInvalidEnvelope
 		}
 		return incomingReply{number: number, answer: answer{result: env.Result}}, nil
-	case shapes["failure"].Admits(names):
+	case failureShape.Admits(names):
 		var problem wire.Problem
 		if err := framevalue.DecodeValue(env.Error, &problem, "error"); err != nil {
 			return nil, fmt.Errorf("%w: %w", errInvalidEnvelope, err)
@@ -266,7 +265,7 @@ func parseEnvelope(raw []byte) (incoming, error) {
 			return nil, errInvalidEnvelope
 		}
 		return incomingReply{number: number, answer: answer{failure: &problem}}, nil
-	case shapes["refused"].Admits(names):
+	case refusalShape.Admits(names):
 		var refusal frame.Refusal
 		if err := framevalue.DecodeValue(env.Refusal, &refusal, "refusal"); err != nil {
 			return nil, fmt.Errorf("%w: %w", errInvalidEnvelope, err)

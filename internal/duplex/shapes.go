@@ -36,6 +36,14 @@ type (
 	}
 )
 
+var (
+	requestShape = framevalue.ShapeOf(reflect.TypeFor[requestMessage]())
+	cancelShape  = framevalue.ShapeOf(reflect.TypeFor[cancelMessage]())
+	resultShape  = framevalue.ShapeOf(reflect.TypeFor[resultMessage]())
+	failureShape = framevalue.ShapeOf(reflect.TypeFor[failureMessage]())
+	refusalShape = framevalue.ShapeOf(reflect.TypeFor[refusalMessage]())
+)
+
 type wireMessages struct {
 	Request     requestMessage       `json:"request"`
 	Cancel      cancelMessage        `json:"cancel"`

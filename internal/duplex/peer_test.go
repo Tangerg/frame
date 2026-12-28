@@ -299,8 +299,7 @@ func TestProtocolDiscriminatorsCannotBeForgedWithNull(t *testing.T) {
 
 func TestEnvelopeReadsEveryPublishedMember(t *testing.T) {
 	var published []string
-	for _, variant := range []string{"request", "cancel", "result", "failure"} {
-		shape := currentWire().Shapes[variant]
+	for _, shape := range []framevalue.Shape{requestShape, cancelShape, resultShape, failureShape, refusalShape} {
 		for _, name := range append(slices.Clone(shape.Required), shape.Optional...) {
 			if !slices.Contains(published, name) {
 				published = append(published, name)
@@ -308,7 +307,7 @@ func TestEnvelopeReadsEveryPublishedMember(t *testing.T) {
 		}
 	}
 	var frame envelope
-	testcheck.NoError(t, json.Unmarshal([]byte(`{"id":"1","method":"m","params":{},"result":1,"error":{}}`), &frame, json.RejectUnknownMembers(true)))
+	testcheck.NoError(t, json.Unmarshal([]byte(`{"id":"1","method":"m","params":{},"result":1,"error":{},"refusal":{}}`), &frame, json.RejectUnknownMembers(true)))
 	read := frame.names()
 	slices.Sort(published)
 	slices.Sort(read)

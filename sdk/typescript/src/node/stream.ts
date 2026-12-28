@@ -1,8 +1,8 @@
 import { type Awaitable } from "../index.js";
 import { ProcessError } from "./peer.js";
-import { wire } from "./profile.generated.js";
+import { WIRE } from "./profile.generated.js";
 
-const finished = "the call is finished and takes no more chunks";
+const FINISHED = "the call is finished and takes no more chunks";
 
 export class StreamCall {
   readonly #stop = new AbortController();
@@ -24,7 +24,7 @@ export class StreamCall {
   deliver(wait: AbortSignal, consume: (signal: AbortSignal) => Awaitable<void>): Promise<void> {
     let delivery: Promise<void>;
     if (this.#closed) {
-      delivery = Promise.reject(new ProcessError(wire.errors.closed, finished));
+      delivery = Promise.reject(new ProcessError(WIRE.errors.closed, FINISHED));
     } else if (this.#pending) {
       delivery = Promise.reject(this.#fail(new Error("a chunk was sent before the previous one was delivered")));
     } else {
@@ -69,7 +69,7 @@ export class StreamCall {
     }
     if (this.#failure) throw this.#failure;
     if (response.status === "failed") throw response.cause;
-    this.#stop.abort(new ProcessError(wire.errors.closed, finished));
+    this.#stop.abort(new ProcessError(WIRE.errors.closed, FINISHED));
     return response.value;
   }
 }

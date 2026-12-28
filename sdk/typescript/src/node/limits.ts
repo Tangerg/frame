@@ -1,8 +1,8 @@
 import { jsonNumberLiteral, isJSONNumber, type FrozenJSONValue, type JSONValue } from "../json.js";
 import { assertJSONUnicode, jsonArrayItem, jsonDate, jsonRecordEntries, jsonNumber, notJSON } from "../json-input.js";
-import { profile } from "./profile.generated.js";
+import { PROFILE } from "./profile.generated.js";
 
-export const PORTABLE_LIMITS = Object.freeze({ ...profile.limits });
+export const PORTABLE_LIMITS = Object.freeze({ ...PROFILE.limits });
 
 export function exceeded(name: string, maximum: number): never {
   throw new RangeError(`${name} must not exceed ${maximum}`);
@@ -45,7 +45,7 @@ class DescriptorBytes {
   }
 }
 
-const jsonValues = "the number of JSON values";
+const JSON_VALUES = "the number of JSON values";
 const NULL_BYTES = 4;
 const TRUE_BYTES = 4;
 const FALSE_BYTES = 5;
@@ -65,7 +65,7 @@ class JSONCapture {
 
   visit(value: unknown, depth: number): JSONValue {
     if (value instanceof Date) value = jsonDate(value);
-    if (++this.size.nodes > this.#maxNodes) exceeded(jsonValues, this.#maxNodes);
+    if (++this.size.nodes > this.#maxNodes) exceeded(JSON_VALUES, this.#maxNodes);
     if (depth > PORTABLE_LIMITS.maxJSONDepth) exceeded("the depth of a JSON value", PORTABLE_LIMITS.maxJSONDepth);
     this.size.depth = Math.max(this.size.depth, depth);
     this.size.weight++;
@@ -105,7 +105,7 @@ class JSONCapture {
 
   #array(value: readonly unknown[], depth: number): JSONValue[] {
     const length = value.length;
-    if (length > this.#maxNodes - this.size.nodes) exceeded(jsonValues, this.#maxNodes);
+    if (length > this.#maxNodes - this.size.nodes) exceeded(JSON_VALUES, this.#maxNodes);
     const startWeight = this.size.weight;
     const captured: JSONValue[] = [];
     for (let index = 0; index < length; index++) {

@@ -4,10 +4,10 @@ import {
   files,
   converters,
   validators,
-  markdownFormat,
-  maximumDocumentBytes,
-  converterUnit,
-  validatorUnit,
+  MARKDOWN_FORMAT,
+  MAX_DOCUMENT_BYTES,
+  CONVERTER_UNIT,
+  VALIDATOR_UNIT,
   sha256,
   type Converter,
   type FileReader,
@@ -15,8 +15,8 @@ import {
 } from "./contracts";
 import type { SourceConfiguration } from "./contracts.generated";
 
-const markdownConverter = Object.freeze({ format: markdownFormat, priority: 10 });
-const titleRule = Object.freeze({ name: "title", order: 10 });
+const MARKDOWN_CONVERTER = Object.freeze({ format: MARKDOWN_FORMAT, priority: 10 });
+const TITLE_RULE = Object.freeze({ name: "title", order: 10 });
 
 function source(value: unknown): SourceConfiguration {
   if (value === null || typeof value !== "object" || !("assetBase" in value) || typeof value.assetBase !== "string") {
@@ -42,7 +42,7 @@ export const fileReader = defineUnit({
       signal.throwIfAborted();
       const response = await fetch(new URL(reference.path, configuration.assetBase), { signal, redirect: "error" });
       if (!response.ok) throw new Error(`loading ${reference.path} failed with status ${response.status}`);
-      const bytes = await readResponseBytes(response, maximumDocumentBytes);
+      const bytes = await readResponseBytes(response, MAX_DOCUMENT_BYTES);
       signal.throwIfAborted();
       if ((await sha256(bytes)) !== reference.revision) {
         throw new Error(`${reference.path} does not have the revision ${reference.revision}`);
@@ -54,9 +54,9 @@ export const fileReader = defineUnit({
 });
 
 export const converter = defineUnit({
-  id: converterUnit,
+  id: CONVERTER_UNIT,
   imports: { files },
-  exports: { [markdownConverter.format]: converters },
+  exports: { [MARKDOWN_CONVERTER.format]: converters },
   setup(context) {
     const read = context.imports.files;
     const convert: Converter = async (reference, signal) => {
@@ -76,20 +76,20 @@ export const converter = defineUnit({
           .join("\n"),
       };
     };
-    return { [markdownConverter.format]: contribution(markdownConverter, convert) };
+    return { [MARKDOWN_CONVERTER.format]: contribution(MARKDOWN_CONVERTER, convert) };
   },
 });
 
 export const validator = defineUnit({
-  id: validatorUnit,
+  id: VALIDATOR_UNIT,
   imports: {},
-  exports: { [titleRule.name]: validators },
+  exports: { [TITLE_RULE.name]: validators },
   setup() {
     const validate: Validator = async (document, signal) => {
       signal.throwIfAborted();
-      return document.title ? [] : [{ rule: titleRule.name, message: "A document title is required." }];
+      return document.title ? [] : [{ rule: TITLE_RULE.name, message: "A document title is required." }];
     };
-    return { [titleRule.name]: contribution(titleRule, validate) };
+    return { [TITLE_RULE.name]: contribution(TITLE_RULE, validate) };
   },
 });
 

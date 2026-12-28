@@ -1,27 +1,27 @@
 import { contribution, defineUnit } from "@frame/sdk";
-import { inspectors, inspectorUnit, pngFormat, type Inspector } from "./contracts";
+import { inspectors, INSPECTOR_UNIT, PNG_FORMAT, type Inspector } from "./contracts";
 
-const pngSignature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
-const pngHeaderType = "IHDR";
-const pngHeaderLength = 13;
-const chunkPrefixLength = 8;
-const chunkChecksumLength = 4;
+const PNG_SIGNATURE = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+const PNG_HEADER_TYPE = "IHDR";
+const PNG_HEADER_LENGTH = 13;
+const CHUNK_PREFIX_LENGTH = 8;
+const CHUNK_CHECKSUM_LENGTH = 4;
 
 const inspect: Inspector = async (image, signal) => {
   signal.throwIfAborted();
-  const dataOffset = pngSignature.length + chunkPrefixLength;
+  const dataOffset = PNG_SIGNATURE.length + CHUNK_PREFIX_LENGTH;
   if (
-    image.length < dataOffset + pngHeaderLength + chunkChecksumLength ||
-    !pngSignature.every((byte, offset) => image[offset] === byte)
+    image.length < dataOffset + PNG_HEADER_LENGTH + CHUNK_CHECKSUM_LENGTH ||
+    !PNG_SIGNATURE.every((byte, offset) => image[offset] === byte)
   ) {
     throw new Error("the image is not a PNG file");
   }
   const header = new DataView(image.buffer, image.byteOffset, image.byteLength);
   const type = new TextDecoder().decode(
-    image.subarray(pngSignature.length + Uint32Array.BYTES_PER_ELEMENT, dataOffset),
+    image.subarray(PNG_SIGNATURE.length + Uint32Array.BYTES_PER_ELEMENT, dataOffset),
   );
-  if (type !== pngHeaderType || header.getUint32(pngSignature.length) !== pngHeaderLength) {
-    throw new Error(`the PNG file does not start with the chunk ${pngHeaderType}`);
+  if (type !== PNG_HEADER_TYPE || header.getUint32(PNG_SIGNATURE.length) !== PNG_HEADER_LENGTH) {
+    throw new Error(`the PNG file does not start with the chunk ${PNG_HEADER_TYPE}`);
   }
   const width = header.getUint32(dataOffset);
   const height = header.getUint32(dataOffset + Uint32Array.BYTES_PER_ELEMENT);
@@ -31,11 +31,11 @@ const inspect: Inspector = async (image, signal) => {
 
 export const units = [
   defineUnit({
-    id: inspectorUnit,
+    id: INSPECTOR_UNIT,
     imports: {},
-    exports: { [pngFormat]: inspectors },
+    exports: { [PNG_FORMAT]: inspectors },
     setup() {
-      return { [pngFormat]: contribution({ format: pngFormat }, inspect) };
+      return { [PNG_FORMAT]: contribution({ format: PNG_FORMAT }, inspect) };
     },
   }),
 ];

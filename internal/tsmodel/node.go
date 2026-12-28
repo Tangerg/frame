@@ -37,13 +37,13 @@ func WriteNode(out io.Writer) error {
 	}
 	e.WriteString("// Code generated from frame/sdk/go and frame/internal/duplex. DO NOT EDIT.\n\n")
 	process := duplex.CurrentWireProfile()
-	if err := e.writeLiteral("profile", frame.CurrentPortableProfile()); err != nil {
+	if err := e.writeLiteral("PROFILE", frame.CurrentPortableProfile()); err != nil {
 		return err
 	}
-	if err := e.writeLiteral("wire", process.Wire); err != nil {
+	if err := e.writeLiteral("WIRE", process.Wire); err != nil {
 		return err
 	}
-	if err := e.writeLiteral("startup", duplex.UnitStartup()); err != nil {
+	if err := e.writeLiteral("STARTUP", duplex.UnitStartup()); err != nil {
 		return err
 	}
 	fmt.Fprintf(e, "export const COMMAND_KIND = %s satisfies MethodKind;\n", tsliteral.String(string(frame.Command)))

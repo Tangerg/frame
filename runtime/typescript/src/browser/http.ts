@@ -21,7 +21,7 @@ export interface HTTPControlOptions {
   readonly fetch?: typeof fetch;
 }
 
-const mutations = new Set<string>(CONTROL_MUTATIONS);
+const MUTATIONS = new Set<string>(CONTROL_MUTATIONS);
 
 export class HTTPControl implements HostControl {
   readonly #endpoint: string;
@@ -81,7 +81,7 @@ export class HTTPControl implements HostControl {
 
   async #send<K extends keyof ControlInputs>(method: K, body: string, signal: AbortSignal): Promise<ControlOutputs[K]> {
     const unanswered = (problem: string, cause?: unknown) =>
-      requestFailure(method, mutations.has(method), problem, cause);
+      requestFailure(method, MUTATIONS.has(method), problem, cause);
     let response: Response;
     try {
       response = await this.#fetch(this.#endpoint, {

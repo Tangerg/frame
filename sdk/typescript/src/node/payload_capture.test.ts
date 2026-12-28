@@ -4,7 +4,7 @@ import { Refusal } from "../errors.js";
 import { Capability, type Client } from "./index.js";
 import { connectUnit, serviceBinding } from "./session.test.fixture.js";
 import { PROTOCOL } from "./contract.js";
-import { wire } from "./profile.generated.js";
+import { WIRE } from "./profile.generated.js";
 
 const bounded = {
   type: "object",
@@ -48,7 +48,7 @@ it("returns the output value admitted by the method boundary", async () => {
   });
   const frames = recordFrames(output);
   const actual = await host.request(
-    wire.methods.call,
+    WIRE.methods.call,
     { handle: "value", member: "read", input: { value: 1 } },
     signal,
   );
@@ -75,8 +75,8 @@ it("cannot turn an output failure into a business refusal after the handler retu
     }),
   });
   await expect(
-    host.request(wire.methods.call, { handle: "value", member: "read", input: { value: 1 } }, signal),
-  ).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    host.request(WIRE.methods.call, { handle: "value", member: "read", input: { value: 1 } }, signal),
+  ).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
 });
 
 it("sends the input value admitted by the method boundary", async () => {
@@ -147,7 +147,7 @@ it("emits the chunk value admitted by the method boundary", async () => {
   );
   const frames = recordFrames(output);
   await host.request(
-    wire.methods.call,
+    WIRE.methods.call,
     { handle: "value", member: "read", input: 1, stream: "capture-stream-handle" },
     signal,
   );

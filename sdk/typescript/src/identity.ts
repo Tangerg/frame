@@ -1,6 +1,6 @@
 import { DIGEST_PATTERN, MAX_NAME_BYTES } from "./author.generated.js";
 
-const digestPattern = new RegExp(DIGEST_PATTERN);
+const DIGEST = new RegExp(DIGEST_PATTERN);
 export const NAME_RULE = `must have 1 to ${MAX_NAME_BYTES} bytes of UTF-8 without spaces and control characters`;
 
 export function validName(value: unknown): value is string {
@@ -14,7 +14,7 @@ export function validName(value: unknown): value is string {
 }
 
 export function validDigest(value: unknown): value is string {
-  return typeof value === "string" && digestPattern.test(value);
+  return typeof value === "string" && DIGEST.test(value);
 }
 
 export function identity(value: string, label: string): string {

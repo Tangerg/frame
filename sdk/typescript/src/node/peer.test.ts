@@ -3,7 +3,7 @@ import { PassThrough, Writable } from "node:stream";
 import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { Peer } from "./peer.js";
-import { MAX_REQUEST_SEQUENCE, wire, type Messages } from "./profile.generated.js";
+import { MAX_REQUEST_SEQUENCE, WIRE, type Messages } from "./profile.generated.js";
 import { silent } from "./session.test.fixture.js";
 
 function connectedPeer() {
@@ -28,8 +28,8 @@ function connectedPeer() {
 describe("process request admission", () => {
   it.each([
     { method: "", params: {} },
-    { method: wire.methods.call, params: null },
-    { method: wire.methods.call, params: [] },
+    { method: WIRE.methods.call, params: null },
+    { method: WIRE.methods.call, params: [] },
   ])("terminates a malformed request before dispatch ($method, $params)", async (request) => {
     const { input, frames, running } = connectedPeer();
     input.end(JSON.stringify({ id: "1", ...request }) + "\n");
@@ -46,23 +46,23 @@ describe("process request admission", () => {
       return true;
     });
     for (const sequence of [MAX_REQUEST_SEQUENCE, MAX_REQUEST_SEQUENCE + 1n]) {
-      input.write(JSON.stringify({ id: String(sequence), method: wire.methods.activate, params: {} }) + "\n");
+      input.write(JSON.stringify({ id: String(sequence), method: WIRE.methods.activate, params: {} }) + "\n");
     }
     input.end();
     await expect(running).rejects.toThrow("invalid request ID");
-    expect(calls).toEqual([wire.methods.activate]);
+    expect(calls).toEqual([WIRE.methods.activate]);
   });
 
   it.each([
     { error: { code: "foreign", message: "unpublished failure" } },
-    { error: { code: wire.errors.closed, message: 12 } },
-    { error: { code: wire.errors.closed, message: "closed" }, result: true },
+    { error: { code: WIRE.errors.closed, message: 12 } },
+    { error: { code: WIRE.errors.closed, message: "closed" }, result: true },
     { refusal: { code: "refused", message: "no", extra: true } },
   ])("retains an unknown outcome after a malformed reply %j", async (body) => {
     const { peer, input, frames, running } = connectedPeer();
-    const pending = peer.request(wire.methods.call, {}, new AbortController().signal);
+    const pending = peer.request(WIRE.methods.call, {}, new AbortController().signal);
     input.write(JSON.stringify({ id: frames[0]!.id, ...body }) + "\n");
-    await expect(pending).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    await expect(pending).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
     expect(await running).toBeInstanceOf(TypeError);
   });
 
@@ -76,15 +76,15 @@ describe("process request admission", () => {
     });
     const peer = new Peer(input, output, silent);
     const running = peer.run(async () => true).catch((error: unknown) => error);
-    await expect(peer.request(wire.methods.call, {}, new AbortController().signal)).rejects.toMatchObject({
+    await expect(peer.request(WIRE.methods.call, {}, new AbortController().signal)).rejects.toMatchObject({
       outcomeUnknown: true,
       cause: failure,
     });
     expect(peer.signal.aborted).toBe(true);
     expect(input.destroyed).toBe(true);
     expect(output.destroyed).toBe(true);
-    expect(() => peer.request(wire.methods.call, {}, new AbortController().signal)).toThrow(
-      expect.objectContaining({ code: wire.errors.closed, outcomeUnknown: false }),
+    expect(() => peer.request(WIRE.methods.call, {}, new AbortController().signal)).toThrow(
+      expect.objectContaining({ code: WIRE.errors.closed, outcomeUnknown: false }),
     );
     expect(await running).toBe(failure);
   });
@@ -93,19 +93,19 @@ describe("process request admission", () => {
     const { peer, running } = connectedPeer();
     const caller = new AbortController();
     peer.signal.addEventListener("abort", () => caller.abort(new Error("caller lifetime closed")), { once: true });
-    const request = peer.request(wire.methods.call, {}, caller.signal);
+    const request = peer.request(WIRE.methods.call, {}, caller.signal);
     const failure = new Error("peer connection lost");
     peer.stop(failure);
-    await expect(request).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true, cause: failure });
+    await expect(request).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true, cause: failure });
     expect(caller.signal.aborted).toBe(true);
     expect(await running).toBe(failure);
   });
 
   it("rejects a business refusal answering a chunk acknowledgement", async () => {
     const { peer, input, frames, running } = connectedPeer();
-    const pending = peer.request(wire.methods.chunk, { stream: "token", value: "chunk" }, new AbortController().signal);
+    const pending = peer.request(WIRE.methods.chunk, { stream: "token", value: "chunk" }, new AbortController().signal);
     input.write(JSON.stringify({ id: frames[0]!.id, refusal: { code: "quota", message: "no seats" } }) + "\n");
-    await expect(pending).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    await expect(pending).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
     expect(await running).toBeInstanceOf(TypeError);
   });
 
@@ -113,11 +113,11 @@ describe("process request admission", () => {
     const input = new PassThrough();
     const peer = new Peer(input, new PassThrough(), silent);
     const running = peer.run(async () => true).catch((error: unknown) => error);
-    const request = peer.request(wire.methods.call, {}, new AbortController().signal).catch((error: unknown) => error);
+    const request = peer.request(WIRE.methods.call, {}, new AbortController().signal).catch((error: unknown) => error);
     input.end('{"id":\n');
     const failure = await running;
     expect(failure).toBeInstanceOf(Error);
-    expect(await request).toMatchObject({ code: wire.errors.unknown, cause: failure });
+    expect(await request).toMatchObject({ code: WIRE.errors.unknown, cause: failure });
   });
 
   it("stops admitting frames buffered behind a request that closes the channel", async () => {
@@ -136,7 +136,7 @@ describe("process request admission", () => {
         { id: "1", label: "first" },
         { id: "2", label: "second" },
       ]
-        .map(({ id, label }) => JSON.stringify({ id, method: wire.methods.call, params: { label } }))
+        .map(({ id, label }) => JSON.stringify({ id, method: WIRE.methods.call, params: { label } }))
         .join("\n") + "\n",
     );
     await running;
@@ -153,14 +153,14 @@ describe("process request admission", () => {
       return true;
     });
     const send = (id: number) =>
-      input.write(JSON.stringify({ id: String(id), method: wire.methods.call, params: {} }) + "\n");
-    for (let id = 1; id <= wire.maxInFlight; id++) {
+      input.write(JSON.stringify({ id: String(id), method: WIRE.methods.call, params: {} }) + "\n");
+    for (let id = 1; id <= WIRE.maxInFlight; id++) {
       send(id);
     }
     await replied.promise;
-    send(wire.maxInFlight + 1);
+    send(WIRE.maxInFlight + 1);
     await setImmediate();
-    expect(dispatched).toBe(wire.maxInFlight + 1);
+    expect(dispatched).toBe(WIRE.maxInFlight + 1);
     peer.stop();
     await running;
   });
@@ -168,23 +168,23 @@ describe("process request admission", () => {
   it("retains cancelled dispatched slots until their original replies arrive", async () => {
     const { peer, frames, reply } = connectedPeer();
     const owner = new AbortController();
-    const first = peer.request(wire.methods.call, {}, owner.signal);
-    const cancelled = expect(first).rejects.toMatchObject({ code: wire.errors.cancelled, outcomeUnknown: true });
+    const first = peer.request(WIRE.methods.call, {}, owner.signal);
+    const cancelled = expect(first).rejects.toMatchObject({ code: WIRE.errors.cancelled, outcomeUnknown: true });
     owner.abort(new Error("caller stopped waiting"));
     await cancelled;
     const accepted: Promise<unknown>[] = [];
-    for (let index = 1; index < wire.maxInFlight; index++) {
-      accepted.push(peer.request(wire.methods.call, {}, new AbortController().signal));
+    for (let index = 1; index < WIRE.maxInFlight; index++) {
+      accepted.push(peer.request(WIRE.methods.call, {}, new AbortController().signal));
     }
-    expect(() => peer.request(wire.methods.call, {}, new AbortController().signal)).toThrow(
-      expect.objectContaining({ code: wire.errors.capacity, outcomeUnknown: false }),
+    expect(() => peer.request(WIRE.methods.call, {}, new AbortController().signal)).toThrow(
+      expect.objectContaining({ code: WIRE.errors.capacity, outcomeUnknown: false }),
     );
     for (const frame of frames) {
       if (frame.id) reply(frame.id, true);
     }
     await Promise.all(accepted);
-    const next = peer.request(wire.methods.call, {}, new AbortController().signal);
-    reply(String(wire.maxInFlight + 1), true);
+    const next = peer.request(WIRE.methods.call, {}, new AbortController().signal);
+    reply(String(WIRE.maxInFlight + 1), true);
     await expect(next).resolves.toBe(true);
   });
 });

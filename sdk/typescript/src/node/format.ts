@@ -1,19 +1,19 @@
 import { isIPv6 } from "node:net";
-import { profile } from "./profile.generated.js";
+import { PROFILE } from "./profile.generated.js";
 
 // RFC 2045. The MIMEType class also accepts malformed parameters.
-const mimeToken = /[!#$%&'*+.^_`{|}~\w-]+/.source;
-const mimeEssence = new RegExp(String.raw`^\p{White_Space}*${mimeToken}/${mimeToken}\p{White_Space}*$`, "u");
-const quotedParameter = /"(?:[^"\\\r\n]|\\[^\r\n])*"/.source;
+const MIME_TOKEN = /[!#$%&'*+.^_`{|}~\w-]+/.source;
+const MIME_ESSENCE = new RegExp(String.raw`^\p{White_Space}*${MIME_TOKEN}/${MIME_TOKEN}\p{White_Space}*$`, "u");
+const QUOTED_PARAMETER = /"(?:[^"\\\r\n]|\\[^\r\n])*"/.source;
 
 function mediaType(value: string): boolean {
   const start = value.indexOf(";");
   const essence = start < 0 ? value : value.slice(0, start);
-  if (!mimeEssence.test(essence)) return false;
+  if (!MIME_ESSENCE.test(essence)) return false;
   if (start < 0) return true;
 
   const parameter = new RegExp(
-    String.raw`;\p{White_Space}*(${mimeToken})\p{White_Space}*=\p{White_Space}*(${mimeToken}|${quotedParameter})\p{White_Space}*`,
+    String.raw`;\p{White_Space}*(${MIME_TOKEN})\p{White_Space}*=\p{White_Space}*(${MIME_TOKEN}|${QUOTED_PARAMETER})\p{White_Space}*`,
     "uy",
   );
   const seen = new Map<string, string>();
@@ -36,9 +36,10 @@ function mediaType(value: string): boolean {
 
 // These two only split. A pattern that also checked the text would repeat
 // alternatives, which exhausts the stack on a long data URI.
-const uriSyntax =
+const URI_SYNTAX =
   /^(?<scheme>[a-zA-Z][a-zA-Z0-9+.-]*):(?:\/\/(?<authority>[^/?#]*))?(?<path>[^?#]*)(?:\?(?<query>[^#]*))?(?:#(?<fragment>.*))?$/s;
-const authoritySyntax = /^(?:(?:(?<user>[^@]*)@)?(?:\[(?<ip>[0-9a-fA-F:.]+)\]|(?<name>[^:%]+))(?::(?<port>[0-9]+))?)?$/;
+const AUTHORITY_SYNTAX =
+  /^(?:(?:(?<user>[^@]*)@)?(?:\[(?<ip>[0-9a-fA-F:.]+)\]|(?<name>[^:%]+))(?::(?<port>[0-9]+))?)?$/;
 
 function uriText(delimiters: string): (text: string | undefined) => boolean {
   const refused = new RegExp(
@@ -54,10 +55,10 @@ const uriPath = uriText(":@/");
 const uriQuery = uriText(":@/?");
 
 function resourceURI(value: string): boolean {
-  const uri = uriSyntax.exec(value)?.groups;
+  const uri = URI_SYNTAX.exec(value)?.groups;
   if (!uri?.scheme || !(uri.authority || uri.path)) return false;
   if (!uriPath(uri.path) || !uriQuery(uri.query) || !uriQuery(uri.fragment)) return false;
-  const authority = authoritySyntax.exec(uri.authority ?? "")?.groups;
+  const authority = AUTHORITY_SYNTAX.exec(uri.authority ?? "")?.groups;
   if (!authority || !uriUser(authority.user) || !uriName(authority.name)) return false;
   if ((authority.ip && !isIPv6(authority.ip)) || Number(authority.port) > 65535) return false;
   switch (uri.scheme.toLowerCase()) {
@@ -74,11 +75,11 @@ function resourceURI(value: string): boolean {
   }
 }
 
-const minutesPerHour = 60;
-const hoursPerDay = 24;
-const minutesPerDay = minutesPerHour * hoursPerDay;
-const maximumSecond = 60;
-const twoDigitInteger = /^[0-9]{2}$/;
+const MINUTES_PER_HOUR = 60;
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_DAY = MINUTES_PER_HOUR * HOURS_PER_DAY;
+const MAX_SECOND = 60;
+const TWO_DIGIT_INTEGER = /^[0-9]{2}$/;
 
 function date(value: string): boolean {
   const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(value);
@@ -93,7 +94,7 @@ function date(value: string): boolean {
 }
 
 function clockPart(value: string): number {
-  return twoDigitInteger.test(value) ? Number(value) : Number.NaN;
+  return TWO_DIGIT_INTEGER.test(value) ? Number(value) : Number.NaN;
 }
 
 interface Clock {
@@ -108,11 +109,11 @@ function clock(value: string): Clock | undefined {
   const minute = clockPart(value.slice(3, 5));
   const second = clockPart(value.slice(6, 8));
   return hour >= 0 &&
-    hour < hoursPerDay &&
+    hour < HOURS_PER_DAY &&
     minute >= 0 &&
-    minute < minutesPerHour &&
+    minute < MINUTES_PER_HOUR &&
     second >= 0 &&
-    second <= maximumSecond
+    second <= MAX_SECOND
     ? { hour, minute, second }
     : undefined;
 }
@@ -122,8 +123,8 @@ function zoneOffset(zone: string): number | undefined {
   if (zone.length !== 6 || (zone[0] !== "+" && zone[0] !== "-") || zone[3] !== ":") return undefined;
   const hour = clockPart(zone.slice(1, 3));
   const minute = clockPart(zone.slice(4, 6));
-  if (!(hour >= 0 && hour < hoursPerDay) || !(minute >= 0 && minute < minutesPerHour)) return undefined;
-  const offset = hour * minutesPerHour + minute;
+  if (!(hour >= 0 && hour < HOURS_PER_DAY) || !(minute >= 0 && minute < MINUTES_PER_HOUR)) return undefined;
+  const offset = hour * MINUTES_PER_HOUR + minute;
   return zone[0] === "-" ? offset : -offset;
 }
 
@@ -135,8 +136,8 @@ function time(value: string): boolean {
   if (zone.startsWith(".")) return false;
   const offset = zoneOffset(zone);
   if (offset === undefined) return false;
-  const utcMinute = (parts.hour * minutesPerHour + parts.minute + offset + minutesPerDay) % minutesPerDay;
-  return parts.second < maximumSecond || utcMinute === minutesPerDay - 1;
+  const utcMinute = (parts.hour * MINUTES_PER_HOUR + parts.minute + offset + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  return parts.second < MAX_SECOND || utcMinute === MINUTES_PER_DAY - 1;
 }
 
 function pointer(value: string): boolean {
@@ -147,9 +148,9 @@ function pointer(value: string): boolean {
   return true;
 }
 
-type Format = keyof typeof profile.formats;
-const formats = Object.keys(profile.formats) as Format[];
-const predicates: Record<Format, (text: string) => boolean> = {
+type Format = keyof typeof PROFILE.formats;
+const FORMATS = Object.keys(PROFILE.formats) as Format[];
+const PREDICATES: Record<Format, (text: string) => boolean> = {
   base64: (value) => value.length % 4 === 0 && /^[a-zA-Z0-9+/]*={0,2}$/.test(value),
   mediaType,
   resourceUri: resourceURI,
@@ -168,8 +169,8 @@ const predicates: Record<Format, (text: string) => boolean> = {
 };
 
 export function compileFormat(name: unknown): (value: unknown) => boolean {
-  const key = formats.find((key) => profile.formats[key] === name);
+  const key = FORMATS.find((key) => PROFILE.formats[key] === name);
   if (key === undefined) throw new Error(`the schema format ${JSON.stringify(name)} is not supported`);
-  const accepts = predicates[key];
+  const accepts = PREDICATES[key];
   return (value) => typeof value !== "string" || accepts(value);
 }

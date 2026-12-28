@@ -8,7 +8,7 @@ import { Window } from "happy-dom";
 import { build } from "vite";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
-const actionTimeoutMilliseconds = 5_000;
+const ACTION_TIMEOUT_MILLISECONDS = 5_000;
 
 async function withApplication(t, intercept, inspect) {
   const bundle = await build({ root, logLevel: "silent", build: { write: false } });
@@ -43,7 +43,7 @@ async function withApplication(t, intercept, inspect) {
   }
   async function click(id) {
     element(id).click();
-    const deadline = Date.now() + actionTimeoutMilliseconds;
+    const deadline = Date.now() + ACTION_TIMEOUT_MILLISECONDS;
     while (element(id).disabled) {
       if (Date.now() > deadline) throw new Error(`action did not settle: ${id}`);
       await setImmediate();
@@ -111,7 +111,7 @@ async function withApplication(t, intercept, inspect) {
 }
 
 async function until(predicate, message) {
-  const deadline = Date.now() + actionTimeoutMilliseconds;
+  const deadline = Date.now() + ACTION_TIMEOUT_MILLISECONDS;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error(message);
     await setImmediate();

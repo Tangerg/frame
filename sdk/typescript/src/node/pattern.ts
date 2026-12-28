@@ -1,7 +1,7 @@
-import { profile } from "./profile.generated.js";
+import { PROFILE } from "./profile.generated.js";
 import { exceeded, PORTABLE_LIMITS } from "./limits.js";
 
-const syntax = profile.pattern;
+const SYNTAX = PROFILE.pattern;
 
 export function compilePattern(source: string): RegExp {
   if (Buffer.byteLength(source) > PORTABLE_LIMITS.maxPatternBytes) {
@@ -39,12 +39,12 @@ class PatternTranslator {
       this.#closeClass();
     } else if (this.#inClass) {
       this.#classCharacter(char);
-    } else if (syntax.variableWidth.includes(char)) {
+    } else if (SYNTAX.variableWidth.includes(char)) {
       throw new Error(`the pattern uses ${char}, but each of its parts must have a fixed length`);
     } else if (char === "{") {
       this.#repetition();
     } else {
-      this.#expression += char === "." ? syntax.dot : char;
+      this.#expression += char === "." ? SYNTAX.dot : char;
     }
   }
 
@@ -57,12 +57,12 @@ class PatternTranslator {
     const position = this.#index;
     const name = this.#source[this.#index++];
     if (name === undefined) throw new Error("the pattern ends with an incomplete escape");
-    const escape = syntax.escapes.find((candidate) => candidate.name === name);
+    const escape = SYNTAX.escapes.find((candidate) => candidate.name === name);
     if (escape) {
       this.#publishedEscape(escape, position);
     } else if (name === "x") {
       this.#hexEscape();
-    } else if (syntax.literalEscapes.includes(name) || (this.#inClass && name === "-")) {
+    } else if (SYNTAX.literalEscapes.includes(name) || (this.#inClass && name === "-")) {
       this.#expression += "\\" + name;
     } else {
       throw this.#unsupported(name);
@@ -70,7 +70,7 @@ class PatternTranslator {
     if (this.#inClass) this.#classAtoms++;
   }
 
-  #publishedEscape(escape: (typeof syntax.escapes)[number], position: number): void {
+  #publishedEscape(escape: (typeof SYNTAX.escapes)[number], position: number): void {
     if (this.#inClass && escape.atom === "set" && this.#rangeEndpoint(position)) {
       throw new Error(`\\${escape.name} cannot be the end of a range in the pattern`);
     }
@@ -87,12 +87,12 @@ class PatternTranslator {
   }
 
   #hexEscape(): void {
-    const hex = this.#source.slice(this.#index, this.#index + syntax.hexWidth);
-    if (hex.length !== syntax.hexWidth || !/^[0-9a-fA-F]+$/.test(hex)) {
-      throw new Error(`\\x in the pattern needs ${syntax.hexWidth} hexadecimal digits`);
+    const hex = this.#source.slice(this.#index, this.#index + SYNTAX.hexWidth);
+    if (hex.length !== SYNTAX.hexWidth || !/^[0-9a-fA-F]+$/.test(hex)) {
+      throw new Error(`\\x in the pattern needs ${SYNTAX.hexWidth} hexadecimal digits`);
     }
     this.#expression += "\\x" + hex;
-    this.#index += syntax.hexWidth;
+    this.#index += SYNTAX.hexWidth;
   }
 
   #openClass(): void {

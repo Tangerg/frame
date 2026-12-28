@@ -18,7 +18,7 @@ import {
 import { PROTOCOL, exactFields } from "./contract.js";
 import { Peer } from "./peer.js";
 import { PORTABLE_LIMITS } from "./limits.js";
-import { decodeMessage, PROCESS_PROTOCOL, wire } from "./profile.generated.js";
+import { decodeMessage, PROCESS_PROTOCOL, WIRE } from "./profile.generated.js";
 
 import { connectUnit, serviceBinding, silent, type HostDispatch } from "./session.test.fixture.js";
 
@@ -71,7 +71,7 @@ describe("local process author", () => {
         },
         { numbers: [{ handle: "host-numbers" }] },
       ),
-    ).rejects.toMatchObject({ code: wire.errors.invalid, outcomeUnknown: false });
+    ).rejects.toMatchObject({ code: WIRE.errors.invalid, outcomeUnknown: false });
     expect(prepared).toBe(false);
   });
 
@@ -129,14 +129,14 @@ describe("local process author", () => {
           },
           { numbers: [grant] },
         ),
-      ).rejects.toMatchObject({ code: wire.errors.contract, outcomeUnknown: false });
+      ).rejects.toMatchObject({ code: WIRE.errors.contract, outcomeUnknown: false });
     }
     expect(prepared).toBe(false);
   });
 
   it("does not start a unit whose setup returns an undeclared export", async () => {
     const unit = { id: "generous", imports: {}, exports: {}, setup: () => ({ other: {} }) };
-    await expect(connectUnit(unit)).rejects.toMatchObject({ code: wire.errors.unknown });
+    await expect(connectUnit(unit)).rejects.toMatchObject({ code: WIRE.errors.unknown });
   });
 
   it("keeps a captured setup method on its original class instance", async () => {
@@ -196,7 +196,7 @@ describe("local process author", () => {
       result: { exports: { numbers: numbers.identity }, unit: "counter", maxFrameBytes: 8192 },
     });
     request("activate", {});
-    expect(await next()).toMatchObject({ error: { code: wire.errors.invalid } });
+    expect(await next()).toMatchObject({ error: { code: WIRE.errors.invalid } });
     request("prepare", { imports: {} });
     expect(await next()).toMatchObject({ result: true });
     request("activate", {});
@@ -215,8 +215,8 @@ describe("local process author", () => {
     const input = new PassThrough(),
       output = new PassThrough();
     const run = serve({ id: "empty", imports: {}, exports: {}, setup: () => ({}) }, { input, output });
-    input.write(Buffer.alloc(wire.maxFrameBytes, 32));
-    await expect(run).rejects.toThrow(`has more than ${wire.maxFrameBytes} bytes`);
+    input.write(Buffer.alloc(WIRE.maxFrameBytes, 32));
+    await expect(run).rejects.toThrow(`has more than ${WIRE.maxFrameBytes} bytes`);
   });
 });
 
@@ -249,15 +249,15 @@ describe("process outcome evidence", () => {
       peer = new Peer(input, output, silent);
     const reason = new Error("stopped");
     expect(() => peer.request("call", {}, AbortSignal.abort(reason))).toThrow(
-      expect.objectContaining({ code: wire.errors.cancelled, cause: reason, outcomeUnknown: false }),
+      expect.objectContaining({ code: WIRE.errors.cancelled, cause: reason, outcomeUnknown: false }),
     );
     const controller = new AbortController();
     const original = peer.request("call", {}, controller.signal);
     controller.abort(reason);
-    await expect(original).rejects.toMatchObject({ code: wire.errors.cancelled, cause: reason, outcomeUnknown: true });
+    await expect(original).rejects.toMatchObject({ code: WIRE.errors.cancelled, cause: reason, outcomeUnknown: true });
     const second = peer.request("call", {}, new AbortController().signal);
     peer.stop(reason);
-    await expect(second).rejects.toMatchObject({ code: wire.errors.unknown, cause: reason, outcomeUnknown: true });
+    await expect(second).rejects.toMatchObject({ code: WIRE.errors.unknown, cause: reason, outcomeUnknown: true });
   });
 
   it("refuses an excess concurrent request while preserving the live session", async () => {
@@ -274,16 +274,16 @@ describe("process outcome evidence", () => {
       await wait;
       return true;
     });
-    for (let id = 1; id <= wire.maxInFlight + 1; id++) {
+    for (let id = 1; id <= WIRE.maxInFlight + 1; id++) {
       input.write(JSON.stringify({ id: String(id), method: "test", params: {} }) + "\n");
     }
     const refused = JSON.parse((await lines.next()).value!);
-    expect(refused).toMatchObject({ id: String(wire.maxInFlight + 1), error: { code: wire.errors.capacity } });
+    expect(refused).toMatchObject({ id: String(WIRE.maxInFlight + 1), error: { code: WIRE.errors.capacity } });
     release();
-    for (let i = 0; i < wire.maxInFlight; i++) {
+    for (let i = 0; i < WIRE.maxInFlight; i++) {
       expect(JSON.parse((await lines.next()).value!).result).toBe(true);
     }
-    input.write(JSON.stringify({ id: String(wire.maxInFlight + 2), method: "test", params: {} }) + "\n");
+    input.write(JSON.stringify({ id: String(WIRE.maxInFlight + 2), method: "test", params: {} }) + "\n");
     expect(JSON.parse((await lines.next()).value!).result).toBe(true);
     input.end();
     await run;
@@ -319,7 +319,7 @@ it("dispatches composed methods with their admitted handler table as receiver", 
   source.part = () => "replacement must not run";
   expect(
     await peer.request(
-      wire.methods.call,
+      WIRE.methods.call,
       { handle: "composing", member: "whole", input: "kept" },
       new AbortController().signal,
     ),
@@ -346,9 +346,9 @@ it("joins an imported stream's local consumer before unit cleanup", async () => 
     },
     serviceBinding("numbers", numbers),
     async (host, method, params, signal) => {
-      expect(method).toBe(wire.methods.call);
+      expect(method).toBe(WIRE.methods.call);
       exactFields(params, ["handle", "member", "input", "stream"]);
-      await host.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal);
+      await host.request(WIRE.methods.chunk, { stream: params.stream, value: params.input }, signal);
       return params.input;
     },
   );
@@ -361,7 +361,7 @@ it("joins an imported stream's local consumer before unit cleanup", async () => 
   const cancelled = expect(calling).rejects.toMatchObject({ outcomeUnknown: true });
   await started.promise;
   let closed = false;
-  const closing = peer.request(wire.methods.close, {}, new AbortController().signal).then((result) => {
+  const closing = peer.request(WIRE.methods.close, {}, new AbortController().signal).then((result) => {
     closed = true;
     return result;
   });
@@ -411,11 +411,11 @@ describe("query and command invocation identity", () => {
       },
       serviceBinding("operations", operations),
       async (peer, method, params, signal) => {
-        expect(method).toBe(wire.methods.call);
+        expect(method).toBe(WIRE.methods.call);
         exactFields(params, ["handle", "member", "input"], ["stream", "commandID"]);
         requests.push(params);
         if (params.stream) {
-          await peer.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal);
+          await peer.request(WIRE.methods.chunk, { stream: params.stream, value: params.input }, signal);
         }
         return params.input;
       },
@@ -481,7 +481,7 @@ describe("query and command invocation identity", () => {
       },
       {},
       async (_peer, method, params) => {
-        expect(method).toBe(wire.methods.chunk);
+        expect(method).toBe(WIRE.methods.chunk);
         exactFields(params, ["stream", "value"]);
         chunks.push(params.value);
         return true;
@@ -489,26 +489,26 @@ describe("query and command invocation identity", () => {
     );
     const invoke = (member: string, commandID: unknown, stream?: string) =>
       host.request(
-        wire.methods.call,
+        WIRE.methods.call,
         { handle: "operations", member, input: 1, commandID, stream },
         new AbortController().signal,
       );
     for (const commandID of [null, 1]) {
       await expect(invoke("change", commandID)).rejects.toMatchObject({
-        code: wire.errors.invalid,
+        code: WIRE.errors.invalid,
         outcomeUnknown: false,
       });
     }
     for (const commandID of [undefined, "", "a".repeat(PORTABLE_LIMITS.maxCommandIDCharacters + 1)]) {
       await expect(invoke("change", commandID)).rejects.toMatchObject({
-        code: wire.errors.contract,
+        code: WIRE.errors.contract,
         outcomeUnknown: false,
       });
     }
-    await expect(invoke("read", null)).rejects.toMatchObject({ code: wire.errors.invalid, outcomeUnknown: false });
+    await expect(invoke("read", null)).rejects.toMatchObject({ code: WIRE.errors.invalid, outcomeUnknown: false });
     for (const commandID of ["", "not-a-query"]) {
       await expect(invoke("read", commandID)).rejects.toMatchObject({
-        code: wire.errors.contract,
+        code: WIRE.errors.contract,
         outcomeUnknown: false,
       });
     }
@@ -587,7 +587,7 @@ describe("calling-owner evidence", () => {
     );
     const invoke = (invocation: unknown) =>
       host.request(
-        wire.methods.call,
+        WIRE.methods.call,
         { handle: "operations", member: "read", input: 1, invocation },
         new AbortController().signal,
       );
@@ -600,7 +600,7 @@ describe("calling-owner evidence", () => {
       { ...owner, parent: null },
       { ...owner, origin: 7 },
     ]) {
-      await expect(invoke(forged)).rejects.toMatchObject({ code: wire.errors.invalid, outcomeUnknown: false });
+      await expect(invoke(forged)).rejects.toMatchObject({ code: WIRE.errors.invalid, outcomeUnknown: false });
     }
     expect(received).toEqual([owner, undefined]);
   });
@@ -635,7 +635,7 @@ describe("business refusals", () => {
     );
     const reserve = () =>
       host.request(
-        wire.methods.call,
+        WIRE.methods.call,
         { handle: "seats", member: "reserve", input: 1, commandID: "reservation" },
         new AbortController().signal,
       );
@@ -644,7 +644,7 @@ describe("business refusals", () => {
     await expect(refused).rejects.toBeInstanceOf(Refusal);
     await expect(refused).rejects.toMatchObject({ code: "quota_exhausted", message: "no seats remain" });
     failure = new Error("store unavailable");
-    await expect(reserve()).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    await expect(reserve()).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
   });
 
   it("is relayed to a caller unchanged", async () => {
@@ -685,7 +685,7 @@ describe("stream delivery ownership", () => {
     }
     const client = await connectNumbers("class-consumer", async (peer, _method, params, signal) => {
       exactFields(params, ["handle", "member", "input", "stream"]);
-      await peer.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal);
+      await peer.request(WIRE.methods.chunk, { stream: params.stream, value: params.input }, signal);
       return params.input;
     });
     const options = new Options();
@@ -696,9 +696,9 @@ describe("stream delivery ownership", () => {
   it("retains consumer rejection when the remote producer ignores the failed acknowledgement", async () => {
     const failure = new Error("original consumer rejected the chunk");
     const client = await connectNumbers("consumer", async (peer, method, params, signal) => {
-      expect(method).toBe(wire.methods.call);
+      expect(method).toBe(WIRE.methods.call);
       exactFields(params, ["handle", "member", "input", "stream"]);
-      await peer.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal).catch(() => {});
+      await peer.request(WIRE.methods.chunk, { stream: params.stream, value: params.input }, signal).catch(() => {});
       return params.input;
     });
     await expect(
@@ -714,7 +714,7 @@ describe("stream delivery ownership", () => {
     const failure = new Error("consumer failed");
     const client = await connectNumbers("failed-diagnostic", async (peer, _method, params, signal) => {
       exactFields(params, ["handle", "member", "input", "stream"]);
-      await peer.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal).catch(() => {});
+      await peer.request(WIRE.methods.chunk, { stream: params.stream, value: params.input }, signal).catch(() => {});
       return params.input;
     });
     const result = await client
@@ -790,7 +790,7 @@ describe("stream delivery ownership", () => {
     let consumed = false;
     const client = await connectNumbers("consumer", async (peer, _method, params, signal) => {
       exactFields(params, ["handle", "member", "input", "stream"]);
-      void peer.request(wire.methods.chunk, { stream: params.stream, value: params.input }, signal).catch(() => {});
+      void peer.request(WIRE.methods.chunk, { stream: params.stream, value: params.input }, signal).catch(() => {});
       await entered.promise;
       final.resolve();
       return params.input;
@@ -841,16 +841,16 @@ describe("stream delivery ownership", () => {
       },
       {},
       async () => {
-        throw new ProcessError(wire.errors.contract, "consumer rejected the chunk");
+        throw new ProcessError(WIRE.errors.contract, "consumer rejected the chunk");
       },
     );
     await expect(
       host.request(
-        wire.methods.call,
+        WIRE.methods.call,
         { handle: "numbers", member: "count", input: 7, stream: "original-stream" },
         new AbortController().signal,
       ),
-    ).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    ).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
   });
 
   it("settles a producer that drops a failed delivery and denies its late emit", async () => {
@@ -881,19 +881,19 @@ describe("stream delivery ownership", () => {
       },
       {},
       async () => {
-        throw new ProcessError(wire.errors.contract, "consumer rejected the chunk");
+        throw new ProcessError(WIRE.errors.contract, "consumer rejected the chunk");
       },
     );
     for (const input of [1, 2]) {
       await expect(
         host.request(
-          wire.methods.call,
+          WIRE.methods.call,
           { handle: "numbers", member: "count", input, stream: "original-stream" },
           new AbortController().signal,
         ),
-      ).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+      ).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
     }
-    await expect(late).rejects.toMatchObject({ code: wire.errors.closed, outcomeUnknown: false });
+    await expect(late).rejects.toMatchObject({ code: WIRE.errors.closed, outcomeUnknown: false });
   });
 
   it("joins an unawaited producer delivery and denies escaped emitters", async () => {
@@ -932,37 +932,37 @@ describe("stream delivery ownership", () => {
     );
     const request = (input: number) =>
       host.request(
-        wire.methods.call,
+        WIRE.methods.call,
         { handle: "numbers", member: "count", input, stream: "original-stream" },
         new AbortController().signal,
       );
     await expect(request(1)).rejects.toMatchObject({ outcomeUnknown: true });
     expect(await request(2)).toBe(2);
-    await expect(emitLater()).rejects.toMatchObject({ code: wire.errors.closed, outcomeUnknown: false });
+    await expect(emitLater()).rejects.toMatchObject({ code: WIRE.errors.closed, outcomeUnknown: false });
     expect(chunks).toBe(1);
   });
 });
 
 describe("post-dispatch failure evidence", () => {
-  it.each([wire.methods.prepare, wire.methods.activate])(
+  it.each([WIRE.methods.prepare, WIRE.methods.activate])(
     "%s cannot turn an author error into a pre-dispatch refusal",
     async (phase) => {
       let entered = 0;
       const fail = () => {
         entered++;
-        throw new ProcessError(wire.errors.closed, "original callback failed");
+        throw new ProcessError(WIRE.errors.closed, "original callback failed");
       };
       const unit: ProcessUnit<{}, {}> = {
         id: "lifecycle-failure",
         imports: {},
         exports: {},
         setup({ onActivate }) {
-          if (phase === wire.methods.prepare) fail();
+          if (phase === WIRE.methods.prepare) fail();
           onActivate(fail);
           return {};
         },
       };
-      await expect(connectUnit(unit)).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+      await expect(connectUnit(unit)).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
       expect(entered).toBe(1);
     },
   );
@@ -976,9 +976,9 @@ describe("post-dispatch failure evidence", () => {
   });
 
   it.each([
-    { code: wire.errors.cancelled, outcome: undefined },
-    { code: wire.errors.contract, outcome: undefined },
-    { code: wire.errors.contract, outcome: "unknown" as const },
+    { code: WIRE.errors.cancelled, outcome: undefined },
+    { code: WIRE.errors.contract, outcome: undefined },
+    { code: WIRE.errors.contract, outcome: "unknown" as const },
   ])(
     "does not classify handler error $code with outcome $outcome as non-dispatch after an effect",
     async ({ code, outcome }) => {
@@ -1000,23 +1000,23 @@ describe("post-dispatch failure evidence", () => {
       });
       await expect(
         host.request(
-          wire.methods.call,
+          WIRE.methods.call,
           { handle: "commands", member: "change", commandID: "original-change", input: 1 },
           new AbortController().signal,
         ),
       ).rejects.toMatchObject({
-        code: code === wire.errors.cancelled ? code : wire.errors.unknown,
+        code: code === WIRE.errors.cancelled ? code : WIRE.errors.unknown,
         outcomeUnknown: true,
       });
       expect(effects).toBe(1);
       await expect(
         host.request(
-          wire.methods.call,
+          WIRE.methods.call,
           { handle: "commands", member: "change", commandID: "original-change", input: "invalid" },
           new AbortController().signal,
         ),
       ).rejects.toMatchObject({
-        code: wire.errors.contract,
+        code: WIRE.errors.contract,
         message: 'input of method change: the value does not satisfy "type": "integer"',
         outcomeUnknown: false,
       });
@@ -1030,8 +1030,8 @@ describe("post-dispatch failure evidence", () => {
     const peer = new Peer(input, output, silent);
     peer.limit(64);
     const controller = new AbortController();
-    expect(() => peer.request(wire.methods.call, { input: "a".repeat(128) }, controller.signal)).toThrow(
-      expect.objectContaining({ code: wire.errors.capacity, outcomeUnknown: false }),
+    expect(() => peer.request(WIRE.methods.call, { input: "a".repeat(128) }, controller.signal)).toThrow(
+      expect.objectContaining({ code: WIRE.errors.capacity, outcomeUnknown: false }),
     );
     controller.abort(new Error("too late"));
     expect(output.readableLength).toBe(0);
@@ -1049,8 +1049,8 @@ describe("post-dispatch failure evidence", () => {
       }
       return "confirmed";
     });
-    input.write(JSON.stringify({ id: "1", method: wire.methods.call, params: {} }) + "\n");
-    input.write(JSON.stringify({ method: wire.methods.cancel, params: { id: "1" } }) + "\n");
+    input.write(JSON.stringify({ id: "1", method: WIRE.methods.call, params: {} }) + "\n");
+    input.write(JSON.stringify({ method: WIRE.methods.cancel, params: { id: "1" } }) + "\n");
     expect(JSON.parse((await lines.next()).value!)).toEqual({ id: "1", result: "confirmed" });
     input.end();
     await run;

@@ -8,9 +8,9 @@ const [outputDirectory, ...extra] = process.argv.slice(2);
 if (extra.length !== 0) throw new Error("usage: node build.mjs [output-directory]");
 const output = outputDirectory ? resolve(outputDirectory) : join(directory, "dist");
 await mkdir(output, { recursive: true });
-const moduleEntry = "plugin.mjs";
+const MODULE_ENTRY = "plugin.mjs";
 for (const [entry, file] of [
-  ["plugins.ts", moduleEntry],
+  ["plugins.ts", MODULE_ENTRY],
   ["client.ts", "client.mjs"],
 ]) {
   await build({
@@ -25,16 +25,16 @@ for (const [entry, file] of [
     },
   });
 }
-const { units } = await import(pathToFileURL(join(output, moduleEntry)).href);
+const { units } = await import(pathToFileURL(join(output, MODULE_ENTRY)).href);
 const { name, version } = JSON.parse(await readFile(join(directory, "package.json"), "utf8"));
 const manifest = {
   package: name,
   version,
-  artifacts: [{ path: moduleEntry }],
+  artifacts: [{ path: MODULE_ENTRY }],
   units: units.map((unit) => ({
     id: unit.id,
     profile: "browser-js",
-    module: { entry: moduleEntry },
+    module: { entry: MODULE_ENTRY },
     imports: Object.entries(unit.imports).map(([slot, { contract, optional }]) => ({
       slot,
       contract: contract.ref,

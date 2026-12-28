@@ -18,10 +18,10 @@ import {
 import { Peer, ProcessError, type ProcessErrorCode } from "./peer.js";
 import { StreamCall } from "./stream.js";
 import { type Activation, type Exports, type Imported, type Imports, type CapturedUnit } from "./unit.js";
-import { ACKNOWLEDGED, decodeMessage, PROCESS_PROTOCOL, startup, wire, type Messages } from "./profile.generated.js";
+import { ACKNOWLEDGED, decodeMessage, PROCESS_PROTOCOL, STARTUP, WIRE, type Messages } from "./profile.generated.js";
 
-type Stage = typeof startup.prepare | typeof startup.activate;
-type Phase = typeof startup.initial | Stage[keyof Stage];
+type Stage = typeof STARTUP.prepare | typeof STARTUP.activate;
+type Phase = typeof STARTUP.initial | Stage[keyof Stage];
 type Handler = (input: unknown, context: CallContext<unknown>) => Awaitable<unknown>;
 
 function refusing<T>(code: ProcessErrorCode, read: () => T): T {
@@ -33,7 +33,7 @@ function refusing<T>(code: ProcessErrorCode, read: () => T): T {
 }
 
 function decodeRequest<T>(read: () => T): T {
-  return refusing(wire.errors.invalid, read);
+  return refusing(WIRE.errors.invalid, read);
 }
 
 function provides(service: ServiceContract, { handle, source, valueContract }: Messages["grant"]): boolean {
@@ -67,7 +67,7 @@ function admitReply(method: Method, result: unknown): unknown {
 export class Instance<I extends Imports, E extends Exports> {
   readonly lifetime: Lifetime;
   readonly #streams = new Map<string, (chunk: unknown, wait: AbortSignal) => Promise<void>>();
-  #phase: Phase = startup.initial;
+  #phase: Phase = STARTUP.initial;
   #activate?: (work: Activation) => Awaitable<void>;
   #exports: Readonly<Record<string, Record<string, Handler>>> = Object.freeze({});
   constructor(
@@ -78,13 +78,13 @@ export class Instance<I extends Imports, E extends Exports> {
   }
 
   #expect(problem: string, ...expected: readonly Phase[]): void {
-    if (this.lifetime.closing || !expected.includes(this.#phase)) throw new ProcessError(wire.errors.closed, problem);
+    if (this.lifetime.closing || !expected.includes(this.#phase)) throw new ProcessError(WIRE.errors.closed, problem);
   }
 
   #transition(before: Phase, after: Phase): void {
-    if (this.lifetime.closing) throw new ProcessError(wire.errors.closed, "the unit is closing");
+    if (this.lifetime.closing) throw new ProcessError(WIRE.errors.closed, "the unit is closing");
     if (this.#phase !== before) {
-      throw new ProcessError(wire.errors.invalid, "hello, prepare and activate are accepted once and in this order");
+      throw new ProcessError(WIRE.errors.invalid, "hello, prepare and activate are accepted once and in this order");
     }
     this.#phase = after;
   }
@@ -106,8 +106,8 @@ export class Instance<I extends Imports, E extends Exports> {
   async #request(handle: string, method: Method, input: unknown, options: RequestOptions): Promise<unknown> {
     this.#expect(
       "a unit can call its imports only while it is active",
-      startup.activate.running,
-      startup.activate.complete,
+      STARTUP.activate.running,
+      STARTUP.activate.complete,
     );
     const { name } = method.descriptor;
     const { commandID, signal: wait, onChunk, invocation: evidence } = options;
@@ -116,7 +116,7 @@ export class Instance<I extends Imports, E extends Exports> {
     const signal = wait === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, wait]);
     const invoke = async (active: AbortSignal, stream?: string) => {
       const result = await this.peer.request(
-        wire.methods.call,
+        WIRE.methods.call,
         { handle, member: name, input: captured, stream, commandID, invocation } satisfies Messages["call"],
         active,
       );
@@ -154,24 +154,24 @@ export class Instance<I extends Imports, E extends Exports> {
     const [offered, declared] = [Object.keys(raw).length, Object.keys(this.unit.imports).length];
     if (offered !== declared) {
       throw new ProcessError(
-        wire.errors.contract,
+        WIRE.errors.contract,
         `the Host offers ${offered} imports, but the unit declares ${declared}`,
       );
     }
     const values: Record<string, unknown> = Object.create(null);
     for (const [slot, { contract: service, cardinality: mode }] of Object.entries(this.unit.imports)) {
       const bindings = Object.hasOwn(raw, slot) && raw[slot];
-      if (!bindings) throw new ProcessError(wire.errors.contract, `the Host does not offer import ${slot}`);
+      if (!bindings) throw new ProcessError(WIRE.errors.contract, `the Host does not offer import ${slot}`);
       if ((mode === "one" && bindings.length !== 1) || (mode === "optional" && bindings.length > 1)) {
         throw new ProcessError(
-          wire.errors.contract,
+          WIRE.errors.contract,
           `the Host offers ${bindings.length} providers for import ${slot}, which takes ${mode === "one" ? "one" : "at most one"}`,
         );
       }
       const clients = bindings.map((grant) => {
         if (!provides(service, grant)) {
           throw new ProcessError(
-            wire.errors.contract,
+            WIRE.errors.contract,
             `the Host offers a provider for import ${slot} that does not have contract ${service.descriptor.reference}`,
           );
         }
@@ -188,20 +188,20 @@ export class Instance<I extends Imports, E extends Exports> {
 
   async dispatch(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     switch (method) {
-      case wire.methods.hello:
+      case WIRE.methods.hello:
         return this.#hello(params);
-      case wire.methods.prepare:
+      case WIRE.methods.prepare:
         return this.#prepare(params, signal);
-      case wire.methods.activate:
+      case WIRE.methods.activate:
         return this.#activateUnit(params, signal);
-      case wire.methods.close:
+      case WIRE.methods.close:
         return this.#close(params, signal);
-      case wire.methods.chunk:
+      case WIRE.methods.chunk:
         return this.#chunk(params, signal);
-      case wire.methods.call:
+      case WIRE.methods.call:
         return this.#call(params, signal);
       default:
-        throw new ProcessError(wire.errors.invalid, `there is no method ${method}`);
+        throw new ProcessError(WIRE.errors.invalid, `there is no method ${method}`);
     }
   }
 
@@ -209,19 +209,19 @@ export class Instance<I extends Imports, E extends Exports> {
     const { protocol, maxFrameBytes: offered } = decodeRequest(() => decodeMessage("hello", params));
     if (protocol !== PROCESS_PROTOCOL) {
       throw new ProcessError(
-        wire.errors.contract,
+        WIRE.errors.contract,
         "the Host and the plugin were built with different versions of the process protocol",
       );
     }
     if (compareJSONNumbers(offered, 0) <= 0) {
       throw new ProcessError(
-        wire.errors.contract,
+        WIRE.errors.contract,
         `maxFrameBytes is ${jsonNumberLiteral(offered)}; it must be positive`,
       );
     }
     const maxFrameBytes =
-      compareJSONNumbers(offered, wire.maxFrameBytes) > 0 ? wire.maxFrameBytes : projectNumber(offered);
-    this.#transition(startup.initial, startup.prepare.before);
+      compareJSONNumbers(offered, WIRE.maxFrameBytes) > 0 ? WIRE.maxFrameBytes : projectNumber(offered);
+    this.#transition(STARTUP.initial, STARTUP.prepare.before);
     this.peer.limit(maxFrameBytes);
     return {
       protocol: PROCESS_PROTOCOL,
@@ -237,7 +237,7 @@ export class Instance<I extends Imports, E extends Exports> {
       return this.lifetime.withWork(work);
     } catch (cause) {
       if (cause instanceof FrameError && (cause.code === "closed" || cause.code === "capacity")) {
-        throw new ProcessError(wire.errors[cause.code], cause.message, { cause });
+        throw new ProcessError(WIRE.errors[cause.code], cause.message, { cause });
       }
       throw cause;
     }
@@ -261,12 +261,12 @@ export class Instance<I extends Imports, E extends Exports> {
 
   #prepare(params: unknown, signal: AbortSignal) {
     const imports = this.#imports(decodeRequest(() => decodeMessage("preparation", params)).imports);
-    return this.#advance(startup.prepare, signal, async () => {
+    return this.#advance(STARTUP.prepare, signal, async () => {
       const handlers = await this.unit.setup({
         imports,
         lifetime: this.lifetime,
         onActivate: (start) => {
-          this.#expect("onActivate can only be called during setup", startup.prepare.running);
+          this.#expect("onActivate can only be called during setup", STARTUP.prepare.running);
           if (this.#activate) throw new TypeError("onActivate can only be called once");
           this.#activate = start;
         },
@@ -283,15 +283,15 @@ export class Instance<I extends Imports, E extends Exports> {
 
   #activateUnit(params: unknown, signal: AbortSignal) {
     decodeRequest(() => exactFields(params, []));
-    return this.#advance(startup.activate, signal, () => {
+    return this.#advance(STARTUP.activate, signal, () => {
       const activate = this.#activate;
       this.#activate = undefined;
       return activate?.({
         start: (job) => {
           this.#expect(
             "background work can start only while the unit is active",
-            startup.activate.running,
-            startup.activate.complete,
+            STARTUP.activate.running,
+            STARTUP.activate.complete,
           );
           void this.lifetime.run(job).catch((cause) => {
             if (this.lifetime.signal.aborted) return;
@@ -314,18 +314,18 @@ export class Instance<I extends Imports, E extends Exports> {
     const { stream, value } = decodeRequest(() => decodeMessage("chunk", params));
     const receive = this.#streams.get(stream);
     if (!receive) {
-      throw new ProcessError(wire.errors.contract, "no running call receives chunks under this stream token");
+      throw new ProcessError(WIRE.errors.contract, "no running call receives chunks under this stream token");
     }
     await receive(value, signal);
     return ACKNOWLEDGED;
   }
 
   #boundCall(raw: unknown) {
-    this.#expect("the unit is not active", startup.activate.complete);
+    this.#expect("the unit is not active", STARTUP.activate.complete);
     const params = decodeRequest(() => decodeMessage("call", raw));
     const { handle, member, commandID, stream, invocation: evidence } = params;
     const invocation = evidence && decodeRequest(() => freezeInvocation(evidence));
-    return refusing(wire.errors.contract, () => {
+    return refusing(WIRE.errors.contract, () => {
       if (!Object.hasOwn(this.#exports, handle)) throw new TypeError("the handle does not belong to a service");
       const operation = this.unit.exports[handle]!.method(member);
       const receiver = this.#exports[handle]!;
@@ -362,7 +362,7 @@ export class Instance<I extends Imports, E extends Exports> {
               const captured = operation.admitChunk!(chunk);
               if (
                 (await this.peer.request(
-                  wire.methods.chunk,
+                  WIRE.methods.chunk,
                   { stream, value: captured } satisfies Messages["chunk"],
                   delivery,
                 )) !== ACKNOWLEDGED

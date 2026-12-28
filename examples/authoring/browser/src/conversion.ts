@@ -4,10 +4,10 @@ import { select, type Use } from "@frame/runtime/browser";
 import type { AcquireRequest, Snapshot } from "@frame/runtime/protocol";
 import type { Query } from "@frame/runtime/browser/author";
 import { decodeWireValue, type Converted, type Diagnostic, type DocumentRef } from "./contracts.generated";
-import { converters, validators, markdownFormat } from "./contracts";
+import { converters, validators, MARKDOWN_FORMAT } from "./contracts";
 
-const markdownSelectionRule = "author.markdown/1";
-const validationOrderRule = "author.validation-order/1";
+const MARKDOWN_SELECTION_RULE = "author.markdown/1";
+const VALIDATION_ORDER_RULE = "author.validation-order/1";
 
 export interface RenderedDocument {
   readonly source: DocumentRef;
@@ -29,19 +29,19 @@ function documentSelections(snapshot: Snapshot): AcquireRequest["selections"] {
   const conversion = select(
     snapshot,
     converters,
-    markdownSelectionRule,
-    (choices) => choices.filter((entry) => entry.metadata.format === markdownFormat).slice(0, 1),
+    MARKDOWN_SELECTION_RULE,
+    (choices) => choices.filter((entry) => entry.metadata.format === MARKDOWN_FORMAT).slice(0, 1),
     (value) => decodeWireValue("ConverterMetadata", value),
   );
   const validation = select(
     snapshot,
     validators,
-    validationOrderRule,
+    VALIDATION_ORDER_RULE,
     (choices) => [...choices].sort((left, right) => compareJSONNumbers(left.metadata.order, right.metadata.order)),
     (value) => decodeWireValue("ValidatorMetadata", value),
   );
   if (conversion.publicationIds.length !== 1 || validation.publicationIds.length === 0) {
-    throw new Error(`activate a converter for ${markdownFormat} and a validator first`);
+    throw new Error(`activate a converter for ${MARKDOWN_FORMAT} and a validator first`);
   }
   return Object.freeze([conversion, validation]);
 }

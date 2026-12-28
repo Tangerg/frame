@@ -1,6 +1,6 @@
 // Code generated from frame/sdk/go and frame/internal/duplex. DO NOT EDIT.
 
-export const profile = {
+export const PROFILE = {
   "conflictCode": "command_conflict",
   "protocol": "io.github.tangerg.frame/portable/1",
   "limits": {
@@ -414,7 +414,7 @@ export const profile = {
   }
 } as const;
 
-export const wire = {
+export const WIRE = {
   "maxFrameBytes": 67108864,
   "maxInFlight": 128,
   "methods": {
@@ -436,7 +436,7 @@ export const wire = {
   }
 } as const;
 
-export const startup = {
+export const STARTUP = {
   "initial": 0,
   "prepare": {
     "before": 1,

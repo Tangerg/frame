@@ -55,20 +55,20 @@ const DEFAULT_LIMITS: LifetimeLimits = Object.freeze({
   tasks: DEFAULT_LIFETIME_WORK,
   resources: DEFAULT_LIFETIME_RESOURCES,
 });
-const maximumLifetimeTextCodeUnits = 1024;
+const MAX_LIFETIME_TEXT_CODE_UNITS = 1024;
 // V8 keeps the call sites of an Error alive, and an AbortSignal keeps its reason.
 const CLOSED_REASON = Object.freeze(new FrameError("closed", "the lifetime is closing"));
 
 function boundedLifetimeText(value: string, subject: string): string {
-  if (typeof value !== "string" || !value.trim() || value.length > maximumLifetimeTextCodeUnits) {
-    throw new TypeError(`${subject} must be a text of 1 to ${maximumLifetimeTextCodeUnits} characters`);
+  if (typeof value !== "string" || !value.trim() || value.length > MAX_LIFETIME_TEXT_CODE_UNITS) {
+    throw new TypeError(`${subject} must be a text of 1 to ${MAX_LIFETIME_TEXT_CODE_UNITS} characters`);
   }
   return value;
 }
 
 function describe(error: unknown): string {
   const text = error instanceof Error || typeof error === "string" ? String(error) : `a thrown ${typeof error}`;
-  return text.slice(0, maximumLifetimeTextCodeUnits);
+  return text.slice(0, MAX_LIFETIME_TEXT_CODE_UNITS);
 }
 
 function abortReason(signal: AbortSignal): unknown {

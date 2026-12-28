@@ -5,12 +5,12 @@ export interface ConnectionFailure {
   readonly message: string;
 }
 
-const maximumFailures = 32;
-const maximumFailureTextLength = 512;
+const MAX_FAILURES = 32;
+const MAX_FAILURE_TEXT_LENGTH = 512;
 
 function failureText(text: string): string {
   // In V8 a slice keeps the whole original string alive.
-  const bytes = new TextEncoder().encode(text.slice(0, maximumFailureTextLength));
+  const bytes = new TextEncoder().encode(text.slice(0, MAX_FAILURE_TEXT_LENGTH));
   return new TextDecoder().decode(bytes);
 }
 
@@ -28,7 +28,7 @@ export class ConnectionFailures {
       error instanceof Error
         ? { name: failureText(error.name), message: failureText(error.message) }
         : { name: "ThrownValue", message: `a thrown ${typeof error}` };
-    if (this.#records.length === maximumFailures) {
+    if (this.#records.length === MAX_FAILURES) {
       this.#records.shift();
       this.#omitted++;
     }

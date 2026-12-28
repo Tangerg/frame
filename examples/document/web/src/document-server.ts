@@ -13,8 +13,8 @@ import {
   type TaskView,
 } from "./api.generated.ts";
 
-const maximumApplicationResponseBytes = 32 * 1024 * 1024;
-const unknownAnswer = "This page does not understand the answer of the server. Build both from the same version.";
+const MAX_APPLICATION_RESPONSE_BYTES = 32 * 1024 * 1024;
+const UNKNOWN_ANSWER = "This page does not understand the answer of the server. Build both from the same version.";
 
 export class ApplicationFailure extends Error {
   readonly code: APIFailure["code"];
@@ -56,7 +56,7 @@ export class DocumentServer {
           body: contract.body,
         });
         const text = new TextDecoder("utf-8", { fatal: true }).decode(
-          await readResponseBytes(response, maximumApplicationResponseBytes),
+          await readResponseBytes(response, MAX_APPLICATION_RESPONSE_BYTES),
         );
         value = parseJSON(text);
         wait?.throwIfAborted();
@@ -70,7 +70,7 @@ export class DocumentServer {
         try {
           failure = decodeWireValue("APIFailure", value);
         } catch (cause) {
-          throw new RealmError(failureCode, unknownAnswer, { cause });
+          throw new RealmError(failureCode, UNKNOWN_ANSWER, { cause });
         }
         throw new ApplicationFailure(failure);
       }
@@ -78,7 +78,7 @@ export class DocumentServer {
         if (response.status !== contract.status) throw new TypeError(`unexpected status ${response.status}`);
         return contract.decode(value);
       } catch (cause) {
-        throw new RealmError(failureCode, unknownAnswer, { cause });
+        throw new RealmError(failureCode, UNKNOWN_ANSWER, { cause });
       }
     });
   }

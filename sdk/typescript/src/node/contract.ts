@@ -5,7 +5,7 @@ import { canonicalJSON, parseJSON } from "../json.js";
 import { NAME_RULE, validName } from "../identity.js";
 import { type compileSchema, MethodSchemas, runeCount, SchemaMismatch } from "./schema.js";
 import {
-  profile,
+  PROFILE,
   COMMAND_KIND,
   decodeMessage,
   type CapabilityDescriptor,
@@ -15,16 +15,16 @@ import {
 } from "./profile.generated.js";
 import { captureDescriptor, exceeded, PORTABLE_LIMITS } from "./limits.js";
 
-export const PROTOCOL = profile.protocol;
-export const CONFLICT_CODE = profile.conflictCode;
-const maximumUTF16CodeUnitsPerCodePoint = 2;
+export const PROTOCOL = PROFILE.protocol;
+export const CONFLICT_CODE = PROFILE.conflictCode;
+const MAX_UTF16_CODE_UNITS_PER_CODE_POINT = 2;
 declare const authoringDescriptor: unique symbol;
 
 export function validCommandID(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.length > 0 &&
-    value.length <= maximumUTF16CodeUnitsPerCodePoint * PORTABLE_LIMITS.maxCommandIDCharacters &&
+    value.length <= MAX_UTF16_CODE_UNITS_PER_CODE_POINT * PORTABLE_LIMITS.maxCommandIDCharacters &&
     value.isWellFormed() &&
     runeCount(value) <= PORTABLE_LIMITS.maxCommandIDCharacters
   );

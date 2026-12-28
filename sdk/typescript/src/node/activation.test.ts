@@ -5,7 +5,7 @@ import { connectUnit, prepareUnit } from "./session.test.fixture.js";
 import { PROTOCOL, type Handlers } from "./contract.js";
 import { DEFAULT_LIFETIME_WORK } from "../author.generated.js";
 import type { Lifetime } from "../lifetime.js";
-import { wire } from "./profile.generated.js";
+import { WIRE } from "./profile.generated.js";
 
 const readings = new Capability({
   protocol: PROTOCOL,
@@ -41,11 +41,11 @@ it("admits exported calls only after the original activation completes", async (
     },
   );
   const signal = new AbortController().signal;
-  const activation = host.request(wire.methods.activate, {}, signal);
+  const activation = host.request(WIRE.methods.activate, {}, signal);
   await entered.promise;
-  const call = () => host.request(wire.methods.call, { handle: "readings", member: "read", input: 7 }, signal);
+  const call = () => host.request(WIRE.methods.call, { handle: "readings", member: "read", input: 7 }, signal);
   try {
-    await expect(call()).rejects.toMatchObject({ code: wire.errors.closed, outcomeUnknown: false });
+    await expect(call()).rejects.toMatchObject({ code: WIRE.errors.closed, outcomeUnknown: false });
     expect(calls).toBe(0);
   } finally {
     finish.resolve();
@@ -69,15 +69,15 @@ it.each(["protocol close", "original lifetime"])(
       (value) => value,
     );
     const signal = new AbortController().signal;
-    const activation = host.request(wire.methods.activate, {}, signal);
-    const rejected = expect(activation).rejects.toMatchObject({ code: wire.errors.unknown, outcomeUnknown: true });
+    const activation = host.request(WIRE.methods.activate, {}, signal);
+    const rejected = expect(activation).rejects.toMatchObject({ code: WIRE.errors.unknown, outcomeUnknown: true });
     const lifetime = await entered.promise;
     let closing: Promise<unknown> | undefined;
     if (close === "protocol close") {
       const sealed = new Promise<void>((resolve) => {
         lifetime.signal.addEventListener("abort", () => resolve(), { once: true });
       });
-      closing = host.request(wire.methods.close, {}, signal);
+      closing = host.request(WIRE.methods.close, {}, signal);
       await sealed;
     } else {
       lifetime.beginClose();
@@ -96,12 +96,12 @@ it("reports a failed cleanup to the log and to the caller of serve, and not to t
     (value) => value,
   );
   const signal = new AbortController().signal;
-  await host.request(wire.methods.activate, {}, signal);
-  const [reply] = await Promise.allSettled([host.request(wire.methods.close, {}, signal)]);
+  await host.request(WIRE.methods.activate, {}, signal);
+  const [reply] = await Promise.allSettled([host.request(WIRE.methods.close, {}, signal)]);
   input.end();
   const [close] = await Promise.allSettled([serving]);
 
-  expect(reply).toMatchObject({ status: "rejected", reason: { code: wire.errors.unknown, outcomeUnknown: true } });
+  expect(reply).toMatchObject({ status: "rejected", reason: { code: WIRE.errors.unknown, outcomeUnknown: true } });
   expect((reply as PromiseRejectedResult).reason.message).not.toContain("cleanup failed");
   expect(close).toMatchObject({
     status: "rejected",
@@ -128,8 +128,8 @@ it("answers close when its background work ends with an error", async () => {
       return {};
     },
   });
-  await expect(host.request(wire.methods.close, {}, signal)).rejects.toMatchObject({
-    code: wire.errors.unknown,
+  await expect(host.request(WIRE.methods.close, {}, signal)).rejects.toMatchObject({
+    code: WIRE.errors.unknown,
     message: expect.stringContaining("the log of the side that ran it has the reason"),
   });
   input.end();
@@ -144,7 +144,7 @@ it("rejects with the problem of the connection and with the cleanup that failed 
     },
     (value) => value,
   );
-  await host.request(wire.methods.activate, {}, signal);
+  await host.request(WIRE.methods.activate, {}, signal);
   input.write("no message\n");
   await expect(serving).rejects.toMatchObject({
     errors: [
@@ -169,16 +169,16 @@ it("reports the activation failure while the original cleanup is still running",
     (value) => value,
   );
   const signal = new AbortController().signal;
-  const activation = host.request(wire.methods.activate, {}, signal).catch((error: unknown) => error);
+  const activation = host.request(WIRE.methods.activate, {}, signal).catch((error: unknown) => error);
   await cleaning.promise;
   try {
     const reply = await Promise.race([activation, new Promise((resolve) => setImmediate(resolve))]);
-    expect(reply).toMatchObject({ code: wire.errors.unknown });
+    expect(reply).toMatchObject({ code: WIRE.errors.unknown });
   } finally {
     release.resolve();
     await activation;
   }
-  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(true);
+  await expect(host.request(WIRE.methods.close, {}, signal)).resolves.toBe(true);
 });
 
 it("logs why a call failed, tells its caller only that it did, and still closes cleanly", async () => {
@@ -190,13 +190,13 @@ it("logs why a call failed, tells its caller only that it did, and still closes 
     },
   );
   const signal = new AbortController().signal;
-  await host.request(wire.methods.activate, {}, signal);
+  await host.request(WIRE.methods.activate, {}, signal);
   await expect(
-    host.request(wire.methods.call, { handle: "readings", member: "read", input: 7 }, signal),
-  ).rejects.toMatchObject({ code: wire.errors.unknown, message: expect.not.stringContaining("sensor") });
+    host.request(WIRE.methods.call, { handle: "readings", member: "read", input: 7 }, signal),
+  ).rejects.toMatchObject({ code: WIRE.errors.unknown, message: expect.not.stringContaining("sensor") });
   expect(logged).toEqual([{ message: "method read of readings failed:", cause }]);
 
-  await expect(host.request(wire.methods.close, {}, signal)).resolves.toBe(true);
+  await expect(host.request(WIRE.methods.close, {}, signal)).resolves.toBe(true);
   input.end();
   await expect(serving).resolves.toBeUndefined();
 });
@@ -219,8 +219,8 @@ it("leaves the prepared unit available when its lifetime cannot admit activation
   const drain = Promise.withResolvers<void>();
   const busy = Array.from({ length: DEFAULT_LIFETIME_WORK }, () => life.withWork(() => drain.promise));
   try {
-    await expect(host.request(wire.methods.activate, {}, signal)).rejects.toMatchObject({
-      code: wire.errors.capacity,
+    await expect(host.request(WIRE.methods.activate, {}, signal)).rejects.toMatchObject({
+      code: WIRE.errors.capacity,
       outcomeUnknown: false,
     });
     expect(activations).toBe(0);
@@ -228,6 +228,6 @@ it("leaves the prepared unit available when its lifetime cannot admit activation
     drain.resolve();
     await Promise.all(busy);
   }
-  await expect(host.request(wire.methods.activate, {}, signal)).resolves.toBe(true);
+  await expect(host.request(WIRE.methods.activate, {}, signal)).resolves.toBe(true);
   expect(activations).toBe(1);
 });

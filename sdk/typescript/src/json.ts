@@ -11,7 +11,7 @@ import {
 
 export { isJSONObject } from "./json-input.js";
 
-const parseOptions = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
+const PARSE_OPTIONS = { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false };
 
 function syntaxError(code: ParseErrorCode, offset: number): never {
   throw new SyntaxError(`invalid JSON at offset ${offset}: ${printParseErrorCode(code)}`);
@@ -43,7 +43,7 @@ export class ExactNumber {
         },
         onError: syntaxError,
       },
-      parseOptions,
+      PARSE_OPTIONS,
     );
     if (!literal) throw new TypeError(`${JSON.stringify(text)} is not a JSON number`);
     numberFromToken(text, this);
@@ -356,7 +356,7 @@ export function parseJSON(text: string): JSONValue {
       },
       onError: syntaxError,
     },
-    parseOptions,
+    PARSE_OPTIONS,
   );
   return root;
 }

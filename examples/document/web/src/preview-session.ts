@@ -6,10 +6,10 @@ import { decodeWireValue, type Converted, type Credentials, type PreviewMetadata
 import { DocumentServer } from "./document-server.ts";
 import { SerialActions } from "./serial-actions.ts";
 
-const maximumPreviewModuleBytes = 1024 * 1024;
-const preparationCapacity = 1;
-const selectionRule = "documents.html-preview-priority/1";
-const previewFormat = "html";
+const MAX_PREVIEW_MODULE_BYTES = 1024 * 1024;
+const PREPARATION_CAPACITY = 1;
+const SELECTION_RULE = "documents.html-preview-priority/1";
+const PREVIEW_FORMAT = "html";
 
 interface Preview {
   mount(element: HTMLElement, document: Converted, theme: string, owner: Lifetime): void;
@@ -37,10 +37,10 @@ export class PreviewSession {
     this.#previews = new SerialActions(actions);
     this.#session = connectRealm({
       transport: server.transport(credentials),
-      modules: { maximumBytes: maximumPreviewModuleBytes },
+      modules: { maximumBytes: MAX_PREVIEW_MODULE_BYTES },
       resume: () => this.#resumeTransport(),
       seal: () => this.#server.request("sealRealm", { token: this.#credentials.token }),
-      preparationCapacity,
+      preparationCapacity: PREPARATION_CAPACITY,
       onError: report,
       remote: async () => {
         throw new Error("The preview must not import a remote plugin.");
@@ -119,10 +119,10 @@ export class PreviewSession {
     const choice = select(
       snapshot,
       this.#point,
-      selectionRule,
+      SELECTION_RULE,
       (choices) =>
         choices
-          .filter((choice) => choice.metadata.format === previewFormat)
+          .filter((choice) => choice.metadata.format === PREVIEW_FORMAT)
           .sort((a, b) => compareJSONNumbers(b.metadata.priority, a.metadata.priority))
           .slice(0, 1),
       (value) => decodeWireValue("PreviewMetadata", value),

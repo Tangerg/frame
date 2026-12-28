@@ -1,7 +1,7 @@
 import { Decimal } from "decimal.js";
 import { compilePattern } from "./pattern.js";
 import { compileFormat } from "./format.js";
-import { profile } from "./profile.generated.js";
+import { PROFILE } from "./profile.generated.js";
 import {
   isJSONNumber as numeric,
   canonicalJSON,
@@ -29,7 +29,7 @@ function multipleOf(value: JSONNumber, divisor: JSONNumber): boolean {
   return new PrivateDecimal(jsonNumberLiteral(value)).mod(jsonNumberLiteral(divisor)).isZero();
 }
 
-type GeneratedKeyword = (typeof profile.schema.keywords)[number][1];
+type GeneratedKeyword = (typeof PROFILE.schema.keywords)[number][1];
 type KeywordField<Name extends string> = Extract<GeneratedKeyword, Readonly<Record<Name, unknown>>>[Name];
 
 interface Keyword {
@@ -39,7 +39,7 @@ interface Keyword {
   readonly annotation?: KeywordField<"annotation">;
 }
 
-const keywords = new Map<string, Keyword>(profile.schema.keywords);
+const KEYWORDS = new Map<string, Keyword>(PROFILE.schema.keywords);
 
 function pointerToken(key: string): string {
   return key.replaceAll("~", "~0").replaceAll("/", "~1");
@@ -72,7 +72,7 @@ type Check = (value: JSONValue) => Failure | undefined;
 type Failures = ReadonlyMap<number, Failure | undefined>;
 type Condition = (failures: Failures) => Failure | undefined;
 
-const predicatesByType = {
+const PREDICATES_BY_TYPE = {
   null: (value) => value === null,
   boolean: (value) => typeof value === "boolean",
   string: (value) => typeof value === "string",
@@ -80,12 +80,12 @@ const predicatesByType = {
   integer: isJSONInteger,
   array: Array.isArray,
   object: isJSONObject,
-} satisfies Record<(typeof profile.schema.types)[number], Predicate>;
+} satisfies Record<(typeof PROFILE.schema.types)[number], Predicate>;
 
 function typePredicate(type: unknown): Predicate {
-  const name = profile.schema.types.find((known) => known === type);
-  if (!name) throw new Error(`type must be one of ${profile.schema.types.join(", ")}`);
-  return predicatesByType[name];
+  const name = PROFILE.schema.types.find((known) => known === type);
+  if (!name) throw new Error(`type must be one of ${PROFILE.schema.types.join(", ")}`);
+  return PREDICATES_BY_TYPE[name];
 }
 
 function distinct(items: JSONValue[]): boolean {
@@ -153,9 +153,9 @@ function memberFailure(
   return undefined;
 }
 
-const equalityWork = "the work to compare values";
-const maximumOperandText = 100;
-const nothingAllowed: Rule = { keyword: "false", operand: false };
+const EQUALITY_WORK = "the work to compare values";
+const MAX_OPERAND_TEXT = 100;
+const NOTHING_ALLOWED: Rule = { keyword: "false", operand: false };
 
 function describe(failure: Failure): string {
   let place = "";
@@ -164,8 +164,8 @@ function describe(failure: Failure): string {
     failure = failure.failure;
   }
   place ||= "the value";
-  if (failure === nothingAllowed) return `${place} is not allowed`;
-  const operand = stringifyJSON(failure.operand).slice(0, maximumOperandText);
+  if (failure === NOTHING_ALLOWED) return `${place} is not allowed`;
+  const operand = stringifyJSON(failure.operand).slice(0, MAX_OPERAND_TEXT);
   return `${place} does not satisfy ${JSON.stringify(failure.keyword)}: ${operand}`;
 }
 
@@ -210,7 +210,7 @@ class SchemaGraph {
     this.nodes.push(node);
     this.#paths.set(path, index);
     if (typeof schema === "boolean") {
-      if (!schema) node.checks.push({ rule: nothingAllowed, holds: () => false });
+      if (!schema) node.checks.push({ rule: NOTHING_ALLOWED, holds: () => false });
       return index;
     }
     if (!isJSONObject(schema)) throw new Error("a schema must be an object or a boolean");
@@ -228,7 +228,7 @@ class SchemaGraph {
   }
 
   #visitKeyword(node: SchemaNode, rule: Rule, path: string): void {
-    const keyword = keywords.get(rule.keyword);
+    const keyword = KEYWORDS.get(rule.keyword);
     if (!keyword) throw new Error(`the schema keyword ${JSON.stringify(rule.keyword)} is not supported`);
     switch (keyword.children) {
       case "map":
@@ -402,7 +402,7 @@ function compileGraph(document: unknown): CompiledSchema {
   }
   function validate({ value, size }: ReturnType<typeof captureValue>): Failure | undefined {
     if (unique && size.equality > PORTABLE_LIMITS.maxEqualityWork) {
-      exceeded(equalityWork, PORTABLE_LIMITS.maxEqualityWork);
+      exceeded(EQUALITY_WORK, PORTABLE_LIMITS.maxEqualityWork);
     }
     if (work[size.depth]! > PORTABLE_LIMITS.maxValidationWork / (size.nodes + size.keys)) {
       exceeded("the work to validate a value", PORTABLE_LIMITS.maxValidationWork);
@@ -444,8 +444,8 @@ function checkAnnotation({ keyword, operand }: Rule, shape: Keyword["value"]): v
   if (shape === "string" && typeof operand !== "string") throw new Error(`${keyword} must be a string`);
   if (shape === "boolean" && typeof operand !== "boolean") throw new Error(`${keyword} must be a boolean`);
   if (shape === "array" && !Array.isArray(operand)) throw new Error(`${keyword} must be an array`);
-  if (keyword === "$schema" && operand !== profile.schema.dialect) {
-    throw new Error(`$schema must be ${profile.schema.dialect}`);
+  if (keyword === "$schema" && operand !== PROFILE.schema.dialect) {
+    throw new Error(`$schema must be ${PROFILE.schema.dialect}`);
   }
 }
 
@@ -503,7 +503,7 @@ function enumMembers(operand: unknown): { members: unknown[]; weight: number } {
   if (!Array.isArray(operand) || !operand.length) throw new Error("enum must be an array with at least one value");
   const weight = captureValue(operand).size.weight - 1;
   if ((operand.length - 1) * weight > PORTABLE_LIMITS.maxEqualityWork) {
-    exceeded(equalityWork, PORTABLE_LIMITS.maxEqualityWork);
+    exceeded(EQUALITY_WORK, PORTABLE_LIMITS.maxEqualityWork);
   }
   return { members: operand, weight };
 }

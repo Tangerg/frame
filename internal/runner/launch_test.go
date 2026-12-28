@@ -511,7 +511,7 @@ func TestCloseAttemptPreservesWaitCancellationAndCompletedExit(t *testing.T) {
 		})
 	}
 	testcheck.NoError(t, originalKill())
-	testcheck.Await(t, ctx, live.done, "original child Wait did not finish")
+	testcheck.Await(ctx, t, live.done, "original child Wait did not finish")
 	proofID := ""
 	for _, wait := range waits {
 		observation, err := server.CloseAttempt(wait.ctx, request.AttemptRef)
@@ -792,7 +792,7 @@ func TestFirstCanceledServerCloseJoinsOriginalChild(t *testing.T) {
 	}
 	wait, stop := context.WithTimeout(ctx, 3*time.Second)
 	defer stop()
-	testcheck.Await(t, wait, exited, "first close must stop the original child without another close")
+	testcheck.Await(wait, t, exited, "first close must stop the original child without another close")
 	testcheck.NoError(t, server.CloseContext(ctx))
 	observation, err := server.Inspect(ctx, request.AttemptRef)
 	if err != nil || observation.State != Exited || observation.ProofID == "" {

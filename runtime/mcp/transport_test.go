@@ -42,7 +42,7 @@ func mustTransport(t *testing.T, channel io.ReadWriteCloser, maximum int) *Trans
 	return transport
 }
 
-func connectToolClient(t *testing.T, ctx context.Context, channel io.ReadWriteCloser) *sessionBinding {
+func connectToolClient(ctx context.Context, t *testing.T, channel io.ReadWriteCloser) *sessionBinding {
 	t.Helper()
 	c := &sessionBinding{maximum: 1 << 20, admit: func(context.Context, *sdk.Client, *sdk.ClientSession) error { return nil }}
 	_, err := c.Connect(ctx, channel)
@@ -458,7 +458,7 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 			httpClient.Transport = authorizedTransport{httpClient.Transport, credential}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			host, export, scope := installHTTP(t, ctx, Prompts(), promptCapability(t), httpServer.URL+"/mcp", &httpClient)
+			host, export, scope := installHTTP(ctx, t, Prompts(), promptCapability(t), httpServer.URL+"/mcp", &httpClient)
 			testcheck.Equal(t, authorized.Load(), 0, "install dialed an endpoint before Use admission")
 			plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 			testcheck.NoError(t, err)
@@ -478,7 +478,7 @@ func TestApprovedPromptOverStreamableHTTPS(t *testing.T) {
 						t.Errorf("a request that was never sent has a known outcome: %v", err)
 					}
 					testcheck.Equal(t, authorized.Load(), reached, "the oversized request reached the server")
-					verifyPrompt(t, ctx, service)
+					verifyPrompt(ctx, t, service)
 					testcheck.ErrorIs(t, call(promptLarge), frame.ErrOutcomeUnknown, "oversize HTTP exchange")
 					return nil
 				})
@@ -530,7 +530,7 @@ func TestApprovedToolPreservesOriginalReplyAndCommandOverHTTPS(t *testing.T) {
 			defer httpServer.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, httpServer.URL, httpServer.Client())
+			host, export, scope := installHTTP(ctx, t, Tools(ToolConfig{MaxCatalogPages: 1}), capability, httpServer.URL, httpServer.Client())
 			plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 			testcheck.NoError(t, err)
 			err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
@@ -585,7 +585,7 @@ func TestExpiredHTTPSessionRetiresItsHostInstance(t *testing.T) {
 	})
 	endpoint := httptest.NewTLSServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil))
 	defer endpoint.Close()
-	host, export, scope := installHTTP(t, ctx, Tools(ToolConfig{MaxCatalogPages: 1}), capability, endpoint.URL, endpoint.Client())
+	host, export, scope := installHTTP(ctx, t, Tools(ToolConfig{MaxCatalogPages: 1}), capability, endpoint.URL, endpoint.Client())
 	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 	testcheck.NoError(t, err)
 	call := func() error {
@@ -617,7 +617,7 @@ func TestApprovedTextResourceOverHTTPS(t *testing.T) {
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	host, export, scope := installHTTP(t, ctx, TextResources(), capability, httpServer.URL, httpServer.Client())
+	host, export, scope := installHTTP(ctx, t, TextResources(), capability, httpServer.URL, httpServer.Client())
 	plan, err := host.Plan(ctx, framehost.PlanRequest{Roots: []frame.ExportRef{export}})
 	testcheck.NoError(t, err)
 	err = host.WithUse(ctx, scope, plan, func(use framehost.Use) error {
@@ -651,7 +651,7 @@ func (t authorizedTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	return t.delegate.RoundTrip(request)
 }
 
-func installHTTP(t *testing.T, ctx context.Context, protocol Protocol, capability frame.Capability, endpoint string, client *http.Client) (framehost.Host, frame.ExportRef, framehost.ScopeGrant) {
+func installHTTP(ctx context.Context, t *testing.T, protocol Protocol, capability frame.Capability, endpoint string, client *http.Client) (framehost.Host, frame.ExportRef, framehost.ScopeGrant) {
 	t.Helper()
 	const unit, export, installation = "peer", "service", "source"
 	contract, err := frame.NewPortableContract[frame.Service]("1", capability)

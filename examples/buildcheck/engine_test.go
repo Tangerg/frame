@@ -32,7 +32,7 @@ func engine(t *testing.T, text string) (buildcheck.Engine, context.Context) {
 	return e, ctx
 }
 
-func install(t *testing.T, ctx context.Context, e buildcheck.Engine, id string, exports ...frame.ExportValue) {
+func install(ctx context.Context, t *testing.T, e buildcheck.Engine, id string, exports ...frame.ExportValue) {
 	t.Helper()
 	declarations := make([]frame.ExportDeclaration, 0, len(exports))
 	for _, export := range exports {
@@ -86,7 +86,7 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 			}
 		})))
 	}
-	install(t, ctx, e, "parallel", exports...)
+	install(ctx, t, e, "parallel", exports...)
 	type outcome struct {
 		result buildcheck.Result
 		err    error
@@ -94,7 +94,7 @@ func TestParallelAnalysisAndRevisionSafeWriteback(t *testing.T) {
 	done := make(chan outcome, 1)
 	go func() { result, err := e.Run(ctx); done <- outcome{result, err} }()
 	for range 2 {
-		testcheck.Await(t, ctx, started, "analyzers did not run concurrently")
+		testcheck.Await(ctx, t, started, "analyzers did not run concurrently")
 	}
 	e.Source().Replace("R2")
 	close(release)
@@ -127,7 +127,7 @@ func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 	original := e.Source().Read()
 	const edited = "the next edit"
 	const trace = "edit during around"
-	install(t, ctx, e, "editing-wrapper", frame.Offer("edit", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "edit", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(ctx, t, e, "editing-wrapper", frame.Offer("edit", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "edit", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		report, err := next(ctx)
 		e.Source().Replace(edited)
 		report.Trace = append(report.Trace, trace)
@@ -148,10 +148,10 @@ func TestAroundKeepsWritebackBoundToTheCheckedRevision(t *testing.T) {
 func TestAroundCannotTurnRequiredFailureIntoSuccess(t *testing.T) {
 	e, ctx := engine(t, "input")
 	failure := errors.New("original required check failed")
-	install(t, ctx, e, "required-check", frame.Offer("required", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
+	install(ctx, t, e, "required-check", frame.Offer("required", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 		panic(failure)
 	})))
-	install(t, ctx, e, "observing-wrapper", frame.Offer("observe", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "observe", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(ctx, t, e, "observing-wrapper", frame.Offer("observe", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "observe", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		report, _ := next(ctx)
 		return report, nil
 	})))
@@ -169,7 +169,7 @@ func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testin
 		runtime.Goexit()
 		return nil, nil
 	})
-	install(t, ctx, e, "optional",
+	install(ctx, t, e, "optional",
 		frame.Offer("optional", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "optional"}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 			return nil, optionalFailure
 		})),
@@ -181,7 +181,7 @@ func TestOptionalFailureIsCollectedAndRequiredFailureJoinsCancellation(t *testin
 	}
 	requiredFailure := errors.New("required analyzer failed")
 	joined := make(chan struct{})
-	install(t, ctx, e, "required",
+	install(ctx, t, e, "required",
 		frame.Offer("required", e.Contracts().Analyzers).Value(buildcheck.AnalyzerMetadata{Name: "required", Required: true}, buildcheck.Analyzer(func(context.Context, buildcheck.SourceRevision) ([]buildcheck.Diagnostic, error) {
 			return nil, requiredFailure
 		})),
@@ -220,7 +220,7 @@ func TestAroundCannotDiscardAnInterruptedPass(t *testing.T) {
 		runtime.Goexit()
 		return "", nil
 	})
-	install(t, ctx, e, "abandon",
+	install(ctx, t, e, "abandon",
 		frame.Offer("outer", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "guard", Order: 30}, wrapper),
 		frame.Offer("pass", e.Contracts().Passes).Value(buildcheck.PassMetadata{Stage: "abandon", Order: 40}, pass))
 	result, err := e.Run(ctx)
@@ -232,7 +232,7 @@ func TestAroundCannotDiscardAnInterruptedPass(t *testing.T) {
 func TestAroundContinuationCannotEscapeOrRunTwice(t *testing.T) {
 	e, ctx := engine(t, "input")
 	var saved buildcheck.Next
-	install(t, ctx, e, "around-owner", frame.Offer("guard", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "guard", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(ctx, t, e, "around-owner", frame.Offer("guard", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "guard", Order: 20}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		saved = next
 		result, err := next(ctx)
 		if err != nil {
@@ -258,7 +258,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	release := sync.OnceFunc(func() { close(resume) })
 	defer release()
 	var first atomic.Bool
-	install(t, ctx, e, "blocking-wrapper", frame.Offer("outer", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
+	install(ctx, t, e, "blocking-wrapper", frame.Offer("outer", e.Contracts().Around).Value(buildcheck.AroundMetadata{Name: "outer", Order: -100}, buildcheck.Around(func(ctx context.Context, _ buildcheck.SourceRevision, next buildcheck.Next) (buildcheck.Report, error) {
 		if first.CompareAndSwap(false, true) {
 			close(entered)
 			select {
@@ -298,7 +298,7 @@ func TestAroundContinuationKeepsItsOriginalRemainderAfterPointChanges(t *testing
 	}
 	finished := make(chan outcome, 1)
 	go func() { result, err := e.Run(ctx); finished <- outcome{result, err} }()
-	testcheck.Await(t, ctx, entered, "around did not reach its original admitted call")
+	testcheck.Await(ctx, t, entered, "around did not reach its original admitted call")
 	snapshot, err := e.Host().Snapshot(ctx, "", e.Contracts().Around.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, e.Contracts().Around)

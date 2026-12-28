@@ -83,7 +83,7 @@ func TestSealRouteClosesOriginalRealmAfterActivationWaitWasCancelled(t *testing.
 		poll.After = pending.Revision
 	}
 	cancelActivation()
-	testcheck.Await(t, ctx, activated, "activated")
+	testcheck.Await(ctx, t, activated, "activated")
 	testcheck.Equal(t, activation.Code, http.StatusConflict, "cancelled activation waiter returned")
 	pending, err := bridge.Poll(ctx, credentials.Token, browser.PollRequest{})
 	if err != nil || len(pending.Plans) != 1 || pending.Plans[0].ExecutionID != plan.ExecutionID {

@@ -64,11 +64,11 @@ func TestCloseSealsNewTaskAdmissionBeforeWaitingForSettlement(t *testing.T) {
 			return nil
 		})
 	}()
-	testcheck.Await(t, ctx, admitted, "admitted")
+	testcheck.Await(ctx, t, admitted, "admitted")
 	shutdown := &shutdownWait{Context: ctx, waiting: make(chan struct{})}
 	closed := make(chan error, 1)
 	go func() { closed <- app.Close(shutdown) }()
-	testcheck.Await(t, ctx, shutdown.waiting, "shutdown.waiting")
+	testcheck.Await(ctx, t, shutdown.waiting, "shutdown.waiting")
 	wait, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	_, err = app.Run(wait, queuedID)
@@ -110,13 +110,13 @@ func TestCloseObservesSettlementFailureAfterAnActiveRunExits(t *testing.T) {
 	}()
 	ran := make(chan error, 1)
 	go func() { _, err := app.Run(ctx, id); ran <- err }()
-	testcheck.Await(t, ctx, entered, "entered")
+	testcheck.Await(ctx, t, entered, "entered")
 	closing, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	shutdown := &shutdownWait{Context: closing, waiting: make(chan struct{})}
 	closed := make(chan error, 1)
 	go func() { closed <- app.Close(shutdown) }()
-	testcheck.Await(t, closing, shutdown.waiting, "shutdown.waiting")
+	testcheck.Await(closing, t, shutdown.waiting, "shutdown.waiting")
 	unblock()
 	if err := <-ran; err == nil || !strings.Contains(err.Error(), "late settlement unavailable") {
 		t.Fatalf("original run did not encounter the write failure: %v", err)
@@ -167,7 +167,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 		}
 		run <- err
 	}()
-	testcheck.Await(t, ctx, validating, "validating")
+	testcheck.Await(ctx, t, validating, "validating")
 	held := make(chan struct{})
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
@@ -180,7 +180,7 @@ func TestCloseJoinsTaskSettlementBeforeClosingItsStore(t *testing.T) {
 			return nil
 		})
 	}()
-	testcheck.Await(t, ctx, held, "held")
+	testcheck.Await(ctx, t, held, "held")
 	closing, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	closeErr := app.Close(closing)
 	cancel()
@@ -243,7 +243,7 @@ func TestInterruptedTaskCanBeSettledAfterItsOriginalRunExits(t *testing.T) {
 		defer func() { recovered <- recover() }()
 		_, _ = app.Run(ctx, id)
 	}()
-	testcheck.Await(t, ctx, done, "done")
+	testcheck.Await(ctx, t, done, "done")
 	if got := <-recovered; got != panicCause {
 		t.Fatalf("interruption propagation = %v, want %v", got, panicCause)
 	}
@@ -281,7 +281,7 @@ func TestActiveTaskDoesNotAcceptCancellationAsExitEvidence(t *testing.T) {
 	testcheck.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { _, err := app.Run(ctx, id); done <- err }()
-	testcheck.Await(t, ctx, entered, "entered")
+	testcheck.Await(ctx, t, entered, "entered")
 	task, err := app.Task(ctx, id)
 	if err != nil || task.State != document.Unsettled || task.RunStatus != document.TaskRunActive {
 		t.Fatalf("active task projection: %+v, %v", task, err)
@@ -334,7 +334,7 @@ func TestCancelOfAnEndedRunDoesNotSettleItsSuccessor(t *testing.T) {
 			return nil
 		})
 	}()
-	testcheck.Await(t, ctx, held, "held")
+	testcheck.Await(ctx, t, held, "held")
 	abandoned, abandon := context.WithCancel(ctx)
 	defer abandon()
 	attempts := make(chan error, 2)
@@ -345,14 +345,14 @@ func TestCancelOfAnEndedRunDoesNotSettleItsSuccessor(t *testing.T) {
 	cancelling := &heldContext{Context: ctx, asked: make(chan struct{}), release: make(chan struct{})}
 	cancelled := make(chan error, 1)
 	go func() { cancelled <- app.Cancel(cancelling, id) }()
-	testcheck.Await(t, ctx, cancelling.asked, "cancelling.asked")
+	testcheck.Await(ctx, t, cancelling.asked, "cancelling.asked")
 	abandon()
 	testcheck.ErrorIs(t, <-attempts, context.Canceled, "the first run outlived its caller")
 	close(reopen)
 	testcheck.NoError(t, <-gate)
 	second := make(chan error, 1)
 	go func() { _, err := app.Run(ctx, id); second <- err }()
-	testcheck.Await(t, ctx, entered, "entered")
+	testcheck.Await(ctx, t, entered, "entered")
 	close(cancelling.release)
 	testcheck.ErrorIs(t, <-cancelled, document.ErrTaskRunning, "a late cancellation settled an active run")
 	close(finish)
@@ -476,13 +476,13 @@ func TestInterruptedConverterReadinessKeepsTheCommitAndAllowsAnotherProbe(t *tes
 				}
 				return nil, nil
 			})
-			failed := beginUpdate(t, ctx, app, "interrupted", "2", document.ConverterFailed)
+			failed := beginUpdate(ctx, t, app, "interrupted", "2", document.ConverterFailed)
 			if failed.Commit != framehost.Committed || failed.Readiness != nil || !strings.Contains(failed.Failure, tc.want.Error()) {
 				t.Fatalf("lost committed installation or probe failure: %+v", failed)
 			}
 			_, _, err := app.Queue(ctx, "premature", "hello.md")
 			testcheck.ErrorIs(t, err, document.ErrConverterUpdating, "admitted work before readiness")
-			ready := beginUpdate(t, ctx, app, "retry", "2", document.ConverterReady)
+			ready := beginUpdate(ctx, t, app, "retry", "2", document.ConverterReady)
 			if ready.Release != failed.Release || ready.Readiness == nil || attempts.Load() != 2 {
 				t.Fatalf("did not verify the installed revision: %+v", ready)
 			}
@@ -526,7 +526,7 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	_, _, err = app.Queue(ctx, "retained", "hello.md")
 	testcheck.NoError(t, err)
 	const id = "converter-update"
-	blocked := beginUpdate(t, ctx, app, id, "2", document.ConverterBlocked)
+	blocked := beginUpdate(ctx, t, app, id, "2", document.ConverterBlocked)
 	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" ||
 		!slices.ContainsFunc(blocked.Diagnostics.Instances, func(instance retirement.Instance) bool {
 			return slices.Contains(instance.ConsumerInstances, consumerID)
@@ -563,8 +563,8 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 	}
 	_, err = app.ContinueConverterUpdate(ctx, id)
 	testcheck.NoError(t, err)
-	testcheck.Await(t, ctx, cleanupStarted, "cleanupStarted")
-	draining := waitConverterUpdate(t, ctx, app, id, document.ConverterRetiring)
+	testcheck.Await(ctx, t, cleanupStarted, "cleanupStarted")
+	draining := waitConverterUpdate(ctx, t, app, id, document.ConverterRetiring)
 	if draining.Commit != framehost.Committed || draining.Readiness != nil ||
 		!slices.Contains(draining.OriginalInstances, consumerID) || slices.Contains(draining.RetiredInstances, consumerID) ||
 		!slices.ContainsFunc(draining.Diagnostics.Instances, func(instance retirement.Instance) bool {
@@ -582,7 +582,7 @@ func TestConverterUpdateKeepsOriginalTaskInstanceAndSettlement(t *testing.T) {
 		t.Fatalf("a failed observation changed the original update: %+v %v", failedRead, err)
 	}
 	unblock()
-	ready := waitConverterUpdate(t, ctx, app, id, document.ConverterReady)
+	ready := waitConverterUpdate(ctx, t, app, id, document.ConverterReady)
 	if len(ready.OriginalInstances) != 2 || !slices.Equal(ready.RetiredInstances, ready.OriginalInstances) ||
 		ready.Readiness == nil || ready.Readiness.Title != "Original" || ready.Readiness.Source != task.Definition.Source ||
 		!slices.Equal(ready.TaskSettlements, []document.TaskSettlement{{ID: "retained", State: document.Completed}}) ||
@@ -609,7 +609,7 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 	})
 	testcheck.NoError(t, err)
 	const id = "blocked-by-protected-use"
-	blocked := beginUpdate(t, ctx, app, id, "2", document.ConverterBlocked)
+	blocked := beginUpdate(ctx, t, app, id, "2", document.ConverterBlocked)
 	if len(blocked.Diagnostics.Uses) != 1 || blocked.Diagnostics.Uses[0].ID != use.ID() ||
 		blocked.Diagnostics.Uses[0].Host == nil || blocked.Diagnostics.Uses[0].Host.Close != nil {
 		t.Fatalf("original active Use was not observed: %+v", blocked.Diagnostics)
@@ -625,7 +625,7 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 	if err == nil || exit.Released || !strings.Contains(err.Error(), settlementError) {
 		t.Fatalf("the original durable settlement did not fail: %+v %v", exit, err)
 	}
-	failed := waitConverterUpdate(t, ctx, app, id, document.ConverterBlocked)
+	failed := waitConverterUpdate(ctx, t, app, id, document.ConverterBlocked)
 	if len(failed.Diagnostics.Uses) != 1 {
 		t.Fatalf("original Use was lost: %+v", failed.Diagnostics)
 	}
@@ -648,7 +648,7 @@ func TestConverterUpdateShowsReleasedUseWithFailedSettlement(t *testing.T) {
 	if settled, err := use.Close(ctx); err != nil || !settled.Released || settled.ID != exit.ID {
 		t.Fatalf("could not settle the original close: %+v %v", settled, err)
 	}
-	final := waitConverterUpdate(t, ctx, app, id, document.ConverterBlocked)
+	final := waitConverterUpdate(ctx, t, app, id, document.ConverterBlocked)
 	if len(final.Diagnostics.Uses) != 1 || final.Diagnostics.Uses[0].ID != use.ID() || final.Diagnostics.Uses[0].Host != nil ||
 		final.Diagnostics.Uses[0].Protection == nil || final.Diagnostics.Uses[0].Protection.HostRelease == nil ||
 		final.Diagnostics.Uses[0].Protection.HostRelease.CloseID != exit.ID {
@@ -660,26 +660,26 @@ func TestConverterContinuationKeepsItsOriginalExpectedRecord(t *testing.T) {
 	app, _, ctx := application(t)
 	_, _, err := app.Queue(ctx, "retained", "hello.md")
 	testcheck.NoError(t, err)
-	blocked := beginUpdate(t, ctx, app, "stale-update", "2", document.ConverterBlocked)
+	blocked := beginUpdate(ctx, t, app, "stale-update", "2", document.ConverterBlocked)
 	testcheck.NoError(t, app.Cancel(ctx, "retained"))
 	testcheck.NoError(t, app.Host().Disable(ctx, "converter", nil))
 	_, err = app.ContinueConverterUpdate(ctx, blocked.ID)
 	testcheck.NoError(t, err)
-	failed := waitConverterUpdate(t, ctx, app, blocked.ID, document.ConverterFailed)
+	failed := waitConverterUpdate(ctx, t, app, blocked.ID, document.ConverterFailed)
 	current, ok := app.Host().Installation("converter")
 	if !ok || current.Enabled || failed.Commit != framehost.NotCommitted || len(failed.OriginalInstances) != 0 || failed.Readiness != nil {
 		t.Fatalf("continuation replaced its original expected record: %+v %+v", current, failed)
 	}
 }
 
-func beginUpdate(t *testing.T, ctx context.Context, app document.App, id string, revision document.ConverterRevision, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
+func beginUpdate(ctx context.Context, t *testing.T, app document.App, id string, revision document.ConverterRevision, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
 	t.Helper()
 	_, err := app.BeginConverterUpdate(ctx, document.ConverterUpdateRequest{ID: id, Revision: revision, Path: "hello.md"})
 	testcheck.NoError(t, err)
-	return waitConverterUpdate(t, ctx, app, id, phase)
+	return waitConverterUpdate(ctx, t, app, id, phase)
 }
 
-func waitConverterUpdate(t *testing.T, ctx context.Context, app document.App, id string, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
+func waitConverterUpdate(ctx context.Context, t *testing.T, app document.App, id string, phase document.ConverterUpdatePhase) document.ConverterUpdateView {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

@@ -993,7 +993,7 @@ func TestInterruptedInstallationWriteRequiresRecovery(t *testing.T) {
 				}
 				t.Error("interrupted storage returned normally")
 			}()
-			recovered := testcheck.Await(t, ctx, done, "done")
+			recovered := testcheck.Await(ctx, t, done, "done")
 			if recovered != cause {
 				t.Fatalf("original interruption changed: %v", recovered)
 			}

@@ -8,7 +8,7 @@ import (
 
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/process"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -38,7 +38,7 @@ func TestInstalledManagedGoWorker(t *testing.T) {
 	if started == "" {
 		return
 	}
-	waiting, err := value.EncodeJSON(waitForCancellation)
+	waiting, err := framevalue.EncodeJSON(waitForCancellation)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,15 +50,15 @@ func TestInstalledManagedGoWorker(t *testing.T) {
 	err = process.ServeStdio(context.Background(), process.Unit{
 		ID: managedUnit, Exports: map[string]frame.Capability{managedExport: contract},
 		Prepare: func(context.Context, process.Setup) (process.Prepared, error) {
-			read, err := frame.Implement(contract, method.Handle(func(ctx context.Context, invocation frame.Invocation) (value.JSON, error) {
+			read, err := frame.Implement(contract, method.Handle(func(ctx context.Context, invocation frame.Invocation) (framevalue.JSON, error) {
 				if invocation.Input() != waiting {
 					return invocation.Input(), nil
 				}
 				if err := os.WriteFile(started, nil, 0o600); err != nil {
-					return value.JSON{}, err
+					return framevalue.JSON{}, err
 				}
 				<-ctx.Done()
-				return value.JSON{}, frame.ContextError(ctx)
+				return framevalue.JSON{}, frame.ContextError(ctx)
 			}))
 			return process.Prepared{Exports: map[string]frame.Service{managedExport: read}}, err
 		},

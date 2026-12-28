@@ -108,12 +108,12 @@ func TestToolsOnApprovedRunner(t *testing.T) {
 					env = append(env, "FRAME_MCP_SCHEMA_DRIFT=1")
 				}
 				return managed.Program{Command: executable, ExecutableDigest: framevalue.Hash(binary), Env: env, Args: []string{"-test.run=^TestStdioPeer$"}, Directory: dir}
-			}, tc.want, func(ctx context.Context, svc frame.Service, dir string) { verifyCalls(t, ctx, svc, dir) })
+			}, tc.want, func(ctx context.Context, svc frame.Service, dir string) { verifyCalls(ctx, t, svc, dir) })
 		})
 	}
 }
 
-func verifyCalls(t *testing.T, ctx context.Context, svc frame.Service, dir string) {
+func verifyCalls(ctx context.Context, t *testing.T, svc frame.Service, dir string) {
 	t.Helper()
 	call := func(ctx context.Context, name, args string) (framevalue.JSON, error) {
 		in, err := framevalue.ParseJSON([]byte(args))
@@ -146,15 +146,15 @@ func verifyCalls(t *testing.T, ctx context.Context, svc frame.Service, dir strin
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { _, err := call(request, "read", `{"action":"wait"}`); done <- err }()
-	awaitMarker(t, ctx, filepath.Join(dir, "entered"))
+	awaitMarker(ctx, t, filepath.Join(dir, "entered"))
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) || !errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("canceled dispatched call: %v", err)
 	}
-	awaitMarker(t, ctx, filepath.Join(dir, "canceled"))
+	awaitMarker(ctx, t, filepath.Join(dir, "canceled"))
 }
 
-func awaitMarker(t *testing.T, ctx context.Context, path string) {
+func awaitMarker(ctx context.Context, t *testing.T, path string) {
 	t.Helper()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
@@ -164,7 +164,7 @@ func awaitMarker(t *testing.T, ctx context.Context, path string) {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		testcheck.Await(t, ctx, tick.C, "tick.C")
+		testcheck.Await(ctx, t, tick.C, "tick.C")
 	}
 }
 
@@ -209,7 +209,7 @@ func TestStandardToolRequestsCarryOnlyOriginalCommandIdentity(t *testing.T) {
 	serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { _ = serverSession.Close() })
-	service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, methods...)
+	service := connectedToolService(t, connectToolClient(ctx, t, clientPipe), StructuredResult, methods...)
 	input, err := framevalue.ParseJSON([]byte(`{}`))
 	testcheck.NoError(t, err)
 	for _, invocation := range []frame.Invocation{
@@ -281,7 +281,7 @@ func toolWireService(t *testing.T, version, result string, form ToolResult, outp
 			}
 		}
 	}()
-	conn := connectToolClient(t, ctx, client)
+	conn := connectToolClient(ctx, t, client)
 	if negotiated := conn.session.InitializeResult().ProtocolVersion; negotiated != version {
 		t.Fatalf("negotiated %q, want %q", negotiated, version)
 	}
@@ -349,7 +349,7 @@ func TestToolResultAdmitsNegotiatedCompleteEnvelope(t *testing.T) {
 	}, func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "result"}}}, nil
 	})
-	service, err := connectCatalogOverPipe(t, t.Context(), server, method, 1, EnvelopeResult)
+	service, err := connectCatalogOverPipe(t.Context(), t, server, method, 1, EnvelopeResult)
 	testcheck.NoError(t, err)
 	reply, err := service.Invoke(t.Context(), catalogInvocation(t, method))
 	if err != nil {
@@ -416,7 +416,7 @@ func TestInputRequiredCannotReplayAnInvocation(t *testing.T) {
 			serverSession, err := server.Connect(ctx, &sdk.IOTransport{Reader: serverPipe, Writer: serverPipe}, nil)
 			testcheck.NoError(t, err)
 			t.Cleanup(func() { _ = serverSession.Close() })
-			service := connectedToolService(t, connectToolClient(t, ctx, clientPipe), StructuredResult, method)
+			service := connectedToolService(t, connectToolClient(ctx, t, clientPipe), StructuredResult, method)
 			input, err := framevalue.ParseJSON([]byte(`{}`))
 			testcheck.NoError(t, err)
 			invocation := queryInvocation(t, method.Name(), input)
@@ -572,10 +572,10 @@ func TestApprovedPromptOnManagedStdio(t *testing.T) {
 			Args:             []string{"-test.run=^TestPromptPeer$"},
 			Env:              append(os.Environ(), promptFixture+"=1"),
 		}
-	}, nil, func(ctx context.Context, svc frame.Service, _ string) { verifyPrompt(t, ctx, svc) })
+	}, nil, func(ctx context.Context, svc frame.Service, _ string) { verifyPrompt(ctx, t, svc) })
 }
 
-func verifyPrompt(t *testing.T, ctx context.Context, service frame.Service) {
+func verifyPrompt(ctx context.Context, t *testing.T, service frame.Service) {
 	t.Helper()
 	call := func(member, raw string) (framevalue.JSON, error) {
 		data, err := framevalue.ParseJSON([]byte(raw))

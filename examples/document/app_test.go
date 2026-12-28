@@ -217,7 +217,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if !ok {
 		t.Fatal("converter installation missing")
 	}
-	unchanged := beginUpdate(t, ctx, app, "unchanged-converter", "1", document.ConverterReady)
+	unchanged := beginUpdate(ctx, t, app, "unchanged-converter", "1", document.ConverterReady)
 	if len(unchanged.OriginalInstances) != 0 || unchanged.Release != installed.Release {
 		t.Fatalf("the current revision did not reuse its original definition: %+v", unchanged)
 	}
@@ -237,7 +237,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	if err := jsonv1.Unmarshal(response.Body.Bytes(), &started); err != nil || response.Code != http.StatusOK || started.ID != updateID {
 		t.Fatalf("converter HTTP response lost the operation: %d %s (%v)", response.Code, response.Body, err)
 	}
-	refused := waitConverterUpdate(t, ctx, app, updateID, document.ConverterBlocked)
+	refused := waitConverterUpdate(ctx, t, app, updateID, document.ConverterBlocked)
 	if refused.Commit != framehost.NotCommitted || refused.Diagnostics.RetainedConflict == nil ||
 		*refused.Diagnostics.RetainedConflict != want || len(refused.OriginalInstances) != 0 ||
 		len(refused.BlockingTasks) != 1 || refused.BlockingTasks[0].ID != "task-one" {
@@ -252,7 +252,7 @@ func TestQueuedBusinessBindingBlocksReplaceAndOriginalResultIsStable(t *testing.
 	}
 	_, err = app.ContinueConverterUpdate(ctx, updateID)
 	testcheck.NoError(t, err)
-	ready := waitConverterUpdate(t, ctx, app, updateID, document.ConverterReady)
+	ready := waitConverterUpdate(ctx, t, app, updateID, document.ConverterReady)
 	if len(ready.OriginalInstances) != 1 || !slices.Equal(ready.RetiredInstances, ready.OriginalInstances) ||
 		ready.Readiness == nil || ready.Readiness.Title != "Original" || ready.Diagnostics.RetainedConflict == nil ||
 		*ready.Diagnostics.RetainedConflict != want {
@@ -321,7 +321,7 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	before, _ := original.Definition.Binding.Identity()
 	after, _ := again.Definition.Binding.Identity()
 	testcheck.Equal(t, before, after, "restoration selected a new graph")
-	blocked := beginUpdate(t, ctx, restored, "restored-update", "2", document.ConverterBlocked)
+	blocked := beginUpdate(ctx, t, restored, "restored-update", "2", document.ConverterBlocked)
 	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != "retained" {
 		t.Fatalf("restored task did not retain exact dependency: %+v", blocked)
 	}
@@ -332,11 +332,11 @@ func TestQueuedTaskRestoresExactGraphAndRejectsChangedSource(t *testing.T) {
 	}
 	_, err = restored.ContinueConverterUpdate(ctx, blocked.ID)
 	testcheck.NoError(t, err)
-	update := waitConverterUpdate(t, ctx, restored, blocked.ID, document.ConverterFailed)
+	update := waitConverterUpdate(ctx, t, restored, blocked.ID, document.ConverterFailed)
 	if update.Commit != framehost.Committed || update.Readiness != nil || !strings.Contains(update.Failure, document.ErrSourceChanged.Error()) {
 		t.Fatalf("the readiness failure lost the actual commit: %+v", update)
 	}
-	beginUpdate(t, ctx, restored, "fresh-readiness-check", "2", document.ConverterReady)
+	beginUpdate(ctx, t, restored, "fresh-readiness-check", "2", document.ConverterReady)
 }
 
 func TestBootstrapResumesEachCommittedPrefix(t *testing.T) {
@@ -774,7 +774,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 	if response := get(app, "/api/publication?"+taskQuery, token); response.Code != http.StatusNotFound {
 		t.Fatalf("unsettled download status = %d", response.Code)
 	}
-	blocked := beginUpdate(t, ctx, app, "unsettled-publication", "2", document.ConverterBlocked)
+	blocked := beginUpdate(ctx, t, app, "unsettled-publication", "2", document.ConverterBlocked)
 	if len(blocked.BlockingTasks) != 1 || blocked.BlockingTasks[0].ID != taskID ||
 		blocked.BlockingTasks[0].State != document.Publishing || blocked.BlockingTasks[0].RunStatus != document.TaskOutcomeUnknown {
 		t.Fatalf("unsettled publication dropped the original binding: %+v", blocked)
@@ -842,7 +842,7 @@ func TestPublishedArtifactSurvivesAReplyLossAndHostReopen(t *testing.T) {
 		afterRead.Result.Publication.PublicationReceipt != *published || publisher.calls != 1 {
 		t.Fatal("a data-plane failure rewrote the business conclusion")
 	}
-	beginUpdate(t, ctx, restored, "settled-publication", "2", document.ConverterReady)
+	beginUpdate(ctx, t, restored, "settled-publication", "2", document.ConverterReady)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(config.DocumentsDirectory, "untitled.md"), []byte("Body without a title."), 0o600))
 	const rejected = "rejected-publication"
 	_, _, err = restored.Queue(ctx, rejected, "untitled.md")

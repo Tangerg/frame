@@ -201,7 +201,7 @@ func TestLocalSupervisorRetiresTemporaryJournalAfterCanceledClose(t *testing.T) 
 			break
 		}
 		testcheck.NoError(t, err)
-		testcheck.Await(t, ctx, tick.C, "first close must remove the temporary journal without another close")
+		testcheck.Await(ctx, t, tick.C, "first close must remove the temporary journal without another close")
 	}
 	testcheck.NoError(t, supervisor.Close(ctx))
 }
@@ -232,7 +232,7 @@ func TestLocalSupervisorLeavesReplacementDirectoryIntact(t *testing.T) {
 	testcheck.ErrorIs(t, err, os.ErrNotExist, "retry must release the original temporary journal")
 }
 
-func openProcessBackend(t testing.TB, ctx context.Context, stderr *os.File) (*runner.Client, sqlite.Store) {
+func openProcessBackend(ctx context.Context, t testing.TB, stderr *os.File) (*runner.Client, sqlite.Store) {
 	t.Helper()
 	client := startTestRunner(t, stderr)
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "state.sqlite"), Admission: framehost.NewAdmission()})
@@ -241,7 +241,7 @@ func openProcessBackend(t testing.TB, ctx context.Context, stderr *os.File) (*ru
 	return client, store
 }
 
-func installTestUnit(t testing.TB, ctx context.Context, host framehost.Host, id frame.InstallationID, unit frame.Unit) frame.UnitRef {
+func installTestUnit(ctx context.Context, t testing.TB, host framehost.Host, id frame.InstallationID, unit frame.Unit) frame.UnitRef {
 	t.Helper()
 	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte(id)), Units: []frame.Unit{unit}})
 	testcheck.NoError(t, err)
@@ -262,7 +262,7 @@ func newConfiguredEnvironment(t testing.TB, wait bool, protocol transport.Protoc
 	stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
 	testcheck.NoError(t, err)
 	t.Cleanup(func() { testcheck.Check(t, stderr.Close()) })
-	client, store := openProcessBackend(t, ctx, stderr)
+	client, store := openProcessBackend(ctx, t, stderr)
 	testcheck.NoError(t, client.Fence(ctx, store.Epoch()))
 	capability, err := echoContract()
 	testcheck.NoError(t, err)
@@ -566,7 +566,7 @@ func contentHost(t *testing.T, source contentSource, saturated bool) (framehost.
 		driver = saturatedProcessDriver{process: processDriver}
 	}
 	testcheck.NoError(t, host.RegisterDriver(driver))
-	unit := installTestUnit(t, t.Context(), host, "provider", frame.Unit{
+	unit := installTestUnit(t.Context(), t, host, "provider", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "worker", Profile: frame.LocalProcess},
 	})
 	return host, unit

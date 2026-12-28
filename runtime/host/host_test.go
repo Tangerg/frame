@@ -266,7 +266,7 @@ func TestLateReadyCannotEscapeScopeFence(t *testing.T) {
 	testcheck.NoError(t, host.Disable(ctx, "late", nil))
 	close(resume)
 	testcheck.ErrorIs(t, <-activated, framehost.ErrStaleBinding, "late ready after disable")
-	testcheck.Await(t, ctx, released, "late actual resource leaked")
+	testcheck.Await(ctx, t, released, "late actual resource leaked")
 	snapshot, _ := host.Snapshot(ctx, "", contract.Ref())
 	values, _ := snapshot.Candidates(contract.Ref())
 	testcheck.Equal(t, len(values), 0, "fenced source remained public")
@@ -411,7 +411,7 @@ func TestHostCloseJoinsAdmittedInstallationChanges(t *testing.T) {
 				}
 				finished <- err
 			}()
-			testcheck.Await(t, ctx, store.entered, "store.entered")
+			testcheck.Await(ctx, t, store.entered, "store.entered")
 			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			outcome, waitErr := h.Close(canceled)
@@ -455,7 +455,7 @@ func TestActivationRegistrationEndsWhenPreparationReturns(t *testing.T) {
 		_, err := activate(ctx, h, exportRoots(source("p", plugin, "u", "e", point.Ref())))
 		finished <- err
 	}()
-	testcheck.Await(t, ctx, metadata.entered, "metadata.entered")
+	testcheck.Await(ctx, t, metadata.entered, "metadata.entered")
 	setup := <-prepared
 	err = setup.OnActivate(func(context.Context) error { t.Error("late activation ran"); return nil })
 	close(metadata.resume)
@@ -901,13 +901,13 @@ func TestScopeObservationDoesNotReopenAFencedGenerationDuringRecovery(t *testing
 			return nil
 		})
 	}()
-	testcheck.Await(t, ctx, entered, "entered")
+	testcheck.Await(ctx, t, entered, "entered")
 	fenced := make(chan struct{})
 	go func() {
 		admission.FenceScope(id)
 		close(fenced)
 	}()
-	testcheck.Await(t, ctx, fenced, "scope fence waited for the occupied admission gate")
+	testcheck.Await(ctx, t, fenced, "scope fence waited for the occupied admission gate")
 	observed, exists := admission.Scope(id)
 	if !exists || observed.Generation != original.Generation || !observed.Fenced {
 		t.Fatalf("recovery hid the original local fence: %+v", observed)

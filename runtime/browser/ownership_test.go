@@ -90,7 +90,7 @@ func TestRetiringOwnerIsRefusedTheUseItWaitsFor(t *testing.T) {
 	testcheck.Equal(t, e.waitForFences(1)[0], executionExit(owner), "retired scope")
 	e.admit(provider)
 	testcheck.NoError(t, e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(provider)))
-	testcheck.ErrorIs(t, testcheck.Await(t, e.ctx, acquiring, "acquisition of a retiring owner"), framehost.ErrStaleBinding, "acquisition of a retiring owner")
+	testcheck.ErrorIs(t, testcheck.Await(e.ctx, t, acquiring, "acquisition of a retiring owner"), framehost.ErrStaleBinding, "acquisition of a retiring owner")
 	testcheck.NoError(t, e.bridge.Prove(e.ctx, e.credentials.Token, executionExit(owner)))
 	testcheck.Equal(t, len(e.unreleased()), 0, "approvals of a refused acquisition")
 }

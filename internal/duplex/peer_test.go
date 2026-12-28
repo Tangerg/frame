@@ -29,14 +29,14 @@ import (
 
 var silent = slog.New(slog.DiscardHandler)
 
-func awaitPeerExit(t *testing.T, ctx context.Context, p *Peer, message string) {
+func awaitPeerExit(ctx context.Context, t *testing.T, p *Peer, message string) {
 	t.Helper()
 	joined := make(chan struct{})
 	go func() {
 		p.workers.Wait()
 		close(joined)
 	}()
-	testcheck.Await(t, ctx, joined, message)
+	testcheck.Await(ctx, t, joined, message)
 }
 
 func startTestPeers(t *testing.T, client, server *Peer) {
@@ -134,7 +134,7 @@ func TestPeerExitRetiresAnAbandonedOutboundRequest(t *testing.T) {
 		t.Fatalf("the still-connected peer retained %d original slots, want 1", pending)
 	}
 	testcheck.NoError(t, remote.Close())
-	awaitPeerExit(t, ctx, p, "the disconnected peer did not join")
+	awaitPeerExit(ctx, t, p, "the disconnected peer did not join")
 	if len(p.pending) != 0 {
 		t.Fatalf("the disconnected peer retained %d original slots", len(p.pending))
 	}
@@ -256,17 +256,17 @@ func TestNegotiatedLimitAppliesBeforeTerminator(t *testing.T) {
 			p := NewPeer(spec.MaxFrameBytes, nil, silent)
 			testcheck.NoError(t, p.Attach(observedReads{Conn: a, started: started}))
 			defer p.Shutdown(context.Canceled)
-			testcheck.Await(t, ctx, started, "first read did not start")
+			testcheck.Await(ctx, t, started, "first read did not start")
 			if !scenario.partial {
 				testcheck.NoError(t, p.ReduceFrame(limit))
 			}
 			_, err := b.Write(make([]byte, limit))
 			testcheck.NoError(t, err)
 			if scenario.partial {
-				testcheck.Await(t, ctx, started, "partial frame did not wait for more bytes")
+				testcheck.Await(ctx, t, started, "partial frame did not wait for more bytes")
 				testcheck.ErrorIs(t, p.ReduceFrame(limit), frame.ErrCapacity, "already buffered frame exceeds the new limit")
 			}
-			awaitPeerExit(t, ctx, p, "oversized unterminated frame held the session")
+			awaitPeerExit(ctx, t, p, "oversized unterminated frame held the session")
 			testcheck.ErrorIs(t, context.Cause(p.ctx), frame.ErrCapacity, "oversized frame ended the session")
 		})
 	}
@@ -531,12 +531,12 @@ func TestInterruptedReplyAfterDisconnectionReleasesOriginalSlot(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() { result <- client.Acknowledge(ctx, spec.Methods.Activate, struct{}{}) }()
-	testcheck.Await(t, ctx, entered, "request did not enter its handler")
+	testcheck.Await(ctx, t, entered, "request did not enter its handler")
 	server.End(context.Canceled)
 	release()
 	testcheck.ErrorIs(t, <-result, frame.ErrOutcomeUnknown, "disconnected invocation lost its unknown outcome")
 	client.End(context.Canceled)
-	awaitPeerExit(t, ctx, server, "interrupted worker prevented the original peer from joining")
+	awaitPeerExit(ctx, t, server, "interrupted worker prevented the original peer from joining")
 	client.workers.Wait()
 	if len(server.running) != 0 {
 		t.Fatalf("closed peer retained %d request slots", len(server.running))
@@ -904,9 +904,9 @@ func TestAcknowledgementCannotReportABusinessRefusal(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = io.WriteString(remote, `{"id":"1","refusal":{"code":"quota","message":"no seats"}}`+"\n")
 	testcheck.NoError(t, err)
-	err = testcheck.Await(t, ctx, result, "activation reply")
+	err = testcheck.Await(ctx, t, result, "activation reply")
 	if _, refused := frame.RefusalOf(err); refused || !errors.Is(err, frame.ErrOutcomeUnknown) {
 		t.Fatalf("activation received a business outcome: %v", err)
 	}
-	awaitPeerExit(t, ctx, client, "invalid reply left the transport open")
+	awaitPeerExit(ctx, t, client, "invalid reply left the transport open")
 }

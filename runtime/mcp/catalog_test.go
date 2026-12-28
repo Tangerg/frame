@@ -33,7 +33,7 @@ type catalogExport struct {
 	capability frame.Capability
 }
 
-func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, check func(context.Context, framehost.Setup) error) error {
+func prepareCatalog(ctx context.Context, t *testing.T, exports []catalogExport, check func(context.Context, framehost.Setup) error) error {
 	t.Helper()
 	host, err := framehost.New(ctx, framehost.Config{})
 	testcheck.NoError(t, err)
@@ -77,7 +77,7 @@ func prepareCatalog(t *testing.T, ctx context.Context, exports []catalogExport, 
 	return err
 }
 
-func connectPreparedCatalog(t *testing.T, ctx context.Context, connection transport.Connection, server *sdk.Server) ([]frame.ExportValue, error) {
+func connectPreparedCatalog(ctx context.Context, t *testing.T, connection transport.Connection, server *sdk.Server) ([]frame.ExportValue, error) {
 	t.Helper()
 	clientPipe, serverPipe := net.Pipe()
 	t.Cleanup(func() { _ = clientPipe.Close(); _ = serverPipe.Close() })
@@ -101,7 +101,7 @@ func TestToolsPrepareRequiresImplicitToolTarget(t *testing.T) {
 				},
 			})
 			testcheck.NoError(t, err)
-			err = prepareCatalog(t, t.Context(), []catalogExport{{"search", capability}}, func(_ context.Context, setup framehost.Setup) error {
+			err = prepareCatalog(t.Context(), t, []catalogExport{{"search", capability}}, func(_ context.Context, setup framehost.Setup) error {
 				_, err := Tools(ToolConfig{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
 				return err
 			})
@@ -131,13 +131,13 @@ func TestConnectRequiresTheMatchingServerCapability(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			err := prepareCatalog(t, ctx, []catalogExport{{"search", test.capability}}, func(ctx context.Context, setup framehost.Setup) error {
+			err := prepareCatalog(ctx, t, []catalogExport{{"search", test.capability}}, func(ctx context.Context, setup framehost.Setup) error {
 				connection, err := test.protocol.Prepare(setup, nil, 1<<20)
 				if err != nil {
 					t.Errorf("prepare: %v", err)
 					return err
 				}
-				_, err = connectPreparedCatalog(t, ctx, connection, sdk.NewServer(&sdk.Implementation{Name: "empty", Version: "1"}, nil))
+				_, err = connectPreparedCatalog(ctx, t, connection, sdk.NewServer(&sdk.Implementation{Name: "empty", Version: "1"}, nil))
 				return err
 			})
 			if !errors.Is(err, frame.ErrContractMismatch) || !strings.Contains(err.Error(), "offers no "+test.name) {
@@ -166,7 +166,7 @@ func TestToolsPrepareRejectsContradictorySharedSchemas(t *testing.T) {
 				testcheck.NoError(t, err)
 				exports = append(exports, catalogExport{name, capability})
 			}
-			err := prepareCatalog(t, ctx, exports, func(_ context.Context, setup framehost.Setup) error {
+			err := prepareCatalog(ctx, t, exports, func(_ context.Context, setup framehost.Setup) error {
 				connection, err := Tools(ToolConfig{MaxCatalogPages: 1}).Prepare(setup, nil, 1<<20)
 				if connection != nil {
 					_ = connection.Close(context.Background())
@@ -207,7 +207,7 @@ func TestToolsPrepareRetainsSharedViewsAndRemoteRequirements(t *testing.T) {
 				protocol := Tools(ToolConfig{MaxCatalogPages: 1, Result: func(export frame.ExportDeclaration, _ string) ToolResult {
 					return resultWhen(export.Name == "envelope")
 				}})
-				err := prepareCatalog(t, ctx, exports, func(ctx context.Context, setup framehost.Setup) error {
+				err := prepareCatalog(ctx, t, exports, func(ctx context.Context, setup framehost.Setup) error {
 					connection, err := protocol.Prepare(setup, nil, 1<<20)
 					if err != nil {
 						return err
@@ -217,7 +217,7 @@ func TestToolsPrepareRetainsSharedViewsAndRemoteRequirements(t *testing.T) {
 						func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 							return &sdk.CallToolResult{StructuredContent: jsonv1.RawMessage(`{"n":1}`), Content: []sdk.Content{&sdk.TextContent{Text: "shared result"}}}, nil
 						})
-					values, err := connectPreparedCatalog(t, ctx, connection, server)
+					values, err := connectPreparedCatalog(ctx, t, connection, server)
 					if err != nil {
 						return err
 					}
@@ -264,7 +264,7 @@ func catalogContract(t *testing.T, kind frame.MethodKind) (frame.Method, *sdk.To
 	return method, tool
 }
 
-func connectCatalogOverPipe(t *testing.T, ctx context.Context, server *sdk.Server, method frame.Method, pages int, form ToolResult) (frame.Service, error) {
+func connectCatalogOverPipe(ctx context.Context, t *testing.T, server *sdk.Server, method frame.Method, pages int, form ToolResult) (frame.Service, error) {
 	t.Helper()
 	clientPipe, serverPipe := net.Pipe()
 	t.Cleanup(func() { _ = clientPipe.Close(); _ = serverPipe.Close() })
@@ -324,7 +324,7 @@ func TestToolsRejectImplicitCatalogRefreshAfterBinding(t *testing.T) {
 					return next(ctx, name, request)
 				}
 			})
-			service, err := connectCatalogOverPipe(t, ctx, server, method, 1, StructuredResult)
+			service, err := connectCatalogOverPipe(ctx, t, server, method, 1, StructuredResult)
 			testcheck.NoError(t, err)
 			_, err = service.Invoke(ctx, catalogInvocation(t, method))
 			var mismatch *jsonrpc.Error
@@ -378,7 +378,7 @@ func TestToolsDiscoveryStillHonorsCatalogBudget(t *testing.T) {
 						return next(ctx, name, request)
 					}
 				})
-				service, err := connectCatalogOverPipe(t, ctx, server, method, test.budget, StructuredResult)
+				service, err := connectCatalogOverPipe(ctx, t, server, method, test.budget, StructuredResult)
 				if !errors.Is(err, test.want) || pages.Load() != test.servedPages {
 					t.Fatalf("catalog admission: pages=%d error=%v; want pages=%d error=%v", pages.Load(), err, test.servedPages, test.want)
 				}

@@ -784,7 +784,7 @@ func TestDaemonKeepsTheOriginalProcessAuthorityAndJoinsItsExit(t *testing.T) {
 	_ = original.Close(withdrawn)
 	process, err := original.startup.Wait(ctx)
 	testcheck.NoError(t, err)
-	testcheck.Await(t, ctx, process.exited.Done(), "exit of the original runner")
+	testcheck.Await(ctx, t, process.exited.Done(), "exit of the original runner")
 	testcheck.NoError(t, original.Close(ctx))
 	client, err := NewClient(filepath.Join(directory, "control.sock"))
 	testcheck.NoError(t, err)

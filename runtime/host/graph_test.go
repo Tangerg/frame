@@ -194,7 +194,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 				_, err := activate(ctx, host, exportRoots(root))
 				finished <- err
 			}()
-			testcheck.Await(t, ctx, entered, "preparation did not reach its controlled boundary")
+			testcheck.Await(ctx, t, entered, "preparation did not reach its controlled boundary")
 			pending, err := host.Plan(ctx, exportRoots(root))
 			testcheck.NoError(t, err)
 			optionalExport(t, host, optional, "late")
@@ -208,7 +208,7 @@ func TestOptionalPreparationPremiseSurvivesSlowSetupAndActivation(t *testing.T) 
 			if phase == "activation" && activations.Load() != 1 {
 				t.Fatal("activation boundary was not exercised")
 			}
-			testcheck.Await(t, ctx, released, "rejected preparation did not close its original resource")
+			testcheck.Await(ctx, t, released, "rejected preparation did not close its original resource")
 			snapshot, err := host.Snapshot(ctx, "", output.Ref())
 			testcheck.NoError(t, err)
 			values, err := snapshot.Candidates(output.Ref())
@@ -411,7 +411,7 @@ func TestRestoredUseReauthorizesTheOriginalRecordAfterPreparation(t *testing.T) 
 				}
 				result <- err
 			}()
-			testcheck.Await(t, ctx, entered, "entered")
+			testcheck.Await(ctx, t, entered, "entered")
 			err = h.Admission().Admit(ctx, func(context.Context) error {
 				switch change {
 				case "revoked":
@@ -600,7 +600,7 @@ func TestHandoffRefusesAGraphThatChangedWhileAnotherRootPrepared(t *testing.T) {
 				}
 				finished <- err
 			}()
-			testcheck.Await(t, ctx, entered, "entered")
+			testcheck.Await(ctx, t, entered, "entered")
 			prepared, err := activate(ctx, h, exportRoots(fast))
 			testcheck.NoError(t, err)
 			if scenario.change == "candidate appeared" {

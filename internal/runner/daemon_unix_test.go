@@ -42,7 +42,7 @@ func TestAbandonedStartupStillStopsTheProcessThatItCreates(t *testing.T) {
 	defer cancel()
 	process, err := daemon.startup.Wait(ctx)
 	testcheck.ErrorIs(t, err, context.DeadlineExceeded, "startup ended with its first caller")
-	testcheck.Await(t, ctx, process.exited.Done(), "exit of the abandoned process")
+	testcheck.Await(ctx, t, process.exited.Done(), "exit of the abandoned process")
 }
 
 func TestDaemonStartsNoRivalOfAnUnintelligibleListener(t *testing.T) {

@@ -114,7 +114,7 @@ func TestWatchOverflowRequiresResnapshot(t *testing.T) {
 	result, err := host.Publish(ctx, preparePublication(t, host, setup.InstanceID(), frame.Offer("changed", other).Value("changed", "changed")))
 	testcheck.NoError(t, err)
 	for _, subscriber := range []framehost.Watch{unrelated, replacement} {
-		change := testcheck.Await(t, ctx, subscriber.Changes(), "other contract change")
+		change := testcheck.Await(ctx, t, subscriber.Changes(), "other contract change")
 		testcheck.Equal(t, change, framehost.Change{Contract: other.Ref(), Revision: result.Revision}, "wrong watch delivery")
 	}
 }
@@ -381,7 +381,7 @@ func TestInterruptedEventDeliveryReleasesItsOriginalIntervals(t *testing.T) {
 		})
 		t.Error("interrupted callback returned normally")
 	}()
-	recovered := testcheck.Await(t, ctx, completed, "original callback did not finish")
+	recovered := testcheck.Await(ctx, t, completed, "original callback did not finish")
 	if recovered != cause {
 		t.Fatalf("original callback interruption changed: %v", recovered)
 	}
@@ -644,7 +644,7 @@ func TestSetupRechecksOriginalExportAfterSlowPreparation(t *testing.T) {
 	root := source("consumer", consumer, "main", "output", service.Ref())
 	finished := make(chan error, 1)
 	go func() { _, err := activate(ctx, host, exportRoots(root)); finished <- err }()
-	testcheck.Await(t, ctx, entered, "entered")
+	testcheck.Await(ctx, t, entered, "entered")
 	snapshot, err := host.Snapshot(ctx, "", point.Ref())
 	testcheck.NoError(t, err)
 	candidates, err := framehost.Candidates(snapshot, point)

@@ -186,7 +186,7 @@ func openAttachmentPipe(t *testing.T, server *Server, ctx context.Context, metho
 		_ = host.Close()
 		joined, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		waitAttachment(t, joined, done)
+		waitAttachment(joined, t, done)
 	})
 	if deadline, ok := ctx.Deadline(); ok {
 		testcheck.NoError(t, host.SetDeadline(deadline))
@@ -197,14 +197,14 @@ func openAttachmentPipe(t *testing.T, server *Server, ctx context.Context, metho
 		_, err = decodeReply[accepted](line)
 	}
 	if err == nil {
-		testcheck.Await(t, ctx, slotReturned, "control slot of the open attachment")
+		testcheck.Await(ctx, t, slotReturned, "control slot of the open attachment")
 	}
 	return connection, done, err
 }
 
-func waitAttachment(t *testing.T, ctx context.Context, done <-chan struct{}) {
+func waitAttachment(ctx context.Context, t *testing.T, done <-chan struct{}) {
 	t.Helper()
-	testcheck.Await(t, ctx, done, "attachment did not join its original workers")
+	testcheck.Await(ctx, t, done, "attachment did not join its original workers")
 }
 
 type observedInput struct {
@@ -250,7 +250,7 @@ func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
 				defer close(written)
 				_, _ = stream.Write([]byte("blocked input"))
 			}()
-			waitAttachment(t, ctx, input.entered)
+			waitAttachment(ctx, t, input.entered)
 			switch interrupt {
 			case "host-disconnect":
 				_ = control.Close()
@@ -262,10 +262,10 @@ func TestAttachmentControlClosesBackpressuredOriginalChild(t *testing.T) {
 			}
 			joined, stop := context.WithTimeout(t.Context(), 5*time.Second)
 			defer stop()
-			waitAttachment(t, joined, controlDone)
-			waitAttachment(t, joined, streamDone)
-			waitAttachment(t, joined, written)
-			waitAttachment(t, joined, live.done)
+			waitAttachment(joined, t, controlDone)
+			waitAttachment(joined, t, streamDone)
+			waitAttachment(joined, t, written)
+			waitAttachment(joined, t, live.done)
 			observation, err := server.Inspect(joined, request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ProofID == "" || observation.ExitCode == nil {
 				t.Fatalf("missing original Wait evidence: %+v %v", observation, err)
@@ -291,7 +291,7 @@ func TestFailedAttachmentStreamReleasesControlAndOriginalChild(t *testing.T) {
 			testcheck.NoError(t, err)
 			connection := failedAttachConnection{bytes.NewReader(encoded(t, attachStreamMethod, request.AttemptRef)), test.writeErr, test.deadlineErr}
 			server.handle(ctx, connection, func() { t.Error("failed stream was admitted for forwarding") })
-			waitAttachment(t, ctx, controlDone)
+			waitAttachment(ctx, t, controlDone)
 			observation, err := server.Inspect(ctx, request.AttemptRef)
 			if err != nil || observation.State != Exited || observation.ProofID == "" {
 				t.Fatalf("failed stream stranded original child: %+v %v", observation, err)
@@ -318,8 +318,8 @@ func TestAttachmentControlRetiresBeforeStreamConnects(t *testing.T) {
 			}
 			joined, stop := context.WithTimeout(t.Context(), 5*time.Second)
 			defer stop()
-			waitAttachment(t, joined, done)
-			waitAttachment(t, joined, live.done)
+			waitAttachment(joined, t, done)
+			waitAttachment(joined, t, live.done)
 			_, _, err = openAttachmentPipe(t, server, joined, attachStreamMethod, request.AttemptRef)
 			testcheck.ErrorIs(t, err, frame.ErrProcessUnavailable, "late stream revived a closed attachment")
 			assertPipeReleased(t, pipe)
@@ -345,8 +345,8 @@ func TestAttachmentRequiresOriginalControlAndOneStream(t *testing.T) {
 		t.Fatalf("refusals damaged original stream: %q %v", line, err)
 	}
 	_ = control.Close()
-	waitAttachment(t, ctx, controlDone)
-	waitAttachment(t, ctx, streamDone)
+	waitAttachment(ctx, t, controlDone)
+	waitAttachment(ctx, t, streamDone)
 	assertPipeReleased(t, pipe)
 }
 
@@ -358,7 +358,7 @@ func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 	testcheck.NoError(t, err)
 	_, err = stream.Write([]byte("x"))
 	testcheck.NoError(t, err)
-	waitAttachment(t, ctx, live.done)
+	waitAttachment(ctx, t, live.done)
 	_, err = stream.Write([]byte("pipelined input"))
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, stream.SetWriteDeadline(time.Now().Add(100*time.Millisecond)))
@@ -368,8 +368,8 @@ func TestAttachmentDrainsFinalOutputAfterOriginalWait(t *testing.T) {
 	if err != nil || string(output) != "final\n" {
 		t.Fatalf("child exit with pipelined input discarded final stdout: %q %v", output, err)
 	}
-	waitAttachment(t, ctx, controlDone)
-	waitAttachment(t, ctx, streamDone)
+	waitAttachment(ctx, t, controlDone)
+	waitAttachment(ctx, t, streamDone)
 	assertPipeReleased(t, pipe)
 }
 

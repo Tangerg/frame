@@ -83,7 +83,7 @@ type nodeEnvironment struct {
 	grant    framehost.ScopeGrant
 }
 
-func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
+func newNodeEnvironment(ctx context.Context, t testing.TB) nodeEnvironment {
 	t.Helper()
 	supervisor, err := managed.OpenLocal(nil)
 	testcheck.NoError(t, err)
@@ -121,11 +121,11 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 	original := &upstream{started: make(chan struct{}), stopped: make(chan struct{})}
 	service, err := original.service(c)
 	testcheck.NoError(t, err)
-	source := installTestUnit(t, ctx, h, "source", frame.Unit{Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "upstream", Contract: ref}}}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
+	source := installTestUnit(ctx, t, h, "source", frame.Unit{Declaration: frame.UnitDeclaration{ID: "provider", Profile: frame.NativeGo, Exports: []frame.ExportDeclaration{{Name: "upstream", Contract: ref}}}, Setup: func(context.Context, frame.Setup) ([]frame.ExportValue, error) {
 		return []frame.ExportValue{frame.Export("upstream", contract).Value(service)}, nil
 	}})
 	provider := frame.ExportRef{InstallationID: source.InstallationID, UnitID: source.UnitID, Release: source.Release, Export: "upstream", Contract: ref}
-	worker := installTestUnit(t, ctx, h, "node", frame.Unit{Declaration: frame.UnitDeclaration{ID: "worker", Profile: frame.LocalProcess, Imports: []frame.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []frame.ExportRef{provider}}}, Exports: []frame.ExportDeclaration{{Name: "relay", Contract: ref}}}})
+	worker := installTestUnit(ctx, t, h, "node", frame.Unit{Declaration: frame.UnitDeclaration{ID: "worker", Profile: frame.LocalProcess, Imports: []frame.ImportDeclaration{{Slot: "upstream", Contract: ref, Fixed: []frame.ExportRef{provider}}}, Exports: []frame.ExportDeclaration{{Name: "relay", Contract: ref}}}})
 	export := frame.ExportRef{InstallationID: worker.InstallationID, UnitID: worker.UnitID, Release: worker.Release, Export: "relay", Contract: ref}
 	plan, err := h.Plan(ctx, exportRoots(export))
 	testcheck.NoError(t, err)
@@ -137,7 +137,7 @@ func newNodeEnvironment(t testing.TB, ctx context.Context) nodeEnvironment {
 func TestNodeRelaysStreamingAndCancelsOriginalGoCall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
-	env := newNodeEnvironment(t, ctx)
+	env := newNodeEnvironment(ctx, t)
 	original := env.original
 	err := env.host.WithUse(ctx, env.grant, env.plan, func(use framehost.Use) error {
 		return framehost.BorrowExport[frame.Service](ctx, use, env.export, func(ctx context.Context, relay frame.Service) error {

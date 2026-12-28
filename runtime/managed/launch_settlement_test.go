@@ -67,7 +67,7 @@ func TestDriverRefusesAnotherHostSharingItsStore(t *testing.T) {
 	other, err := framehost.New(t.Context(), framehost.Config{Authority: e.store, Drivers: []framehost.Driver{e.driver}})
 	testcheck.NoError(t, err)
 	defer other.Close(t.Context())
-	unit := installTestUnit(t, t.Context(), other, "other-provider", frame.Unit{
+	unit := installTestUnit(t.Context(), t, other, "other-provider", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.LocalProcess},
 	})
 	if _, err := activate(t.Context(), other, unitRoot(unit)); !errors.Is(err, framehost.ErrFenced) || e.source.programCalls.Load() != 0 {
@@ -93,7 +93,7 @@ func TestPreparationRequiresAConnectionBeforeDurableCreation(t *testing.T) {
 	driver, err := managed.New(config)
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.RegisterDriver(driver))
-	unit := installTestUnit(t, t.Context(), e.host, "empty-connection", frame.Unit{
+	unit := installTestUnit(t.Context(), t, e.host, "empty-connection", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: capacityProfile},
 	})
 	_, err = activate(t.Context(), e.host, unitRoot(unit))
@@ -106,7 +106,7 @@ func TestPreparationReservesExitBeforeDurableCreation(t *testing.T) {
 	driver, err := managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: time.Second, MaxFrameBytes: 4096, Protocol: capacityProtocol{cleanupProtocol{connection: &cleanupConnection{}}}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.RegisterDriver(capacityPreparation{driver}))
-	unit := installTestUnit(t, t.Context(), e.host, "capacity-provider", frame.Unit{
+	unit := installTestUnit(t.Context(), t, e.host, "capacity-provider", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: capacityProfile},
 	})
 	_, err = activate(t.Context(), e.host, unitRoot(unit))
@@ -206,7 +206,7 @@ func openSettlementEnvironment(t *testing.T, closeTimeout time.Duration) *settle
 	e.driver, err = managed.New(managed.Config{Supervisor: managed.SupervisorForTest(e.runner), Host: e.host, Source: e.source, CloseTimeout: closeTimeout, MaxFrameBytes: 4096, Protocol: cleanupProtocol{connection: &cleanupConnection{}}})
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.host.RegisterDriver(e.driver))
-	e.unit = installTestUnit(t, t.Context(), e.host, "provider", frame.Unit{
+	e.unit = installTestUnit(t.Context(), t, e.host, "provider", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.LocalProcess},
 	})
 	return e
@@ -382,7 +382,7 @@ func TestCallerCancellationJoinsADispatchedCreation(t *testing.T) {
 
 func TestWithdrawnCreationLeavesTheQueueUndispatched(t *testing.T) {
 	e := newSettlementEnvironment(t)
-	queued := installTestUnit(t, t.Context(), e.host, "queued-provider", frame.Unit{
+	queued := installTestUnit(t.Context(), t, e.host, "queued-provider", frame.Unit{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.LocalProcess},
 	})
 	creating, finish := make(chan struct{}, 2), make(chan struct{})
@@ -393,7 +393,7 @@ func TestWithdrawnCreationLeavesTheQueueUndispatched(t *testing.T) {
 	}
 	first := make(chan error, 1)
 	go func() { _, err := activate(t.Context(), e.host, unitRoot(e.unit)); first <- err }()
-	testcheck.Await(t, t.Context(), creating, "creating")
+	testcheck.Await(t.Context(), t, creating, "creating")
 
 	grant, err := e.host.Admission().OpenScope(t.Context(), "document")
 	testcheck.NoError(t, err)
@@ -429,7 +429,7 @@ func (e *settlementEnvironment) awaitAttempt(t *testing.T, source frame.UnitRef,
 				return record
 			}
 		}
-		testcheck.Await(t, wait, tick.C, string(state)+" attempt of "+string(source.InstallationID))
+		testcheck.Await(wait, t, tick.C, string(state)+" attempt of "+string(source.InstallationID))
 	}
 }
 
@@ -802,7 +802,7 @@ func TestReconcileAndCloseDeadlineCannotReplaceProtocolCleanup(t *testing.T) {
 		outcome, err := e.host.Close(wait)
 		closed <- closeResult{outcome, err}
 	}()
-	testcheck.Await(t, e.ctx, connection.started, "connection.started")
+	testcheck.Await(e.ctx, t, connection.started, "connection.started")
 	testcheck.ErrorIs(t, e.driver.Reconcile(e.ctx, ref.AttemptID), frame.ErrInvalid, "running cleanup accepted child-only proof")
 	result := <-closed
 	if result.outcome.Released || len(result.outcome.Pending) == 0 || !errors.Is(result.err, context.DeadlineExceeded) {
@@ -867,7 +867,7 @@ func TestCloseDeadlineKeepsOwnershipOfLateProtocolPreparation(t *testing.T) {
 	e := newConfiguredEnvironment(t, false, cleanupProtocol{connection}, nil)
 	activated := make(chan error, 1)
 	go func() { _, err := activate(e.ctx, e.host, exportRoots(e.ref)); activated <- err }()
-	testcheck.Await(t, e.ctx, entered, "entered")
+	testcheck.Await(e.ctx, t, entered, "entered")
 	wait, cancel := context.WithTimeout(e.ctx, 100*time.Millisecond)
 	defer cancel()
 	if outcome, err := e.host.Close(wait); outcome.Released || len(outcome.Pending) == 0 || !errors.Is(err, context.DeadlineExceeded) {

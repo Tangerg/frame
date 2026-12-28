@@ -351,7 +351,7 @@ func TestInterruptedAdmissionReadAndRecoveryRequireRecovery(t *testing.T) {
 				_ = apply()
 				t.Error("interrupted callback returned normally")
 			}()
-			recovered := testcheck.Await(t, ctx, finished, "finished")
+			recovered := testcheck.Await(ctx, t, finished, "finished")
 			if recovered != cause {
 				t.Fatalf("original interruption changed: %v", recovered)
 			}

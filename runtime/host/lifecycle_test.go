@@ -43,7 +43,7 @@ func TestHostCloseJoinsOriginalChildRetirement(t *testing.T) {
 	if outcome, err := host.Close(wait); outcome.Released || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled observer replaced the original close: %+v, %v", outcome, err)
 	}
-	testcheck.Await(t, ctx, canceling, "canceling")
+	testcheck.Await(ctx, t, canceling, "canceling")
 	unblock()
 	if outcome, err := host.Close(ctx); !outcome.Released || err != nil {
 		t.Fatalf("original child retirement did not complete: %+v, %v", outcome, err)
@@ -346,7 +346,7 @@ func TestInterruptedPreparationSettlesItsOriginalInstance(t *testing.T) {
 					_, err := activate(ctx, host, unitRoot(frame.UnitRef{InstallationID: "worker", Release: plugin.Revision(), UnitID: "main"}))
 					testcheck.ErrorIs(t, err, exit.want, "interrupted preparation lost its conclusion")
 					testcheck.NoError(t, ctx.Err())
-					testcheck.Await(t, ctx, cleanup, "the original instance did not release its resource")
+					testcheck.Await(ctx, t, cleanup, "the original instance did not release its resource")
 				})
 			})
 		}

@@ -73,7 +73,7 @@ func TestAuthoredResourceCancellationJoinsTheOriginalReader(t *testing.T) {
 			return context.Cause(borrowed)
 		})
 	}()
-	testcheck.Await(t, ctx, entered, "entered")
+	testcheck.Await(ctx, t, entered, "entered")
 	cause := errors.New("author cancelled its preview")
 	exit := owner.BeginClose(cause)
 	select {
@@ -442,7 +442,7 @@ func TestInterruptedAcquisitionClosesItsUndeliveredUse(t *testing.T) {
 		_, _ = prepared.Acquire(ctx, owner, reference)
 		t.Error("acquisition swallowed the callback interruption")
 	}()
-	recovered := testcheck.Await(t, ctx, exited, "exited")
+	recovered := testcheck.Await(ctx, t, exited, "exited")
 	if recovered != cause {
 		t.Fatalf("acquisition changed the original interruption: %v", recovered)
 	}

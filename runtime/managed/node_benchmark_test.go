@@ -20,7 +20,7 @@ func BenchmarkNodeReverseQuery(b *testing.B) {
 	for _, size := range []int{64, 64 << 10} {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			ctx := b.Context()
-			env := newNodeEnvironment(b, ctx)
+			env := newNodeEnvironment(ctx, b)
 			input, err := framevalue.EncodeJSON(strings.Repeat("x", size))
 			testcheck.NoError(b, err)
 			query := queryInvocation(b, "probe", input)
@@ -47,7 +47,7 @@ func BenchmarkNodeReverseQuery(b *testing.B) {
 
 func BenchmarkNodeSlowStreamCancellation(b *testing.B) {
 	ctx := b.Context()
-	env := newNodeEnvironment(b, ctx)
+	env := newNodeEnvironment(ctx, b)
 	env.original.streamJoined = make(chan struct{}, 1)
 	input, err := framevalue.EncodeJSON("cancel after first chunk")
 	testcheck.NoError(b, err)

@@ -12,7 +12,7 @@ import (
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
 	"github.com/Tangerg/frame/sdk/go/contractgen"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 type reconstructionDriver struct{ contract frame.Contract[string] }
@@ -26,7 +26,7 @@ func (d reconstructionDriver) Prepare(_ context.Context, setup framehost.Setup) 
 
 func TestCapturedRealmReconstruction(t *testing.T) {
 	descriptor := []byte(`{"protocol":"artifact-reconstruction"}`)
-	contract, err := frame.BindContract[string](frame.ContractRef{Name: "artifact.reconstruction", Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: value.Hash(descriptor)}, descriptor)
+	contract, err := frame.BindContract[string](frame.ContractRef{Name: "artifact.reconstruction", Version: "1", Kind: frame.ServiceKind, Mode: frame.PortableMode, Digest: framevalue.Hash(descriptor)}, descriptor)
 	noError(t, err)
 	driver := reconstructionDriver{contract: contract}
 	host, err := framehost.New(t.Context(), framehost.Config{Drivers: []framehost.Driver{driver}})
@@ -34,7 +34,7 @@ func TestCapturedRealmReconstruction(t *testing.T) {
 	defer host.Close(context.Background())
 	noError(t, host.Register(contract))
 	unit := frame.Unit{Declaration: frame.UnitDeclaration{ID: "main", Profile: driver.Profile(), Exports: []frame.ExportDeclaration{{Name: "value", Contract: contract.Ref()}}}}
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("artifact-reconstruction")), Units: []frame.Unit{unit}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("artifact-reconstruction")), Units: []frame.Unit{unit}})
 	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "original", Plugin: plugin, Enabled: true})
 	noError(t, err)
@@ -108,7 +108,7 @@ func TestPlugin(t *testing.T) {
 			return []frame.ExportValue{output.Value("Frame")}, nil
 		},
 	}
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("outline-v1")), Units: []frame.Unit{unit}})
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("outline-v1")), Units: []frame.Unit{unit}})
 	noError(t, err)
 	installed, err := host.Install(t.Context(), framehost.InstallationConfig{ID: "outline", Plugin: plugin, Enabled: true})
 	noError(t, err)
@@ -158,7 +158,7 @@ func TestRestorationUsesOriginalCommittedAuthority(t *testing.T) {
 	noError(t, err)
 	defer host.Close(context.Background())
 	prepared := make(chan string, 1)
-	plugin, err := frame.Define(frame.Definition{Revision: value.Hash([]byte("restoration-original-authority")), Units: []frame.Unit{{
+	plugin, err := frame.Define(frame.Definition{Revision: framevalue.Hash([]byte("restoration-original-authority")), Units: []frame.Unit{{
 		Declaration: frame.UnitDeclaration{ID: "main", Profile: frame.NativeGo},
 		Setup: func(_ context.Context, setup frame.Setup) ([]frame.ExportValue, error) {
 			prepared <- string(setup.Configuration())
@@ -192,7 +192,7 @@ func TestDistributionAuthority(t *testing.T) {
 	store, err := distribution.Open(distribution.Config{
 		Directory: t.TempDir(), Admission: framehost.NewAdmission(),
 		Trust:    func(context.Context, distribution.Source, distribution.Release) error { return nil },
-		Retained: func(context.Context, value.Digest) (bool, error) { return false, nil },
+		Retained: func(context.Context, framevalue.Digest) (bool, error) { return false, nil },
 	})
 	noError(t, err)
 	original := store
@@ -200,7 +200,7 @@ func TestDistributionAuthority(t *testing.T) {
 	_, err = distribution.NewResourceDriver(store)
 	noError(t, err)
 	noError(t, store.Close(t.Context()))
-	if _, err = original.Path(value.Hash([]byte("release"))); !errors.Is(err, frame.ErrClosed) {
+	if _, err = original.Path(framevalue.Hash([]byte("release"))); !errors.Is(err, frame.ErrClosed) {
 		t.Fatalf("copy reopened the original directory: %v", err)
 	}
 	store = distribution.Store{}

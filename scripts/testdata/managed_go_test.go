@@ -17,7 +17,7 @@ import (
 	"github.com/Tangerg/frame/runtime/managed"
 	"github.com/Tangerg/frame/runtime/sqlite"
 	"github.com/Tangerg/frame/sdk/go"
-	"github.com/Tangerg/frame/sdk/go/value"
+	framevalue "github.com/Tangerg/frame/sdk/go/value"
 )
 
 const (
@@ -29,7 +29,7 @@ func TestInstalledManagedGo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	if directory := os.Getenv(originalHostVariable); directory != "" {
-		exerciseOriginalHost(t, ctx, directory)
+		exerciseOriginalHost(ctx, t, directory)
 		return
 	}
 	binary := os.Getenv(installedRunnerVariable)
@@ -43,7 +43,7 @@ func TestInstalledManagedGo(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	_, original, stopOriginal := startInstalledRunner(t, ctx, binary, directory)
+	_, original, stopOriginal := startInstalledRunner(ctx, t, binary, directory)
 	child := exec.CommandContext(ctx, testExecutable(t), "-test.run=^TestInstalledManagedGo$", "-test.v")
 	child.Env = append(os.Environ(), originalHostVariable+"="+directory)
 	if output, err := child.CombinedOutput(); err != nil {
@@ -53,11 +53,11 @@ func TestInstalledManagedGo(t *testing.T) {
 	}
 	stopOriginal()
 
-	reopened, replacement, _ := startInstalledRunner(t, ctx, binary, directory)
+	reopened, replacement, _ := startInstalledRunner(ctx, t, binary, directory)
 	if replacement == original {
 		t.Fatal("runner restart retained the original live identity")
 	}
-	application := openManagedHost(t, ctx, directory, reopened, nil)
+	application := openManagedHost(ctx, t, directory, reopened, nil)
 	pending, err := application.store.PendingAttempts(ctx)
 	if err != nil || len(pending) != 1 || pending[0].State() != framehost.AttemptHandoff || pending[0].Proof == nil {
 		t.Fatalf("missing original exit handoff: %+v, %v", pending, err)
@@ -88,7 +88,7 @@ func runnerEndpoint(directory string) string {
 	return filepath.Join(runnerDirectory(directory), "control")
 }
 
-func startInstalledRunner(t *testing.T, ctx context.Context, binary, directory string) (*managed.Supervisor, string, func()) {
+func startInstalledRunner(ctx context.Context, t *testing.T, binary, directory string) (*managed.Supervisor, string, func()) {
 	t.Helper()
 	endpoint := runnerEndpoint(directory)
 	client, err := managed.DialSupervisor(endpoint)
@@ -142,7 +142,7 @@ func (program approvedProgram) Program(context.Context, framehost.UnitBinding) (
 	return managed.Program(program), nil
 }
 
-func openManagedHost(t *testing.T, ctx context.Context, directory string, supervisor *managed.Supervisor, interrupted chan framehost.ExitProof) managedHost {
+func openManagedHost(ctx context.Context, t *testing.T, directory string, supervisor *managed.Supervisor, interrupted chan framehost.ExitProof) managedHost {
 	t.Helper()
 	store, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(directory, "host.sqlite"), Admission: framehost.NewAdmission()})
 	noError(t, err)
@@ -158,7 +158,7 @@ func openManagedHost(t *testing.T, ctx context.Context, directory string, superv
 	if runtime.GOOS == "windows" {
 		environment = append(environment, "SystemRoot="+os.Getenv("SystemRoot"))
 	}
-	program := approvedProgram{Command: executable, ExecutableDigest: value.Hash(data), Directory: directory, Env: environment,
+	program := approvedProgram{Command: executable, ExecutableDigest: framevalue.Hash(data), Directory: directory, Env: environment,
 		Args: []string{"-test.run=^TestInstalledManagedGoWorker$"}}
 	var authority framehost.Authority = store
 	if interrupted != nil {
@@ -198,12 +198,12 @@ func (s *interruptedHandoff) SettleAttempt(ctx context.Context, _ framehost.Atte
 	return framehost.ErrUnavailable
 }
 
-func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
+func exerciseOriginalHost(ctx context.Context, t *testing.T, directory string) {
 	t.Helper()
 	client, err := managed.DialSupervisor(runnerEndpoint(directory))
 	noError(t, err)
 	committed := make(chan framehost.ExitProof, 1)
-	app := openManagedHost(t, ctx, directory, client, committed)
+	app := openManagedHost(ctx, t, directory, client, committed)
 	_, err = app.host.Install(ctx, framehost.InstallationConfig{ID: managedInstallation, Plugin: app.plugin, Enabled: true})
 	noError(t, err)
 	scope, err := app.host.Admission().OpenScope(ctx, managedInstallation)
@@ -218,7 +218,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 		defer cancel()
 		returned := make(chan error, 1)
 		go func() { returned <- invokeManagedRead(query, use, app.source, waitForCancellation) }()
-		waitForWorker(t, ctx, workerStartedPath(directory), returned)
+		waitForWorker(ctx, t, workerStartedPath(directory), returned)
 		cancel()
 		select {
 		case err := <-returned:
@@ -251,7 +251,7 @@ func exerciseOriginalHost(t *testing.T, ctx context.Context, directory string) {
 }
 
 func invokeManagedRead(ctx context.Context, use framehost.Use, source frame.ExportRef, text string) error {
-	input, err := value.EncodeJSON(text)
+	input, err := framevalue.EncodeJSON(text)
 	if err != nil {
 		return err
 	}
@@ -268,7 +268,7 @@ func invokeManagedRead(ctx context.Context, use framehost.Use, source frame.Expo
 	})
 }
 
-func waitForWorker(t *testing.T, ctx context.Context, marker string, returned <-chan error) {
+func waitForWorker(ctx context.Context, t *testing.T, marker string, returned <-chan error) {
 	t.Helper()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()

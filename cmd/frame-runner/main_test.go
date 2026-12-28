@@ -122,7 +122,7 @@ func TestServeRetainsOriginalWaitAuthorityUntilJournalRecovers(t *testing.T) {
 	}
 	restore()
 	stopping <- os.Interrupt
-	testcheck.Await(t, ctx, done, "restored journal did not complete original shutdown")
+	testcheck.Await(ctx, t, done, "restored journal did not complete original shutdown")
 	testcheck.NoError(t, serveErr)
 	reopened, err := runner.Open(runner.Config{Directory: directory})
 	testcheck.NoError(t, err)

@@ -135,7 +135,7 @@ func TestWithdrawalEndsAnAcquisitionThatWaitsForItsProvider(t *testing.T) {
 	provider, err := e.waitForPlan(wait, "provider")
 	testcheck.NoError(t, err)
 	testcheck.NoError(t, e.bridge.Withdraw(e.ctx, e.credentials.Token, command))
-	testcheck.ErrorIs(t, testcheck.Await(t, e.ctx, acquiring, "withdrawn acquisition"), framehost.ErrStaleBinding, "withdrawn acquisition")
+	testcheck.ErrorIs(t, testcheck.Await(e.ctx, t, acquiring, "withdrawn acquisition"), framehost.ErrStaleBinding, "withdrawn acquisition")
 
 	e.admit(provider)
 	testcheck.NoError(t, e.bridge.Ready(e.ctx, e.credentials.Token, e.readyReport(provider)))
